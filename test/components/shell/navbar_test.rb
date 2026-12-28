@@ -11,7 +11,7 @@ class Components::Shell::NavbarTest < ActiveSupport::TestCase
     should "be a button wired to the confetti controller" do
       assert_includes @html, %(data-controller="brand-confetti")
       assert_includes @html, %(data-brand-confetti-target="brand")
-      assert_includes @html, "click->brand-confetti#celebrate"
+      assert_includes Nokogiri::HTML5.fragment(@html).at_css("[data-brand-confetti-target='brand']")["data-action"], "click->brand-confetti#celebrate"
     end
 
     should "describe itself with the tagline tooltip" do

@@ -23,6 +23,7 @@ module HrisPage
     saved = errors.empty? ? tenant : Tenant.find(tenant.id)
     resolution = Integrations::HrisTitleResolution.new(saved)
     person_rows, titles, rebuilding = people_and_titles(resolution)
+    held = HrisSyncIssue.leavings_held if saved.hris_config.configured?(saved)
 
     render Views::Integrations::HrisView.new(
       hris_config: saved.hris_config,
@@ -36,6 +37,12 @@ module HrisPage
       sync_issues: HrisSyncIssue.rows,
       first_sync_stopped: saved.hris_first_sync_stopped,
       login_issues: HrisSyncIssue.login_rows,
+      held_leavings: HrisSyncIssue.held_leaving_rows,
+      leavings_held: held,
+      leavings_confirmation: HrisLeavingsConfirmation.pending_for(held),
+      leavings_shortfall: (leavings_shortfall(held) if held),
+      can_confirm_leavings: can_confirm_leavings?,
+      refused_fields: HrisSyncIssue.refused_rows,
       mapping_options: mapping_options(resolution, titles, saved),
       can_edit_mappings: policy(:integrations).update_role_mappings?,
       can_edit_connection: policy(:integrations).update_hris_connection?,
@@ -46,6 +53,20 @@ module HrisPage
       tenants: tenants_for_user
     ), status: status
   end
+
+  # The confirmation of this hold a sync let through but couldn't write in
+  # full, until the next sync records the hold again.
+  #
+  # @param held [HrisSyncIssue]
+  # @return [HrisLeavingsConfirmation, nil]
+  def leavings_shortfall(held)
+    return unless held.shortfall_of
+
+    HrisLeavingsConfirmation.find_by(id: held.shortfall_of, hold_id: held.id)
+  end
+
+  # @return [Boolean]
+  def can_confirm_leavings? = IntegrationsPolicy.hris_leavings_confirmer(pundit_user).present?
 
   # Each role mapping resolves once for the table on the HRIS show page —
   # the badge needs to know whether the framework actually contains the

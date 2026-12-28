@@ -116,7 +116,9 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   setup do
     with_browser_retries do
       clear_emulation
+      # Restores a window an earlier test left minimized.
       page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       keep_page_focused
     end
     log_browser_versions if ENV["CI"]
@@ -155,6 +157,17 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     # helper, by turning a navigation that committed a beat later into a false
     # "Update SIGN_IN_FORM_SELECTOR".
     assert_after_recovery(misses) { assert_no_current_path new_user_session_path }
+  end
+
+  # Sets the size the page lays out at, through device metrics rather than
+  # the window: Chrome pads a window to a 500 px minimum width, and headless
+  # Chrome 158 keeps 200 px of a window's height for itself.
+  #
+  # @param width [Integer] page width in CSS pixels
+  # @param height [Integer] page height in CSS pixels
+  def resize_page_to(width, height)
+    page.driver.browser.execute_cdp("Emulation.setDeviceMetricsOverride",
+                                    width: width, height: height, deviceScaleFactor: 0, mobile: false)
   end
 
   # Suppress Rails' automatic failure screenshot when the browser session

@@ -94,6 +94,23 @@ Rebuild ordering:
 - **`rebuild_all`** uses `Projections::GlobalReplayer.replay_all` — truncate everything up front, replay all events in global insertion order. Order in `Projections::Registry::REPLAYABLE` is conventional only; correctness comes from the live event order.
 - **Sequential selective rebuilds** (running `rebuild[name]` back-to-back, or `REBUILD_ON_DEPLOY=a,b`): no semantic ordering requirement today because each projection owns its tables. The registry order is preserved as a defensive convention.
 
+**A projection lock's hold keeps its connection.** `ProjectionSessionLocks::KeepsHeldConnection` (`config/initializers/projection_session_locks.rb`) wraps Rails' `ConnectionPool#release_connection`: while a hold runs on a thread's connection, a release waits, and the last hold to end makes it, so no other thread can take the connection and share its locks. If a transaction is still open on the connection then, the thread keeps it until its next release ([#934](https://github.com/espaliahq/espalia/issues/934)). On every path through the pool's release, every hold keeps four rules. They are written where `ProjectionVersion.holding` is defined, and `test/models/projection_version_hold_invariant_test.rb` walks them over shapes of two nested holds, asking Postgres which locks each connection holds:
+
+1. While any hold runs on a connection, only the thread that started it leases the connection and runs SQL for the holds; a test's pinned connection counts as that thread's.
+2. A release of that connection waits until no hold on it runs, and the last hold to end makes it, unless a transaction is still open on it.
+3. Each hold's session locks go on its connection as the hold ends, or, for a hold that waits for its transaction, as the outermost transaction a write can join ends. An interrupt that cuts a release short leaves its locks to the connection's next checkin.
+4. A connection the pool counts idle carries no session lock unless its checkin was reported, and no outer hold's lock goes while its block runs. A checkin is reported when a hold still runs on the connection, or when a transaction is open on it while it carries a lock.
+
+A checkin that skips the release breaks rules 1 and 2, and is reported: a release by the connection's next owner can wait on the holds and go unmade. Only tests do that: no caller in the app, or in Rails' request, job or reload cycle, checks a connection in directly while a hold runs. The holds then run no more SQL on that connection, and its locks go no later than its first checkin after the last of them ends.
+
+The holds rely on these Rails internals besides `release_connection`. On a Rails upgrade, read each; `test/initializers/projection_session_locks_test.rb` fails if one is renamed or takes other arguments, so read what each does as well:
+
+- the pool's `active_connection` and `discarded?`, and `checkin` doing nothing for a test's pinned connection;
+- the adapter's `pinned` (only a test's fixtures set it), `owner`, `transaction_manager`, `current_transaction` and `throw_away!`, and `ActiveSupport::IsolatedExecutionState.context`, which `owner` is compared with;
+- the transaction manager's `@stack`, and each transaction's `joinable?`, `after_commit` and `after_rollback`: a transaction under a joinable one hands its `after_commit` callbacks to it but runs its `after_rollback` ones at its own rollback, and a finished one refuses both;
+- the adapter's `:checkin` callback, which runs under the pool's lock before the pool counts the connection idle, including when the pool's own maintenance hands it back;
+- the executor's release at the end of a request or job, which leaves a connection a joinable transaction is open on.
+
 ## Moving a plain table onto a tenant stream
 
 A table a release writes directly becomes a projection's read model in three pieces, all under `app/contexts/tenant_streams/` and `lib/projections/`.
@@ -183,7 +200,7 @@ Do **not** bump for:
 - A test proves equality: for a store holding the past events, the table after the reconcile equals the table after a full rebuild with the new code.
 - The PR body names the rule item it answers and says a rebuild remains correct at any later time.
 
-Otherwise, bump. `EvidenceSuggestions::ForgottenReconciliation` is the example: it answers item 3 for `PersonForgotten` ([#590](https://github.com/espaliahq/espalia/issues/590)). Its test asserts the equality for rows the streams record: after the reconcile, the table equals a full rebuild's. The equality holds for every row the streams can rebuild. A pending row with no stream event behind it is the one named exception, for this example only: the reconcile closes it, and a rebuild deletes it. That difference predates this rule and is [#608](https://github.com/espaliahq/espalia/issues/608); the [forgetting runbook](../runbooks/org-graph-forgetting.md) records it.
+Otherwise, bump. `EvidenceSuggestions::ForgottenReconciliation` is the example: it answers item 3 for `PersonForgotten` ([#590](https://github.com/espaliahq/espalia/issues/590)). Its test asserts the equality for rows the streams record: after the reconcile, the table equals a full rebuild's. The equality holds for every row the streams can rebuild. A row with no stream event behind it is the one named exception, for this example only: the reconcile closes it if it is pending, and a rebuild deletes it. That difference predates this rule, and the [forgetting runbook](../runbooks/org-graph-forgetting.md) records it ([#608](https://github.com/espaliahq/espalia/issues/608)).
 
 **A brand-new registered projection is "stale" too, but predeploy stamps it when it has nothing to replay.** `verify` treats a projection with no `projection_versions` row as never rebuilt. Just before it, predeploy runs `events:projections:stamp_if_no_events`. For every never-stamped projection none of whose `handled_events` exist in the store, it does what a rebuild would: resets each tenant, replays nothing, stamps. So a new projection over new event types deploys on its own. It still needs `REBUILD_ON_DEPLOY=<name>` when an event of its types already exists, and the task stamps nothing while another projection is stale. A `CODE_VERSION` bump is never stamped this way. If historical events must populate a table, bump the owning projection's `CODE_VERSION` and rebuild it.
 
@@ -199,6 +216,10 @@ If you add another sync-style cross-stream handler:
 2. Add a comment stating it must NOT be registered as a projection.
 3. Do NOT add it to `Projections::Registry::REPLAYABLE`.
 4. The `Projections::Registry` test ([test/lib/projections/registry_test.rb](../../test/lib/projections/registry_test.rb)) asserts the forbidden classes stay out — add yours there.
+
+## Aggregate `on` handlers read the event alone
+
+An aggregate's state is whatever replaying its stream produces. A command loads it by replay, or, for the Org Graph structure, from a copy `OrgGraph::StructureCache` kept from an earlier replay. An `on` handler that reads the clock, the database, configuration or a projection gives different state from the same events, depending on when and where it ran, so a full replay and a cached copy can disagree. The aggregate then accepts or refuses a later command on facts its stream never recorded. Put anything a handler needs in the event when the command publishes it.
 
 ## Aggregate `on` handler / payload key drift
 

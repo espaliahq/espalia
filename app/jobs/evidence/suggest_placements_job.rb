@@ -21,7 +21,7 @@ class Evidence::SuggestPlacementsJob < ApplicationJob
   # self feedback backfill from asking again.
   ANSWER_REMEMBERED = 90.days
 
-  GIVE_UP = ->(job, error) { Rails.logger.warn("[evidence-suggestions] #{job.arguments.first}: gave up, #{error.message}") }
+  GIVE_UP = ->(job, error) { Rails.logger.warn("[evidence-suggestions] #{job.arguments.first}: gave up, #{ErrorReportLog.describe(error)}") }
 
   retry_on Evidence::SuggestionModel::RateLimited, wait: :polynomially_longer, attempts: 5, &GIVE_UP
   retry_on Evidence::SuggestionModel::Unavailable, wait: :polynomially_longer, attempts: 3, &GIVE_UP
@@ -34,7 +34,7 @@ class Evidence::SuggestPlacementsJob < ApplicationJob
   retry_on ProjectionVersion::Rebuilding, wait: 1.minute, attempts: REBUILD_ATTEMPTS, &GIVE_UP
 
   discard_on Evidence::SuggestionModel::Rejected do |job, error|
-    Rails.logger.warn("[evidence-suggestions] #{job.arguments.first}: request rejected, #{error.message}")
+    Rails.logger.warn("[evidence-suggestions] #{job.arguments.first}: request rejected, #{ErrorReportLog.describe(error)}")
   end
 
   # Enqueues a run unless one was asked for inside the window (a double

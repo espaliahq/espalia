@@ -45,10 +45,35 @@ class OrgGraph::PersonDevelopmentCutover
 
   ORDER = (LEAVING.values + OrgGraph::PersonDevelopmentFeed::KINDS).freeze
 
+  # The tenant's Person Development is already fed from the Org Graph.
+  class AlreadyFed < ArgumentError
+    include ErrorReportLog::Refusal
+
+    REFUSAL = "Tenant is already fed from the Org Graph"
+
+    def initialize(msg = REFUSAL) = super
+  end
+
+  # The feed reads the people columns the people cut-over moves to the Org Graph.
+  class PeopleNotCutOver < ArgumentError
+    include ErrorReportLog::Refusal
+
+    REFUSAL = "Cut the tenant's people over to the Org Graph first"
+
+    def initialize(msg = REFUSAL) = super
+  end
+
+  # An apply found a change the dry run it was confirmed against did not list. Its message names the people.
+  class ChangedSinceDryRun < RuntimeError
+    include ErrorReportLog::Refusal
+
+    REFUSAL = "Someone changed since the dry run; run it again"
+  end
+
   # What a run found and did. Ids only, never names or emails.
   #
   # @!attribute changes [Hash{Symbol => Array<String>}] change kind to the person ids it would touch
-  # @!attribute failed [Hash{String => String}] person id to why they could not be read
+  # @!attribute failed [Hash{String => String}] person id to the class of the error that stopped it
   # @!attribute refusal [String, nil] why the cut-over was not applied, when it was asked to be
   # @!attribute applied [Boolean] whether the tenant is now fed
   # @!attribute accept_feed [Boolean] whether the run was asked to accept the feed's changes
@@ -96,10 +121,35 @@ class OrgGraph::PersonDevelopmentCutover
   #   printed; none is needed when there are no expected changes
   # @param accept_feed [Boolean] also list, confirm and make the {ACCEPTABLE} changes
   # @return [Report]
-  # @raise [ArgumentError] if the tenant is already fed or its people are not cut over
+  # @raise [AlreadyFed] if the tenant is already fed
+  # @raise [PeopleNotCutOver] if its people are not cut over
+  # @raise [OrgGraph::PeopleCutover::SyncRunning] while a sync runs for the tenant
+  # @raise [ChangedSinceDryRun] when an apply finds a change the dry run did not
   # @raise [ProjectionVersion::Rebuilding] while a projection the feed plans from rebuilds
   def run(apply:, confirmation: nil, accept_feed: false)
     unless_rebuilding { run_unguarded(apply:, confirmation:, accept_feed:) }
+  end
+
+  # Reconciles one person as the dry run does, issuing nothing and rolling back, so a console can show the error
+  # the report names only by class. A dry-run reconcile issues no command, so nothing reaches a job, a broadcast
+  # or another connection.
+  #
+  # @param person_id [String] an id the report listed under could not be read
+  # @return [Exception, nil] the error that stopped them, or nil when they read cleanly
+  # @raise [ProjectionVersion::Rebuilding] while a projection the feed plans from rebuilds
+  def failure_for(person_id)
+    failure = nil
+    ActiveRecord::Base.transaction do
+      unless_rebuilding do
+        ActsAsTenant.with_tenant(@tenant) do
+          kinds_for(OrgGraph::PersonDevelopmentFeed.new(@tenant, apply: false), person_id)
+        rescue => e
+          failure = e
+        end
+      end
+      raise ActiveRecord::Rollback
+    end
+    failure
   end
 
   private
@@ -114,7 +164,7 @@ class OrgGraph::PersonDevelopmentCutover
     refuse_unless_ready(@tenant.reload)
     report = nil
     ActiveRecord::Base.transaction do
-      raise "A sync is running for this tenant; try again once it ends" unless exclusive_lock
+      raise OrgGraph::PeopleCutover::SyncRunning unless exclusive_lock
 
       # An apply holds it, as the people cut-over does, until it commits. A
       # dry run writes nothing, and the apply previews again under it.
@@ -136,8 +186,8 @@ class OrgGraph::PersonDevelopmentCutover
   end
 
   def refuse_unless_ready(tenant)
-    raise ArgumentError, "Tenant is already fed from the Org Graph" if tenant.person_development_fed?
-    raise ArgumentError, "Cut the tenant's people over to the Org Graph first" unless tenant.org_graph_people_projected?
+    raise AlreadyFed if tenant.person_development_fed?
+    raise PeopleNotCutOver unless tenant.org_graph_people_projected?
   end
 
   def preview
@@ -146,13 +196,16 @@ class OrgGraph::PersonDevelopmentCutover
     changes = Hash.new { |all, kind| all[kind] = [] }
     failed = {}
     Person.hris_managed.ids.sort.each do |person_id|
-      kinds = ActiveRecord::Base.transaction(requires_new: true) { feed.reconcile(person_id) }
-      as_left(person_id, kinds).uniq.each { changes[it] << person_id }
+      kinds_for(feed, person_id).uniq.each { changes[it] << person_id }
     rescue => e
       targets.delete(person_id)
-      failed[person_id] = e.message
+      failed[person_id] = e.class.name
     end
     [ changes.sort_by { |kind, _| ORDER.index(kind) }.to_h, failed, targets ]
+  end
+
+  def kinds_for(feed, person_id)
+    ActiveRecord::Base.transaction(requires_new: true) { as_left(person_id, feed.reconcile(person_id)) }
   end
 
   def as_left(person_id, kinds)
@@ -193,12 +246,12 @@ class OrgGraph::PersonDevelopmentCutover
       AuditMetadata.wrap_event_store do
         report.confirmed_ids.each do |person_id|
           unexpected = as_left(person_id, feed.reconcile(person_id)) - report.allowed
-          raise "#{person_id} changed since the dry run (#{unexpected.join(', ')}); run it again" if unexpected.any?
+          raise ChangedSinceDryRun, "#{person_id} changed since the dry run (#{unexpected.join(', ')}); run it again" if unexpected.any?
         end
       end
     end
     moved = (written.keys | report.targets.keys).reject { written[it] == report.targets[it] }
-    raise "#{moved.sort.join(', ')} changed since the dry run; run it again" if moved.any?
+    raise ChangedSinceDryRun, "#{moved.sort.join(', ')} changed since the dry run; run it again" if moved.any?
 
     report.with(applied: true)
   end

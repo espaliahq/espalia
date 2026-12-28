@@ -50,7 +50,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
   end
 
   context "on a desktop" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "lay the first path out a column per step, with each block's lanes, moves and backfills" do
       sign_in_as(@viewer.user)
@@ -140,7 +140,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
   end
 
   context "on a phone" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "show one step at a time, each lane saying where it came from and goes" do
       sign_in_as(@viewer.user)
@@ -219,7 +219,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
     setup { sign_in_as(@planner.user) }
 
     should "move a person in a later step by dragging their bar onto another unit, and stay on the timeline" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit timeline_plan_path(@plan_id)
       assert_text "Showing the path to Q2 settle."
       wait_for_stimulus "map-move"
@@ -239,7 +239,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
     end
 
     should "refuse a drop in a step the bar doesn't cover" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit timeline_plan_path(@plan_id)
       wait_for_stimulus "map-move"
       assert_no_selector "[data-map-unit='#{@payments}'][data-map-step='0']"
@@ -251,7 +251,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
     end
 
     should "take a drop on Unassigned while nobody is unassigned" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit timeline_plan_path(@plan_id)
       wait_for_stimulus "map-move"
       wait_for_stimulus "move-form"
@@ -264,7 +264,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
     end
 
     should "move a person on a phone from the bar's Move…, in the step shown" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit timeline_plan_path(@plan_id, step: 1)
       assert_text "Step 2 of 3"
       assert_no_selector "[data-timeline-shift-edge]"
@@ -278,7 +278,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
       assert_no_sideways_overflow
     end
     should "move a departure a step later from the bar's When…, and stay on the timeline" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit timeline_plan_path(@plan_id)
       assert_text "Showing the path to Q2 settle."
       within("[data-timeline-grid]") { assert_selector "[data-timeline-lane]", text: "leaves in Q1 hires" }
@@ -298,7 +298,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
 
     context "dragging a bar's edge" do
       setup do
-        page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+        resize_page_to(*DESKTOP_SIZE)
         visit timeline_plan_path(@plan_id)
         assert_text "Showing the path to Q2 settle."
         wait_for_stimulus "timeline-shift"
@@ -448,7 +448,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
     end
 
     should "move a change of place a step later on a phone, from the step that makes it" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit timeline_plan_path(@plan_id, step: 1)
       assert_text "Step 2 of 3"
 
@@ -465,7 +465,7 @@ class PlanTimelineSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     should "give a viewer no handles on a #{label}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       sign_in_as(@viewer.user)
       visit timeline_plan_path(@plan_id)
       assert_text "Showing the path to Q2 settle."

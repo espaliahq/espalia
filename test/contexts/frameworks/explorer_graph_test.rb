@@ -1,8 +1,11 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../support/rebuild_lock"
 
 class Frameworks::ExplorerGraphTest < ActiveSupport::TestCase
+  include RebuildLock
+
   setup do
     @tenant = create(:tenant)
     @framework_id = SecureRandom.uuid_v7
@@ -133,6 +136,17 @@ class Frameworks::ExplorerGraphTest < ActiveSupport::TestCase
 
         assert_nil Frameworks::ExplorerGraph.load(@framework_id)
       end
+    end
+
+    should "build and store the graph while a rebuild holds the framework's stream" do
+      graph, loaded = ActsAsTenant.with_tenant(@tenant) do
+        while_rebuilding_stream(EventStreamNaming.framework_stream(@framework_id)) do
+          [ Frameworks::ExplorerGraph.rebuild(@framework_id), Frameworks::ExplorerGraph.load(@framework_id) ]
+        end
+      end
+
+      assert_equal [ "Engineering" ], graph.role_families.map(&:name)
+      assert_equal [ "Engineering" ], loaded.role_families.map(&:name)
     end
 
     should "load the aggregate, rebuild, store, and return the graph" do

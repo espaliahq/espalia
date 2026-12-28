@@ -20,7 +20,7 @@ class FeedbackExchangeSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |name, size|
     context "on #{name}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "configure the exchange from the Integrations card and test the connection" do
         sign_in_as(@admin_user)
@@ -166,7 +166,7 @@ class FeedbackExchangeSystemTest < ApplicationSystemTestCase
            "the page scrolls sideways; wider than the viewport: #{overflowing.inspect}"
   end
   context "disconnecting" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "disconnect the exchange through the danger dialog" do
       @tenant.update_feedback_exchange!(

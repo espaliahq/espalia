@@ -24,12 +24,12 @@
 #   forgetting.forget_due              # => #<data Report count=2, person_ids=[...]>
 #   forgetting.forget(person_id, requested_by: context, before_due: true)
 class OrgGraph::Forgetting
-  # The scheduled run's day, which is the server's until
-  # [#469](https://github.com/espaliahq/espalia/issues/469) moves it to the
-  # tenant's. The leaving-date refusal reads it too, so both move together.
+  # The run's day: the tenant's, so a leaver falls due at midnight where the
+  # tenant works. The leaving-date refusal reads it too, so both move together.
   #
+  # @param tenant [Tenant]
   # @return [Date]
-  def self.run_on = Date.current
+  def self.run_on(tenant) = tenant.today
 
   # A forgetting the guards don't allow.
   class Refused < StandardError; end
@@ -72,12 +72,12 @@ class OrgGraph::Forgetting
   # @!attribute person_ids [Array<String>]
   # @!attribute held_back [Integer] how many are due but hold the only admin account
   # @!attribute skipped [Integer] how many were due but refused while a table rebuilt
-  Report = Data.define(:count, :person_ids, :retention_years, :held_back, :skipped) do
-    def self.of(person_ids, retention_years: nil, held_back: 0, skipped: 0)
-      new(count: person_ids.size, person_ids:, retention_years:, held_back:, skipped:)
+  Report = Data.define(:count, :person_ids, :retention_years, :held_back, :skipped, :moved_earlier) do
+    def self.of(person_ids, retention_years: nil, held_back: 0, skipped: 0, moved_earlier: [])
+      new(count: person_ids.size, person_ids:, retention_years:, held_back:, skipped:, moved_earlier:)
     end
 
-    def initialize(count:, person_ids:, retention_years: nil, held_back: 0, skipped: 0) = super
+    def initialize(count:, person_ids:, retention_years: nil, held_back: 0, skipped: 0, moved_earlier: []) = super
   end
 
   # Notification params that copy a person's name by value, each beside the
@@ -136,6 +136,12 @@ class OrgGraph::Forgetting
     recipients.reject { it.is_a?(User) && !members.include?(it.id) }
   end
 
+  # Waits on an erasure of the tenant in flight, then holds one off until the
+  # transaction ends. A caller that also locks a row an erasure writes takes
+  # this first, as an erasure takes it before that row.
+  #
+  # @param tenant_id [String, nil]
+  # @return [Tenant, nil] nil, holding nothing, when no such tenant exists
   def self.hold_off_erasure(tenant_id)
     tenant = tenant_id.presence && Tenant.find_by(id: tenant_id)
     return if tenant.nil?
@@ -168,7 +174,7 @@ class OrgGraph::Forgetting
     end
     params
   end
-  private_class_method :named_ids, :drop_names, :hold_off_erasure
+  private_class_method :named_ids, :drop_names
 
   # @param tenant [Tenant]
   # @param source [String] the HRIS the id comes from
@@ -188,16 +194,23 @@ class OrgGraph::Forgetting
 
   # Who {#forget_due} would forget today, after the same HRIS check. The
   # period is read once, before the HRIS is asked, and reported with them.
-  # It takes them in the same order, so it holds back the same admins.
+  # It takes them in the same order, so it holds back the same admins. With
+  # `moved_earlier: true`, those whose leaving date was last moved earlier in
+  # Espalia are listed with the date it was moved from, since the move may be
+  # what made them due.
   #
   # @param on [Date]
-  # @return [Report] with the retention_years that chose them
+  # @param moved_earlier [Boolean] whether to read History for moved leaving dates
+  # @return [Report] with the retention_years that chose them, and moved_earlier
+  #   as `{ person_id:, left_on:, moved_from: }`, in the order they would go, or
+  #   nil while History is rebuilt
   # @raise [Hris::Hibob::Errors::Error] and the like, when the HRIS can't be reached
-  def dry_run(on: self.class.run_on)
+  def dry_run(on: self.class.run_on(@tenant), moved_earlier: false)
     years = TenantRetentionSetting.period(@tenant)
     due = within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:, retention_years: years) }
     forgotten, held_back = without_the_last_admin(candidate_ids(due))
-    Report.of(forgotten, retention_years: years, held_back:)
+    Report.of(forgotten, retention_years: years, held_back:,
+                         moved_earlier: moved_earlier ? moved_earlier_among(forgotten) : [])
   end
 
   # Forgets every leaver whose retention period has ended and whom the HRIS
@@ -211,7 +224,7 @@ class OrgGraph::Forgetting
   # @param scheduled [Boolean] whether the daily schedule is running this
   # @return [Report] who was forgotten
   # @raise [KeyMissing] before anything is erased
-  def forget_due(on: self.class.run_on, scheduled: false)
+  def forget_due(on: self.class.run_on(@tenant), scheduled: false)
     self.class.key!
     forgotten = []
     held_back = skipped = 0
@@ -242,7 +255,7 @@ class OrgGraph::Forgetting
   # @raise [LastAdmin] when they hold the tenant's only admin account
   # @raise [AccountsChanged] when an account was linked to them during the erase
   # @raise [KeyMissing]
-  def forget(person_id, requested_by:, before_due: false, on: self.class.run_on)
+  def forget(person_id, requested_by:, before_due: false, on: self.class.run_on(@tenant))
     self.class.key!
     raise Pundit::NotAuthorizedError, "Only a tenant admin can forget a person" unless
       TenantPolicy.new(requested_by, @tenant).forget_person?
@@ -267,6 +280,20 @@ class OrgGraph::Forgetting
 
   def candidates(on)
     candidate_ids(within_tenant { OrgLeaver.due_to_be_forgotten(@tenant, on:) })
+  end
+
+  # A History rebuild leaves the count standing, so nil says the moved dates
+  # couldn't be checked rather than that none was moved.
+  def moved_earlier_among(person_ids)
+    within_tenant do
+      moved = OrgLeaver.moved_earlier(person_ids)
+      left_on = OrgLeaver.where(person_id: moved.keys).pluck(:person_id, :left_on).to_h
+      person_ids.filter_map do |person_id|
+        { person_id:, left_on: left_on[person_id], moved_from: moved[person_id] } if moved.key?(person_id)
+      end
+    end
+  rescue ProjectionVersion::Rebuilding
+    nil
   end
 
   # A rehire whose start is still ahead has no `PersonReturned` yet, so they
@@ -354,7 +381,7 @@ class OrgGraph::Forgetting
 
         logins = lock_logins(person)
         scrub_notifications(person.id, person.name)
-        drop_notifications_to(person)
+        drop_notifications_to(logins)
         scrub_exchange_ledger(person.email)
         scrub_reports_raw_data(person.external_id)
         AuditMetadata.wrap_event_store do
@@ -375,7 +402,7 @@ class OrgGraph::Forgetting
   def without_the_last_admin(person_ids)
     within_tenant do
       admins = admitted_admins
-      accounts = TenantUser.where(person_id: person_ids).pluck(:person_id, :id).group_by(&:first)
+      accounts = TenantUser.reaching(person_ids).group_by(&:first)
       held_back = 0
       forgotten = person_ids.select do |person_id|
         theirs = accounts.fetch(person_id, []).map(&:last)
@@ -416,11 +443,15 @@ class OrgGraph::Forgetting
 
   # A person's link can't change while their row is held, so these are the
   # logins the grants lock will unlink, with those
-  # {PersonlessMemberships#end!} ends: once the address is erased nothing would
-  # tie them to the leaver.
+  # {PersonlessMemberships#end!} ends: carrying their address or tied to them,
+  # so no live login stays paired with a former member. A link only the stream
+  # holds is unlinked as forgotten, which ties its membership to them, so its
+  # login is locked too.
   def lock_logins(person)
-    User.where(id: TenantUser.where(person_id: person.id).where.not(user_id: nil).select(:user_id))
-      .or(User.where(id: personless.carrying(person.email).select(:user_id)))
+    linked = TenantUser.where(person_id: person.id)
+      .or(TenantUser.where(id: AccountGrants::Repository.new.load_grants.accounts_of(person.id)))
+    User.where(id: linked.where.not(user_id: nil).select(:user_id))
+      .or(User.where(id: personless.carrying(person.email, tied_to: person.id).select(:user_id)))
       .order(:id).lock(User::CREDENTIALS_LOCK).to_a
   end
 
@@ -433,13 +464,14 @@ class OrgGraph::Forgetting
     person.update_columns(name: Person::FORMER_MEMBER, email: nil, external_id: nil, hris_raw_data: nil,
                           forgotten_external_id_digest: digest, forgotten_at: now, updated_at: now)
     HrisSyncIssue.remove_login_rows(person_id: person.id)
+    HrisSyncIssue.clear_leaving_date_held(person.id)
     accounts = AuditMetadata.wrap_event_store { AccountGrants::CommandHandler.new.unlink_forgotten(person.id) }
     logins = TenantUser.where(id: accounts).where.not(user_id: nil).pluck(:user_id)
     raise AccountsChanged unless (logins - locked.map(&:id)).empty?
 
     TenantUser.where(id: accounts).update_all(user_id: nil, slack_user_id: nil, forgotten_at: now, updated_at: now)
     locked.select { logins.include?(it.id) }.each { personless.close_login(it) }
-    personless.end!(address, locked, now:)
+    personless.end!(address, locked, tied_to: person.id, now:)
     ActiveRecord.after_all_transactions_commit { ApplicationCable::Connection.disconnect_nonmembers(logins) }
   rescue PersonlessMemberships::LoginAppeared
     raise AccountsChanged
@@ -449,14 +481,11 @@ class OrgGraph::Forgetting
     raise LastAdmin
   end
 
-  # Their own inbox in this tenant, and that of each login with no person that
-  # carries their address, read before the address is erased. A login still a
-  # member elsewhere keeps working, so notifications would otherwise tie it to
-  # the former member.
-  def drop_notifications_to(person)
-    user_ids = TenantUser.where(person_id: person.id).where.not(user_id: nil).pluck(:user_id) +
-               personless.carrying(person.email).pluck(:user_id)
-    Noticed::Notification.where(recipient_type: "User", recipient_id: user_ids)
+  # This tenant's inbox of every login {#lock_logins} locked, read before the
+  # address is erased. A login still a member elsewhere keeps working, so
+  # notifications would otherwise tie it to the former member.
+  def drop_notifications_to(logins)
+    Noticed::Notification.where(recipient_type: "User", recipient_id: logins.map(&:id))
       .where(event_id: tenant_events.select(:id)).delete_all
   end
 

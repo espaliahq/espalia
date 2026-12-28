@@ -130,7 +130,7 @@ module Slack::Feedback
     blocks << { type: "actions", elements: [ { type: "button", text: { type: "plain_text", text: button }, url: url } ] } if url && button
     slack_client.post_dm(slack_user_id: slack_user_id, text: text, blocks: blocks)
   rescue Slack::Errors::Error => e
-    Rails.logger.warn("[slack] dm skipped (tenant=#{tenant.id}): #{e.class}: #{e.message}")
+    Rails.logger.warn("[slack] dm skipped (tenant=#{tenant.id}): #{e.log_label}")
   end
 
   def permalink(tenant, channel:, message_ts:)

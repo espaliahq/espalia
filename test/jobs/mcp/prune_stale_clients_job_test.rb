@@ -28,6 +28,15 @@ class Mcp::PruneStaleClientsJobTest < ActiveSupport::TestCase
     app
   end
 
+  def pending_approval_for(app, expires_at: Time.current + Mcp::PendingApproval::EXPIRY_WINDOW)
+    as_mcp_call_by(@user, app, tenant: @tenant) do
+      Mcp::PendingApproval.create!(
+        user: @user, tenant: @tenant, client_application: app,
+        operation_class: "Operations::System::Whoami", arguments: {}, expires_at:
+      )
+    end
+  end
+
   def manual_app(name:)
     Mcp::Application.create!(
       name: name, redirect_uri: "http://localhost:7777/cb",
@@ -76,6 +85,39 @@ class Mcp::PruneStaleClientsJobTest < ActiveSupport::TestCase
       refute Mcp::Application.exists?(stale.id)
     end
 
+    should "delete a stale client with its tokens, grants and approvals" do
+      stale = dcr_app(name: "stale", registered_at: 60.days.ago)
+      travel_to(45.days.ago) { pending_approval_for(stale) }
+
+      Mcp::PruneStaleClientsJob.new.perform
+
+      refute Mcp::Application.exists?(stale.id)
+      refute Mcp::AccessToken.exists?(application_id: stale.id)
+      refute Mcp::AccessGrant.exists?(application_id: stale.id)
+      refute Mcp::PendingApproval.exists?(client_application_id: stale.id)
+    end
+
+    should "keep a client whose only recent activity is an approval still waiting" do
+      waiting = dcr_app(name: "waiting", registered_at: 60.days.ago)
+      approval = travel_to(2.hours.ago) { pending_approval_for(waiting, expires_at: 1.day.from_now) }
+
+      Mcp::PruneStaleClientsJob.new.perform(cutoff: 1.hour)
+
+      assert Mcp::Application.exists?(waiting.id)
+      assert Mcp::PendingApproval.exists?(approval.id)
+    end
+
+    should "clear every table that references oauth_applications" do
+      connection = ActiveRecord::Base.connection
+      referencing = connection.tables.flat_map { |table|
+        connection.foreign_keys(table).select { |fk| fk.to_table == "oauth_applications" }.map { |fk| [ table, fk.column ] }
+      }
+      cleared = Mcp::PruneStaleClientsJob::DEPENDENTS.map { |model, column| [ model.table_name, column.to_s ] }
+
+      assert_equal referencing.sort, cleared.sort,
+        "Mcp::PruneStaleClientsJob::DEPENDENTS must list every foreign key to oauth_applications, or the job can't delete a client"
+    end
+
     should "leave manual apps untouched even if no tokens exist" do
       admin = manual_app(name: "admin")
       Mcp::PruneStaleClientsJob.new.perform
@@ -85,7 +127,52 @@ class Mcp::PruneStaleClientsJobTest < ActiveSupport::TestCase
     should "return {deleted: 0} when nothing is stale" do
       dcr_app(name: "fresh", registered_at: 1.day.ago)
       result = Mcp::PruneStaleClientsJob.new.perform
-      assert_equal({ deleted: 0 }, result)
+      assert_equal({ deleted: 0, failed: 0 }, result)
+    end
+
+    should "prune the other batches, then fail the run, when one batch fails" do
+      first, failing, last = %w[first failing last].map { dcr_app(name: it, registered_at: 60.days.ago) }
+      job = Mcp::PruneStaleClientsJob.new
+      prune = job.method(:prune_batch)
+
+      job.stub(:prune_batch, ->(ids, threshold) {
+        raise ActiveRecord::StatementInvalid, "batch failed" if ids == [ failing.id ]
+        prune.call(ids, threshold)
+      }) do
+        assert_error_reported(ActiveRecord::StatementInvalid) do
+          error = assert_raises(Mcp::PruneStaleClientsJob::BatchesFailed) { job.perform(batch_size: 1) }
+          assert_equal "1 prune batch(es) failed", error.message
+        end
+      end
+
+      refute Mcp::Application.exists?(first.id)
+      assert Mcp::Application.exists?(failing.id)
+      refute Mcp::Application.exists?(last.id)
+    end
+
+    should "keep a client that becomes active after the run selects it" do
+      stale = dcr_app(name: "stale", registered_at: 60.days.ago)
+      woken = dcr_app(name: "woken", registered_at: 60.days.ago)
+      job = Mcp::PruneStaleClientsJob.new
+      select = job.method(:candidate_ids)
+      token = nil
+      result = nil
+
+      job.stub(:candidate_ids, ->(threshold) {
+        select.call(threshold).tap {
+          token = Mcp::AccessToken.create!(
+            application: woken, resource_owner_id: @user.id, tenant_id: @tenant.id,
+            scopes: "read", expires_in: 3600
+          )
+        }
+      }) do
+        result = job.perform
+      end
+
+      assert_equal({ deleted: 1, failed: 0 }, result)
+      refute Mcp::Application.exists?(stale.id)
+      assert Mcp::Application.exists?(woken.id)
+      assert Mcp::AccessToken.exists?(token.id)
     end
 
     should "accept a Duration override for the cutoff (ops/testing)" do

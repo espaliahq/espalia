@@ -55,7 +55,7 @@ class OrgGraph::PersonDevelopmentCutoverLockingTest < ActiveSupport::TestCase
       feed.call(report)
     end
 
-    error = assert_raises(RuntimeError) { cutover.run(apply: true, confirmation:, accept_feed: true) }
+    error = assert_raises(OrgGraph::PersonDevelopmentCutover::ChangedSinceDryRun) { cutover.run(apply: true, confirmation:, accept_feed: true) }
 
     assert_equal :committed, renamed
     assert_equal "SWE", role.reload.code

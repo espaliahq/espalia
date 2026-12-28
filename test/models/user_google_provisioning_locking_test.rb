@@ -29,6 +29,9 @@ class UserGoogleProvisioningLockingTest < ActiveSupport::TestCase
     tenant_ids = tenants.map(&:id)
     users = TenantUser.unscoped.where(tenant_id: tenant_ids).pluck(:user_id) + User.where(email: EMAIL).pluck(:id)
     TenantUser.unscoped.where(tenant_id: tenant_ids).delete_all
+    HrisSyncIssue.unscoped.where(tenant_id: tenant_ids).delete_all
+    Noticed::Notification.where(recipient_type: "User", recipient_id: users).delete_all
+    Noticed::Event.where("params->>'tenant_id' IN (?)", tenant_ids).delete_all
     User.where(id: users).delete_all
     Person.unscoped.where(tenant_id: tenant_ids).delete_all
     TenantSettingChange.unscoped.where(tenant_id: tenant_ids).delete_all

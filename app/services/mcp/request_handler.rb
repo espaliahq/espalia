@@ -52,10 +52,9 @@ class Mcp::RequestHandler
   # - Client-side errors (bad method, bad params, denial, not-found-by-id)
   #   log at WARN with a one-line "[mcp] <label>" prefix. They map to the
   #   appropriate JSON-RPC code per the spec.
-  # - Server-side errors (anything else falling through) log at ERROR
-  #   with the exception class + first 10 backtrace frames so Datadog /
-  #   Render alarms scoped to `level:error AND [mcp]` only fire on real
-  #   bugs, not on misuse.
+  # - Server-side errors (anything else falling through) are reported
+  #   through Rails.error, which logs them at ERROR as one [error_report]
+  #   line carrying the error's class, its location and the tenant id.
   #
   # Every error response gets a log line — auth denials and parameter
   # validation failures previously emitted nothing, which made root-cause
@@ -89,7 +88,7 @@ class Mcp::RequestHandler
   rescue Mcp::RequestCredentials::Replaced
     raise
   rescue StandardError => e
-    Rails.logger.error("[mcp] internal error: #{e.class}: #{e.message}\n#{e.backtrace.first(10).join("\n")}")
+    Rails.error.report(e, handled: true, severity: :error, context: { tenant_id: ActsAsTenant.current_tenant&.id })
     error(id, code: -32603, message: "internal error")
   end
 
@@ -249,9 +248,9 @@ class Mcp::RequestHandler
 
   # One-line log entry for client-attributable failures. WARN level so it
   # doesn't trip error alarms but stays searchable by `[mcp]` and by code.
+  # The client writes these messages, so the line is capped.
   def log_client_error(label, exception, code:)
-    summary = exception.message.to_s.gsub(/\s+/, " ").strip
-    Rails.logger.warn("[mcp] #{label} (code=#{code}): #{exception.class}: #{summary[0, 300]}")
+    Rails.logger.warn("[mcp] #{label} (code=#{code}): #{ErrorReportLog.capped(ErrorReportLog.describe(exception))}")
   end
 
   # ActiveRecord::RecordNotFound messages look like

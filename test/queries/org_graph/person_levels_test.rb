@@ -49,7 +49,7 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
       assert_equal 6, levels_of(@ada)[@ada.id]
     end
 
-    should "read the level on the day the feed places people by, whatever the tenant's time zone" do
+    should "read the level on the tenant's today, the day the feed places people by" do
       @tenant.update!(time_zone: "Pacific/Auckland")
       travel_to Time.utc(2026, 12, 4, 21) do
         as_tenant do
@@ -61,7 +61,7 @@ class OrgGraph::PersonLevelsTest < ActiveSupport::TestCase
         feed_level = as_tenant { OrgGraph::Repository.new.load_person(@ada.id).fact(:level) }
 
         assert_equal Date.new(2026, 12, 5), @tenant.today
-        assert_equal [ 6, 6 ], [ levels_of(@ada)[@ada.id], OrgGraph::LevelLabel.ordinal(feed_level) ]
+        assert_equal [ 7, 7 ], [ levels_of(@ada)[@ada.id], OrgGraph::LevelLabel.ordinal(feed_level) ]
       end
     end
 

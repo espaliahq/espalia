@@ -143,8 +143,11 @@ class TeamPlanning::Drift
   def grouped(drifted, events)
     retyped = drifted.select { it.change.kind == :unit_kind_changed }.filter_map { events[it.change.event_id] }
     head_of = heads_of(retyped).transform_values { events[it.event_id] || it }
+    staying = drifted.reject { left?(it.change) }.map { it.change.event_id }.to_set
+    head_of.reject! { |_, head| head.is_a?(OrgGraph::Events::UnitCreated) && !staying.include?(head.event_id) }
     drifted.each do |item|
       next unless (event = events[item.change.event_id]) && head?(event) && !left?(item.change)
+      next if event.is_a?(OrgGraph::Events::UnitCreated) && head_of.each_value.none? { it.event_id == event.event_id }
 
       head_of[event.event_id] = event
     end
@@ -156,7 +159,11 @@ class TeamPlanning::Drift
       next item unless head
       next unless members[head.event_id].first.equal?(item)
 
-      head.is_a?(OrgGraph::Events::UnitMoved) ? move_item(head, members[head.event_id]) : structure_item(head, members[head.event_id])
+      case head
+      when OrgGraph::Events::UnitMoved then move_item(head, members[head.event_id])
+      when OrgGraph::Events::UnitCreated then created_item(head, members[head.event_id])
+      else structure_item(head, members[head.event_id])
+      end
     end
   end
 
@@ -187,6 +194,7 @@ class TeamPlanning::Drift
     case event
     when OrgGraph::Events::TaxonomyDefined then event.data[:structure_unit_id].present?
     when OrgGraph::Events::UnitMoved then event.data.key?(:conversion)
+    when OrgGraph::Events::UnitCreated then true
     else false
     end
   end
@@ -195,11 +203,18 @@ class TeamPlanning::Drift
   # type change written after it in the same request, but apart from it,
   # stays its own. A change back restores each unit's own type, which no one
   # conversion can say when two types became one, so it holds every type
-  # change back that follows it.
+  # change back that follows it. A move or a creation held across a
+  # withdrawal names its own type changes, so only those join it.
   def carries?(head, retyped)
     return true if head.data[:changed_back_id] && retyped.data[:changed_back_id]
+    return retyped.data[:move_id] == head.event_id if retyped.data.key?(:move_id)
+    return retyped.data[:created_id] == head.event_id if retyped.data.key?(:created_id)
 
-    head.data[:conversion].to_h.transform_keys(&:to_s)[retyped.data[:previous_level_id].to_s] == retyped.data[:level_id]
+    converts?(head, retyped)
+  end
+
+  def converts?(write, retyped)
+    write.data[:conversion].to_h.transform_keys(&:to_s)[retyped.data[:previous_level_id].to_s] == retyped.data[:level_id]
   end
 
   def cause(event) = event.metadata[:correlation_id]
@@ -234,6 +249,12 @@ class TeamPlanning::Drift
                     before: structure["before"], after: structure["after"], outside: [ ("unit_id" unless named), *hidden, backdated ].compact)
   end
 
+  def created_item(head, members)
+    own = members.find { it.change.event_id == head.event_id }
+    folded(members, kind: own.change.kind, head:, unit_id: own.change.unit_id, outside: own.outside,
+                    before: own.change.before, after: own.change.after)
+  end
+
   def folded(members, kind:, head:, unit_id:, outside:, before: nil, after: nil)
     changes = members.map(&:change)
     retyped = members.select { it.change.kind == :unit_kind_changed }
@@ -245,7 +266,7 @@ class TeamPlanning::Drift
     )
     Drifted.new(change:, from_plan: members.all?(&:from_plan), meets: members.flat_map(&:meets).uniq,
                 sources: members.flat_map(&:sources).uniq, outside:,
-                group: Group.new(cause_id: cause(head), unit_ids: retyped.map { it.change.unit_id }))
+                group: Group.new(cause_id: cause(head), unit_ids: retyped.map { it.change.unit_id }.uniq))
   end
 
   def names_for(changes, sources)

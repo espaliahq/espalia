@@ -15,8 +15,9 @@
 # it begins the next day. A move leaves one unit and joins the other on the
 # same date. Employment begins on the start date when one is held. A
 # change-back dated on the day of the change it reverses withdraws that
-# change, as though it never took effect. `PersonForgotten` needs nothing here: the rows hold ids, and the
-# history stays.
+# change and the change backs traced to it, as though none took effect.
+# `PersonForgotten` needs nothing here: the rows hold ids, and the history
+# stays.
 #
 # Each kind of unit (a taxonomy level) has one timeline: its name, place in
 # the list, provider and, once stated, its rules, which {OrgGraph::Taxonomy}
@@ -28,8 +29,17 @@ class OrgGraph::Projections::History
   PROJECTION_NAME = "org_graph/history"
 
   # Bump when `reset!` or any handler would write different state from the
-  # same event payload than before.
-  CODE_VERSION = 2
+  # same event payload than before. Version 6 shows a membership that begins
+  # on the day the one before it ended for its whole length, and names the
+  # period an end move moves by the cap it changes back.
+  CODE_VERSION = 6
+
+  # The events a person's employment status folds from.
+  STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
+                    OrgGraph::Events::PersonReturned, OrgGraph::Events::StartDateChanged ].freeze
+  # The status events that change the status, which {OrgGraph::PersonAggregate} also counts from.
+  STATUS_CHANGES = [ OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned ].freeze
+  private_constant :STATUS_CHANGES
 
   PERSON = "person"
   UNIT = "unit"
@@ -46,7 +56,10 @@ class OrgGraph::Projections::History
     OrgGraph::Events::EmploymentChanged => [ "employment", %i[fte employment_type] ]
   }.freeze
 
-  Point = Struct.new(:from, :value, :provider, :event_id)
+  # A point with no date holds from before every dated one.
+  Point = Struct.new(:from, :value, :provider, :event_id) do
+    def on = from || Date.jd(0)
+  end
   private_constant :Point
 
   # @return [Array<Class>]
@@ -70,6 +83,42 @@ class OrgGraph::Projections::History
     ActsAsTenant.with_tenant(tenant) { OrgFactPeriod.where(tenant_id: tenant.id).delete_all }
   end
 
+  # A person's employment status as this projection would fold their events,
+  # held in memory: nothing is read from or written to `org_fact_periods`.
+  # The person aggregate decides when to settle a start date from it.
+  #
+  # @param events [Array<RubyEventStore::Event>] the person's status events, oldest first
+  # @return [Array<Array((Date, nil), (String, nil))>] [first day, employment_status] pairs in date order
+  def self.employment_status(events) = new.employment_status(events)
+
+  # As {.employment_status}, with the provider History records on each point.
+  #
+  # @param events [Array<RubyEventStore::Event>] the person's status events, oldest first
+  # @return [Array<Array((Date, nil), (String, nil), String)>] [first day, employment_status, provider] in date order
+  def self.employment_status_with_provider(events) = new.employment_status_with_provider(events)
+
+  # Each kind of unit's points as this projection would fold the structure's
+  # events, held in memory: nothing is read from or written to
+  # `org_fact_periods`. The structure aggregate checks against it, so a
+  # refusal that must agree with History reads the days History gives.
+  #
+  # @param events [Array<RubyEventStore::Event>] the structure's TaxonomyDefined and LevelProviderSet events, oldest first
+  # @return [Hash{String => Array<Array((Date, nil), (Hash, nil), String)>}] each kind's [first day, value, event id] in date order
+  def self.kind_points(events) = new.kind_points(events)
+
+  # A return that follows a return replaces it, as the person aggregate holds,
+  # so the earlier one is folded as though it was never written.
+  #
+  # @param events [Array<RubyEventStore::Event>] a person's status events, oldest first
+  # @return [Array<RubyEventStore::Event>] the events without the returns a later return replaced
+  def self.standing(events)
+    changes = events.select { STATUS_CHANGES.include?(it.class) }
+    replaced = changes.each_cons(2).filter_map do |earlier, later|
+      earlier.event_id if earlier.is_a?(OrgGraph::Events::PersonReturned) && later.is_a?(OrgGraph::Events::PersonReturned)
+    end
+    events.reject { replaced.include?(it.event_id) }
+  end
+
   # @param event [RubyEventStore::Event]
   def call(event)
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
@@ -77,7 +126,44 @@ class OrgGraph::Projections::History
     end
   end
 
+  # @see .employment_status
+  def employment_status(events)
+    status_points(events).map { |point| [ point.from, status_of(point) ] }
+  end
+
+  # @see .employment_status_with_provider
+  def employment_status_with_provider(events)
+    status_points(events).map { |point| [ point.from, status_of(point), point.provider ] }
+  end
+
+  # @see .kind_points
+  def kind_points(events)
+    kinds = {}
+    known = events.index_by(&:event_id)
+    events.each { |event| dup.fold_kind(event, kinds, known) }
+    kinds.transform_values { |points| points.map { [ it.from, it.value, it.event_id ] } }
+  end
+
   protected
+
+  # Events not yet stored, such as those of a change still being written, are
+  # read from `known`.
+  def fold_kind(event, kinds, known)
+    @kinds = kinds
+    @known = known
+    learn_from(event)
+  end
+
+  def status_points(events)
+    timeline = []
+    self.class.standing(events).each { |event| dup.fold_status(event, timeline) }
+    timeline
+  end
+
+  def fold_status(event, timeline)
+    @timeline = timeline
+    learn_from(event)
+  end
 
   # One subscriber instance serves every publishing thread, so each event is
   # learned on a copy that holds its state.
@@ -96,9 +182,9 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::PersonRecorded then person_recorded
     when OrgGraph::Events::PersonJoined then person_joined
     when OrgGraph::Events::PersonLeft then person_left
-    when OrgGraph::Events::PersonReturned then status { |points| put_status(points, effective_on, "employed") }
+    when OrgGraph::Events::PersonReturned then person_returned
     when OrgGraph::Events::StartDateChanged then start_date_changed
-    when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms)
+    when OrgGraph::Events::MembershipSet then membership(@data[:unit_id], effective_on, terms, enters: -> { enters_unit? })
     when OrgGraph::Events::MembershipEnded then membership(@data[:unit_id], effective_on + 1, nil)
     when OrgGraph::Events::MembershipMoved then membership_moved
     when OrgGraph::Events::MembershipEndMoved then membership_end_moved
@@ -107,7 +193,7 @@ class OrgGraph::Projections::History
     when OrgGraph::Events::UnitMoved then unit_fact("parent", effective_on, @data.slice(:parent_id))
     when OrgGraph::Events::UnitKindChanged then unit_fact("level", effective_on, @data.slice(:level_id))
     when OrgGraph::Events::UnitRetired then unit_retired
-    when OrgGraph::Events::UnitReinstated then unit_fact("status", effective_on + 1, { status: "live" })
+    when OrgGraph::Events::UnitReinstated then unit_reinstated
     when OrgGraph::Events::UnitSucceeded then succession
     when OrgGraph::Events::UnitOwnerAdded then owner(effective_on, { owner: true })
     when OrgGraph::Events::UnitOwnerRemoved then owner(effective_on + 1, nil)
@@ -141,7 +227,7 @@ class OrgGraph::Projections::History
 
   def person_joined
     status do |points|
-      points.reject! { |point| status_of(point) == "pending" && point.from >= effective_on }
+      points.reject! { |point| status_of(point) == "pending" && point.on >= effective_on }
       put_status(points, effective_on, "employed")
     end
   end
@@ -152,7 +238,7 @@ class OrgGraph::Projections::History
     left_from = effective_on + 1
     status do |points|
       points.pop while points.last && status_of(points.last) == "left"
-      points.reject! { |point| point.from > left_from }
+      points.reject! { |point| point.on > left_from }
       put_status(points, left_from, "left") unless status_of(value_point(points, left_from)) == "left"
     end
   end
@@ -163,15 +249,50 @@ class OrgGraph::Projections::History
     started_on = date(@data[:started_on])
     status do |points|
       next unless points.last && status_of(points.last) == "employed"
-      next if points.any? { |point| status_of(point) == "left" && point.from > started_on }
+      next if points.any? { |point| status_of(point) == "left" && point.on > started_on }
 
       spell = points.rindex { |point| status_of(point) != "employed" }&.+(1) || 0
-      later = points[(spell + 1)..].select { |point| point.from > started_on }
+      later = points[(spell + 1)..].select { |point| point.on > started_on }
       points.slice!(spell..)
       points.concat(later)
-      points.reject! { |point| status_of(point) == "pending" && point.from >= started_on }
+      points.reject! { |point| status_of(point) == "pending" && point.on >= started_on }
       put_status(points, started_on, "employed")
     end
+  end
+
+  # A return holds the person employed from its date, as the person
+  # aggregate does, so it erases every point after that date: a leaving dated
+  # ahead, one recorded with no date, and any absence a later leaving began.
+  # A return that follows a return replaces it, so the status is folded again
+  # from the stream without the earlier one.
+  def person_returned
+    return refold_status if @timeline.nil? && follows_return?
+
+    status do |points|
+      points.reject! { |point| point.on > effective_on }
+      put_status(points, effective_on, "employed")
+    end
+  end
+
+  def refold_status
+    folded = self.class.new.status_points(status_events)
+    status { |points| points.replace(folded) }
+  end
+
+  def follows_return?
+    return false unless status_events
+
+    status_events[...-1].reverse.find { STATUS_CHANGES.include?(it.class) }.is_a?(OrgGraph::Events::PersonReturned)
+  end
+
+  # The person's status events up to this one, as rebuilding reads them too; nil when the stream doesn't hold it.
+  def status_events
+    return @status_events if defined?(@status_events)
+
+    events = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@data[:person_id]))
+                  .of_type(STATUS_EVENTS).to_a
+    at = events.index { it.event_id == @event.event_id }
+    @status_events = (events.take(at) + [ @event ] if at)
   end
 
   def status(&) = revise(PERSON, @data[:person_id], "employment_status", &)
@@ -184,20 +305,54 @@ class OrgGraph::Projections::History
 
   def terms = @data.slice(:allocation, :role)
 
-  def membership(unit_id, from, value)
-    revise(PERSON, @data[:person_id], "membership", key: unit_id) { |points| put(points, from, value) }
+  # A period that begins on the day the one before it ended holds that day,
+  # so the earlier period's end, marked on the day after, gives way to it.
+  def membership(unit_id, from, value, enters: nil)
+    revise(PERSON, @data[:person_id], "membership", key: unit_id) do |points|
+      earlier_end = ->(point) { point.from == from + 1 && point.value.nil? }
+      points.reject!(&earlier_end) if enters && points.any?(&earlier_end) && enters.call
+      put(points, from, value)
+    end
+  end
+
+  def enters_unit?
+    OrgGraph::MembershipFold.through(@event).memberships.dig(@data[:unit_id], :entered_on).to_s == @data[:effective_on].to_s
   end
 
   def membership_moved
     membership(@data[:from_unit_id], effective_on, nil)
-    membership(@data[:unit_id], effective_on, terms)
+    membership(@data[:unit_id], effective_on, terms, enters: -> { true })
   end
 
   def membership_end_moved
+    return if @data.values_at(:period_entered_by, :changed_back_id).any?(&:present?) && named_end_moved
+
     revise(PERSON, @data[:person_id], "membership", key: @data[:unit_id]) do |points|
       points.reject! { |point| point.from == date(@data[:was_on]) + 1 && point.value.nil? }
       put(points, effective_on + 1, nil)
     end
+  end
+
+  # An end move that names its period moves that period's end alone. Its
+  # end was marked unless a later period began on its last day, and the new
+  # end gives way to a later period that begins on or the day after it.
+  # Returns false when it names none, so the end moves by its day.
+  def named_end_moved
+    fold = OrgGraph::MembershipFold.before(@event)
+    return false unless fold.period_name(@event)
+
+    unit_id = @data[:unit_id]
+    periods = fold.periods.fetch(unit_id, [])
+    period = fold.named_period(@event)
+    return true unless period
+
+    later = (periods.drop_while { !it.equal?(period) }.drop(1) + [ fold.memberships[unit_id] ].compact).map { date(it[:entered_on]) }
+    was_on = date(period[:last])
+    revise(PERSON, @data[:person_id], "membership", key: unit_id) do |points|
+      points.reject! { |point| point.from == was_on + 1 && point.value.nil? } unless later.include?(was_on)
+      put(points, effective_on + 1, nil) unless later.intersect?([ effective_on, effective_on + 1 ])
+    end
+    true
   end
 
   # ── Structure ──
@@ -209,8 +364,34 @@ class OrgGraph::Projections::History
     unit_fact("status", effective_on, { status: "live" })
   end
 
+  UNIT_CREATION_FACTS = %w[name parent level status].freeze
+
+  # A retirement on its unit's first day that changes back the creation withdraws all the creation wrote,
+  # as if the unit had never been; withdrawing that retirement learns the creation again.
   def unit_retired
+    return UNIT_CREATION_FACTS.each { |fact| revise(UNIT, @data[:unit_id], fact, &:clear) } if withdrawn_creation
+
     unit_fact("status", effective_on + 1, { status: "retired", **@data.slice(:succession_id, :successor_ids) })
+  end
+
+  def unit_reinstated
+    creation = withdrawn_creation(Rails.configuration.event_store.read.event(@data[:changed_back_id])) if @withdrawing
+    return unit_fact("status", effective_on + 1, { status: "live" }) unless creation
+
+    @data = creation.data
+    unit_created
+  rescue RubyEventStore::EventNotFound
+    unit_fact("status", effective_on + 1, { status: "live" })
+  end
+
+  # The creation a same-day retirement changes back, read from the retirement.
+  def withdrawn_creation(retirement = @event)
+    return unless retirement.is_a?(OrgGraph::Events::UnitRetired) && retirement.data[:changed_back_id]
+
+    creation = Rails.configuration.event_store.read.event(retirement.data[:changed_back_id])
+    creation if creation.is_a?(OrgGraph::Events::UnitCreated) && creation.data[:effective_on] == retirement.data[:effective_on]
+  rescue RubyEventStore::EventNotFound
+    nil
   end
 
   def owner(from, value)
@@ -263,15 +444,44 @@ class OrgGraph::Projections::History
   # Yields the timeline the Org Graph now believes for one fact, as points in
   # date order, then writes the periods that changed.
   def revise(subject_type, subject_id, fact, key: "")
+    return fold(fact) { yield it } if @timeline
+    return fold_points(@kinds[subject_id] ||= []) { yield it } if @kinds
+
     rows = OrgFactPeriod.current.where(subject_type:, subject_id:, fact:, key:).order(:effective_from).to_a
     points = rows.map { |row| Point.new(row.effective_from, row.value, row.provider, row.event_id) }
-    points.reject! { |point| point.event_id == @data[:changed_back_id] } if @withdrawing
+    withdraw(points)
     yield points
 
     periods = periods(points)
     stale = rows.reject { |row| periods.delete(signature(row)) }
     supersede(stale)
     insert(periods, subject_type:, subject_id:, fact:, key:)
+  end
+
+  def fold(fact)
+    return unless fact == "employment_status"
+
+    fold_points(@timeline) { yield it }
+  end
+
+  def fold_points(points)
+    withdraw(points)
+    yield points
+  end
+
+  # Withdrawing a change takes its own change backs and their restorations with it.
+  def withdraw(points)
+    points.reject! { |point| traced_to_withdrawn?(point.event_id) } if @withdrawing
+  end
+
+  def traced_to_withdrawn?(event_id)
+    OrgGraph::Withdrawal.traced?(event_id, to: @data[:changed_back_id]) { changed_back_of(it) }
+  end
+
+  def changed_back_of(event_id)
+    read_event(event_id)&.data&.dig(:changed_back_id)
+  rescue RubyEventStore::EventNotFound
+    nil
   end
 
   # A point on a date replaces any other there, as the later knowledge. A
@@ -283,13 +493,13 @@ class OrgGraph::Projections::History
 
     points.reject! { |point| point.from == from }
     points << Point.new(from, value, @data[:provider], @event.event_id)
-    points.sort_by!(&:from)
+    points.sort_by!(&:on)
   end
 
-  def value_point(points, day) = points.select { |point| point.from <= day }.max_by(&:from)
+  def value_point(points, day) = points.select { |point| point.on <= day }.max_by(&:on)
 
   def periods(points)
-    points = points.sort_by(&:from)
+    points = points.sort_by(&:on)
     points.each_with_index.map do |point, index|
       [ point.from, points[index + 1]&.from, point.value, point.provider, point.event_id ]
     end
@@ -321,14 +531,17 @@ class OrgGraph::Projections::History
                  .exists?
   end
 
+  # Reads the app's event store, even for {.employment_status} folding events read from another.
   def withdraws_original?
     return false if @data[:changed_back_id].blank?
 
-    original = Rails.configuration.event_store.read.event(@data[:changed_back_id])
-    original.data[:effective_on] == @data[:effective_on]
+    original = read_event(@data[:changed_back_id])
+    OrgGraph::Withdrawal.withdraws?(@data[:effective_on], original.data[:effective_on])
   rescue RubyEventStore::EventNotFound
     false
   end
+
+  def read_event(event_id) = @known&.[](event_id) || Rails.configuration.event_store.read.event(event_id)
 
   def effective_on = date(@data[:effective_on])
 

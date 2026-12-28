@@ -70,6 +70,8 @@ class Assessments::AlignmentRatingsController < ApplicationController
     end
 
     respond_with_turbo_stream(capability_stable_id, level_ordinal, rating_params[:category_id])
+  rescue ProjectionVersion::Rebuilding => e
+    render_rating_rebuilding(capability_stable_id, level_ordinal, e.message)
   rescue RuntimeError, PersonDevelopment::Aggregate::CommandError => e
     render_rating_error(capability_stable_id, level_ordinal, e.message)
   end
@@ -87,14 +89,14 @@ class Assessments::AlignmentRatingsController < ApplicationController
     disclosure.agreed_value_locked?(capability_stable_id, level_ordinal, agreed: agreed)
   end
 
-  def render_rating_error(capability_stable_id, level_ordinal, message)
+  def render_rating_error(capability_stable_id, level_ordinal, message, status: :unprocessable_content)
     render turbo_stream: turbo_stream.replace(
       "rating-#{capability_stable_id}-#{level_ordinal}",
       render_to_string(
         Views::Assessments::RatingError.new(message: message),
         layout: false
       )
-    ), status: :unprocessable_content
+    ), status: status
   end
 
   def require_person

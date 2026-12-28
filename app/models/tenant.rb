@@ -252,6 +252,18 @@ class Tenant < ApplicationRecord
   # @return [Boolean] whether TZInfo knows it as an IANA identifier
   def self.time_zone_known?(name) = KNOWN_ZONES.include?(name)
 
+  # A tenant's name, read in the same query as whether it still admits the
+  # reader, so a reader it no longer admits never learns it.
+  #
+  # @param tenant_id [String]
+  # @param user [User] the reader
+  # @return [String, nil] nil once the tenant is gone or no longer admits the reader
+  def self.name_admitting(tenant_id, user)
+    ActsAsTenant.without_tenant do
+      where(id: tenant_id).where(id: TenantUser.admitted.where(user_id: user.id).select(:tenant_id)).pick(:name)
+    end
+  end
+
   # Today's date where the tenant works: the one answer to "what is today"
   # for a business date. Timestamps stay UTC; only the calendar day moves.
   #
@@ -275,6 +287,33 @@ class Tenant < ApplicationRecord
   # @param date [Date]
   # @return [ActiveSupport::TimeWithZone]
   def end_of_day_then(date) = [ end_in_zone_then(date.prev_day), end_in_zone_then(date) ].max
+
+  # The day an instant fell on where the tenant worked then: the day whose
+  # end_of_day_then is the first at or after it, so a label names the day a
+  # window bounded by end_of_day_then counted it in.
+  #
+  # @param at [Time]
+  # @return [Date]
+  def day_then(at)
+    day = today(at:)
+    day = day.prev_day while at <= end_of_day_then(day.prev_day)
+    day = day.next_day while at > end_of_day_then(day)
+    day
+  end
+
+  # The zone whose calendar showed day_then(at) at that instant, so a clock
+  # time beside a day_then label agrees with it. Usually the zone in force
+  # then; on the day of a change, the zone it replaced while that zone's day
+  # is still open. A change between zones more than a day apart can leave
+  # none showing that day; then the zone in force, and the clock's date differs.
+  #
+  # @param at [Time]
+  # @return [String]
+  def zone_then(at)
+    day = day_then(at)
+    zones = zones_during(end_of_day_then(day.prev_day), at)
+    zones.find { |zone| at.in_time_zone(zone).to_date == day } || zones.first
+  end
 
   # Drops the setting history read before, so the next read sees changes made since.
   #
@@ -356,7 +395,13 @@ class Tenant < ApplicationRecord
   #
   # The row is locked and reloaded first, so sync state the sync job wrote since
   # this tenant was loaded (`last_synced_at`, mapping edits) is kept, not
-  # overwritten.
+  # overwritten. A save that changes the account the sync reads (provider,
+  # service user or token) voids a pending leavings confirmation and clears
+  # the hold, as {#disconnect_hris!} does, so a run in flight writes no more
+  # confirmed leavings. Turning the sync on or off clears the hold too, so a
+  # sync turned back on never shows an old one. Each of those saves moves
+  # +hris_settings_generation+ on, so a run that began before it records no
+  # hold ({#hris_syncs_as?}), even once the same account is back on.
   #
   # @param settings [Hash] HrisConfig attributes to change
   # @param service_user_id [String, nil]
@@ -367,8 +412,10 @@ class Tenant < ApplicationRecord
   def update_hris!(settings: {}, service_user_id: nil, api_token: nil, webhook_secret: nil)
     # A save that failed validation leaves its assignments behind, and a locked
     # reload refuses unsaved changes: start from what is stored.
-    restore_attributes(%w[hris_config hris_credentials])
+    restore_attributes(%w[hris_config hris_credentials hris_settings_generation])
     with_lock do
+      account = hris_account
+      sync_was_enabled = hris_config.sync_enabled?
       credentials = (hris_credentials.is_a?(Hash) ? hris_credentials : {}).dup
       { "service_user_id" => service_user_id, "api_token" => api_token, "webhook_secret" => webhook_secret }
         .each do |key, value|
@@ -380,7 +427,15 @@ class Tenant < ApplicationRecord
         hris_config: HrisConfig.new(hris_config.attributes.merge(settings.stringify_keys)),
         hris_credentials: credentials.presence
       )
+      self.hris_settings_generation += 1 if hris_account != account || hris_config.sync_enabled? != sync_was_enabled
       save!
+      ActsAsTenant.with_tenant(self) do
+        if hris_account != account
+          HrisSyncIssue.clear_held_by_hris
+        elsif hris_config.sync_enabled? != sync_was_enabled
+          HrisSyncIssue.clear_leavings_held
+        end
+      end
     end
     claim_hris_facts_after_save
     true
@@ -397,7 +452,7 @@ class Tenant < ApplicationRecord
 
     ActsAsTenant.with_tenant(self) do
       OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).claim_facts(OrgGraph::StructureAggregate::HRIS_FACTS, hris_config.provider,
-                                                        effective_on: Date.current)
+                                                        effective_on: today)
     end
   end
 
@@ -410,13 +465,15 @@ class Tenant < ApplicationRecord
   #
   # @return [Boolean]
   def disconnect_hris!
-    restore_attributes(%w[hris_config hris_credentials])
+    restore_attributes(%w[hris_config hris_credentials hris_settings_generation])
     with_lock do
       update_columns(
         hris_config: HrisConfig.new(hris_config.attributes.merge("sync_enabled" => false)),
         hris_credentials: nil,
+        hris_settings_generation: hris_settings_generation + 1,
         updated_at: Time.current
       )
+      ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_held_by_hris }
     end
     true
   end
@@ -550,6 +607,43 @@ class Tenant < ApplicationRecord
     hosts.compact.map(&:downcase).uniq
   end
 
+  # Whether the HRIS sync is still on, for the account +began+ read, with no
+  # save since that turned it off or on or changed the account. Those saves
+  # are the ones that clear a hold, so a run records one only while the hold
+  # it would replace still stands.
+  #
+  # @param began [Tenant] this tenant as a sync read it when it began
+  # @return [Boolean]
+  def hris_syncs_as?(began)
+    hris_config.sync_enabled? && hris_account_as?(began) && hris_settings_generation == began.hris_settings_generation
+  end
+
+  # Whether the HRIS account is still the one +began+ read, whether or not
+  # the sync is on.
+  #
+  # @param began [Tenant] this tenant as a sync read it when it began
+  # @return [Boolean]
+  def hris_account_as?(began) = hris_account == began.hris_account
+
+  # A keyed digest of this tenant's HRIS account, for a leavings confirmation
+  # to carry. It never leaves the server and can't yield the token.
+  #
+  # @param account_of [Tenant] whose account: this tenant as a sync read it
+  #   when it began, which a dup carries without an id
+  # @return [String]
+  def hris_connection_digest(account_of: self)
+    key = Rails.application.key_generator.generate_key("hris-leavings-connection")
+    OpenSSL::HMAC.hexdigest("SHA256", key, [ id, *account_of.hris_account ].map(&:to_s).join("\0"))
+  end
+
+  protected
+
+  # @return [Array<String, nil>] what names the account the HRIS sync reads
+  def hris_account
+    credentials = hris_credentials.is_a?(Hash) ? hris_credentials : {}
+    [ hris_config.provider, *credentials.values_at("service_user_id", "api_token") ]
+  end
+
   private
 
   # The settings are saved by now, so a failed claim is reported rather than
@@ -593,6 +687,14 @@ class Tenant < ApplicationRecord
   end
 
   def known_zone(name) = self.class.time_zone_known?(name) ? name : "UTC"
+
+  # Newest first: the zone in force at `to`, back to the one in force at `from`.
+  def zones_during(from, to)
+    first, *later = setting_history.fetch("time_zone", [])
+    changes = later.take_while { |row| row.changed_at <= to }
+    opened = changes.take_while { |row| row.changed_at <= from }.last&.value || first&.value || time_zone
+    [ opened, *changes.select { |row| row.changed_at > from }.map(&:value) ].map { known_zone(it) }.reverse
+  end
 
   # Checked only when the zone changes, so a zone stored before an upgrade
   # renamed it never blocks an unrelated save.

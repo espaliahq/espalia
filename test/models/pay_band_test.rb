@@ -105,6 +105,12 @@ class PayBandTest < ActiveSupport::TestCase
     assert_equal 2, PayBand.known_countries.size
   end
 
+  should "refuse to spell a location with no tenant set, rather than read every tenant's sites" do
+    ActsAsTenant.current_tenant = nil
+
+    assert_raises(ActsAsTenant::Errors::NoTenantSet) { PayBand.known_spelling("Fixtureland") }
+  end
+
   should "offer the country a person is in today, not one they move to later" do
     person_id = SecureRandom.uuid_v7
     site("Fixtureland", from: 1.month.ago.to_date, to: 1.month.from_now.to_date, person_id:)

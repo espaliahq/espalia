@@ -34,7 +34,7 @@ class FeedbackExchange::SyncJobTest < ActiveSupport::TestCase
     @stubs.get("/api/feedback-exchange/feedback/deletions") { |env| json(@deletions.fetch(env.params["since"])) }
     @stubs.post("/api/feedback-exchange/feedback/ack") do |env|
       @acks << JSON.parse(env.request_body)["items"] if @ack_status == 204
-      [ @ack_status, {}, "" ]
+      [ @ack_status, {}, @ack_body.to_s ]
     end
   end
 
@@ -113,6 +113,23 @@ class FeedbackExchange::SyncJobTest < ActiveSupport::TestCase
     assert_equal "c1", config.cursor
     assert_not_nil config.last_synced_at
     ActsAsTenant.with_tenant(@tenant) { assert_equal 1, EvidenceItem.count }
+  end
+
+  should "log the class and status of a refused ack, never the body the peer sent" do
+    @ack_status = 409
+    @ack_body = "Alex wrote: great work on the launch"
+    @feed[nil] = { items: [ exchange_record(id: "a") ], next_cursor: "c1", has_more: false }
+    log = StringIO.new
+    original = Rails.logger
+    Rails.logger = Logger.new(log)
+
+    with_log_error_messages(true) { run_sync }
+
+    line = log.string.lines.grep(/refused our ack/).sole
+    assert_match(/tenant #{@tenant.id}: FeedbackExchange::Errors::Conflict status=409$/, line)
+    assert_no_match(/great work/, log.string)
+  ensure
+    Rails.logger = original
   end
 
   should "add nothing when run again" do

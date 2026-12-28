@@ -16,6 +16,7 @@
 #   @option data [String] :started_on the same date, named for readers
 #   @option data [String, nil] :plan_id the plan it was applied from
 #   @option data [String, nil] :plan_change_id the plan change it was applied from
+#   @option data [String, nil] :settles_return the PersonReturned this settles the start for, written in the same command
 #
 class OrgGraph::Events::StartDateChanged < RubyEventStore::Event
 end

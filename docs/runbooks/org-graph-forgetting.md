@@ -2,13 +2,15 @@
 
 Use this to turn on a tenant's scheduled forgetting, to forget one leaver on request, and to know what a database restore does to people already forgotten (story 8.2). The design is in [org-graph-design.md → Forgetting a person](../team-planning/org-graph-design.md#forgetting-a-person-r7).
 
+Admins set the retention period and scheduled forgetting; forgetting one person is deliberately left to an operator, with no screen or tool for it.
+
 Forgetting erases a leaver's email, external id and raw HRIS payload from their `people` row, replaces their name with "Former member", unlinks their tenant membership from its login and Slack id, closes that login (below), deletes their own notifications in the tenant, removes their name from the notifications others received, drops them from their reports' stored HRIS payloads and from skipped feedback-exchange records, destroys their key in every Team Planning plan, and writes `PersonForgotten` to their person stream. It cannot be undone from inside the app. Every command and log line names people by id and gives counts, never a name or an email.
 
 ## What happens to their login
 
 A login no other tenant holds gets new credentials, and its address is replaced with one on the reserved `forgotten.invalid` domain, so nothing on the row identifies the person. Its password, sessions, remember-me cookie, Google link, reset token and every MCP token, grant and call awaiting approval stop working. The person's address no longer finds the row, so a rehire with the same address gets a fresh account.
 
-A login with no person whose address is the leaver's has its membership ended and is closed the same way, in the same transaction, since once the address is erased nothing would tie it to the leaver. When it was an admin, the no_admin issue records it; it never holds off the forgetting.
+A login with no person whose address is the leaver's, or whose membership is tied to them, has its membership ended and is closed the same way, in the same transaction, so no live login stays paired with a former member. A membership tied to someone who has only left is untouched. When a membership ended this way was an admin, the no_admin issue records it. The one exception is a membership tied to someone forgotten before their leaving takes effect: while they are still here it is admitted, so when it holds the tenant's only admitted admin, the forgetting refuses with `LastAdmin` until someone else is made an admin.
 
 A login still a member of another tenant, or a global admin, keeps its address, password and sessions. It loses only this tenant's MCP tokens, grants and calls awaiting approval; its tokens for other tenants still work.
 
@@ -62,18 +64,20 @@ The row keeps an HMAC of its external id, so a later sync recognises the person 
 
 The schedule ships off for every tenant. `OrgGraph::ForgetDueLeaversJob` runs daily at 02:17 and acts only in tenants that turned it on.
 
-1. Check the retention period on the tenant (`retention_years`, default seven years). A tenant set to never can't turn the schedule on.
+1. Check the tenant's retention period in its `tenant_retention_settings` row, or on the panel ([where the settings live](#where-the-settings-live)). No row means seven years. A tenant set to never can't turn the schedule on.
 2. Run the dry run. It applies the same HRIS check as a real run and erases nothing:
 
    ```bash
    bin/rails "org_graph:forgetting:dry_run[<tenant id>]"
    ```
 
-   A tenant admin can run it through the `tenants_forgetting_dry_run` MCP tool too. It prints the count and the person ids due today, and how many are held back as the only admin (below). Look up a few ids in a console if the number surprises you.
+   A tenant admin can run it through the `tenants_forgetting_dry_run` MCP tool too. It prints the count and the person ids due today, and how many are held back as the only admin (below). It also lists those due whose leaving date was last moved earlier in Espalia, by hand or from a plan, with the date it was moved from: check those dates first, since the move may be what made them due. The settings panel gives only how many. Look up a few ids in a console if the number surprises you.
 3. Turn it on with that count. A tenant admin calls `tenants_enable_scheduled_forgetting` with `confirm_count` set to the dry run's number. If the number has moved since, the call is refused: run the dry run again. The tenant records when it was turned on and by whom.
 4. The next run logs `[OrgGraph::Forgetting] scheduled tenant=<id> reason=retention count=<n> held_back=<n> person_ids=…`.
 
 `tenants_disable_scheduled_forgetting` turns it off. A run already going stops before the next person, and anyone already forgotten stays forgotten. A run also reads the retention period afresh for each person, so lengthening it spares anyone it no longer covers. Shortening it, or moving it from never to a number of years, turns the schedule off, since the count it was turned on with no longer holds. Run the dry run again and turn it back on.
+
+A deploy that changes which day forgetting counts from should finish on every worker before a scheduled forgetting run, and such a release is not rolled back with scheduled forgetting on.
 
 ### Where the settings live
 

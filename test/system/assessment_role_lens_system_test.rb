@@ -10,7 +10,7 @@ class AssessmentRoleLensSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE  = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @tenant = FactoryBot.create(:tenant)
     @fx = build_role_lens_framework(tenant: @tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -24,7 +24,7 @@ class AssessmentRoleLensSystemTest < ApplicationSystemTestCase
   [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
     context "at #{label} size" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@user)
       end
 

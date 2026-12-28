@@ -135,6 +135,27 @@ class FeedbackExchange::ClientTest < ActiveSupport::TestCase
       assert_equal "down", error.body
     end
 
+    should "keep a 503's body out of the error's message" do
+      @stubs.get("/api/feedback-exchange/feedback") { [ 503, {}, "Alex wrote: great work on the launch" ] }
+      error = assert_raises(FeedbackExchange::Errors::ApiError) { @client.feedback }
+      assert_equal "Feedback exchange peer error 503", error.message
+      assert_equal "Alex wrote: great work on the launch", error.body
+    end
+
+    should "keep a 409's body out of the Conflict's message" do
+      @stubs.post("/api/feedback-exchange/feedback/ack") { [ 409, {}, "Alex wrote: great work on the launch" ] }
+      error = assert_raises(FeedbackExchange::Errors::Conflict) { @client.ack([ { id: "a", remote_id: "b", remote_url: "https://x.example" } ]) }
+      assert_equal "Feedback exchange peer error 409", error.message
+    end
+
+    should "keep the body out of the default message of ApiError and every subclass" do
+      [ FeedbackExchange::Errors::ApiError, *FeedbackExchange::Errors::ApiError.subclasses ].each do |klass|
+        error = klass.new(status: 503, body: "Alex wrote: great work on the launch")
+        assert_equal "Feedback exchange peer error 503", error.message, klass.name
+        assert_equal "Alex wrote: great work on the launch", error.body, klass.name
+      end
+    end
+
     should "raise ApiError on an unexpected 4xx" do
       @stubs.get("/api/feedback-exchange/feedback") { [ 400, {}, "bad cursor" ] }
       assert_equal 400, assert_raises(FeedbackExchange::Errors::ApiError) { @client.feedback }.status

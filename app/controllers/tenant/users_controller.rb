@@ -21,7 +21,8 @@ class Tenant::UsersController < ApplicationController
       impersonatable_ids: impersonatable_ids(@tenant_users),
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
-      tenants: tenants_for_user
+      tenants: tenants_for_user,
+      sole_admin: sole_admin_viewing?
     )
   end
 
@@ -29,11 +30,10 @@ class Tenant::UsersController < ApplicationController
   def show
     authorize @tenant_user
     person = @tenant_user.ensure_person!
-    collaborators = FrameworkState::Collaborator
-      .for_person(person.id)
-      .order(:framework_id, :role)
-      .to_a
-    frameworks = FrameworkState::Framework.all.to_a
+    return refuse_tied if person.nil? && @tenant_user.refused_for_tie?
+
+    collaborators = person ? FrameworkState::Collaborator.for_person(person.id).order(:framework_id, :role).to_a : []
+    frameworks = person ? FrameworkState::Framework.all.to_a : []
     render Views::Tenant::Users::ShowView.new(
       tenant_user: @tenant_user,
       person: person,
@@ -73,14 +73,27 @@ class Tenant::UsersController < ApplicationController
     end
 
     person = @tenant_user.ensure_person!
-    Operations::Tenants::SetAccountRole.call(context: pundit_user, params: { person_id: person.id, role: new_role })
+    named = person ? { person_id: person.id } : { account_id: @tenant_user.id }
+    Operations::Tenants::SetAccountRole.call(context: pundit_user, params: { **named, role: new_role })
     redirect_to tenant_user_path(@tenant_user), notice: "Tenant role updated.", status: :see_other
+  rescue Operations::Tenants::SetAccountRole::AccountRefused
+    refuse_tied
   rescue Operations::Base::ParameterError => e
     redirect_to tenant_user_path(@tenant_user), alert: "The role could not be changed: #{e.message.sub(/\A\w+: /, '')}.",
                                                 status: :see_other
   end
 
   private
+
+  # Read from the admins now, not the one_admin row, which a tenant gets
+  # only once a check has run there and which can lag a role change.
+  def sole_admin_viewing?
+    TenantUser.sole_admin&.user_id == current_user.id
+  end
+
+  def refuse_tied
+    redirect_to tenant_users_path, alert: @tenant_user.no_person_reason, status: :see_other
+  end
 
   def set_tenant_user
     @tenant_user = TenantUser.find(params.expect(:id))

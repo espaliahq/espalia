@@ -22,7 +22,7 @@ class Tenant::OrgUnitDrawerSystemTest < ApplicationSystemTestCase
   def inert_count = page.evaluate_script("document.querySelectorAll('[inert]').length")
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "rename a unit, back-date it, and staff it from the drawer beside the Units view" do
       sign_in_as(@admin_user)
@@ -134,7 +134,7 @@ class Tenant::OrgUnitDrawerSystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "cover the page, keep focus inside the drawer, and move a member" do
       sign_in_as(@admin_user)

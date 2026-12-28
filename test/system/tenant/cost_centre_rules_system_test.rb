@@ -53,7 +53,7 @@ class Tenant::CostCentreRulesSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
       end
 
@@ -122,7 +122,7 @@ class Tenant::CostCentreRulesSystemTest < ApplicationSystemTestCase
   end
 
   should "drag an entry into a new place on a desktop" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@admin_user)
     store_entries(*located("Alpha", "Beta", "Gamma"))
     visit tenant_cost_centre_rules_path
@@ -136,7 +136,7 @@ class Tenant::CostCentreRulesSystemTest < ApplicationSystemTestCase
   end
 
   should "keep the screen from members" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@member_user)
 
     visit tenant_cost_centre_rules_path

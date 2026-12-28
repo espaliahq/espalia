@@ -8,9 +8,12 @@ require_relative "support/explorer_write_stream_assertions"
 require_relative "support/out_of_scope_ratings"
 require_relative "support/role_lens_fixture"
 require_relative "support/org_graph_fixture"
+require_relative "support/older_org_graph_streams"
 require_relative "support/two_connection_race"
 require_relative "support/feedback_exchange_producer_helpers"
 require_relative "support/offline_hibob"
+require_relative "support/hibob_hand_in"
+require_relative "support/log_error_messages"
 require_relative "support/pay_figure_assertions"
 require_relative "support/account_membership_helpers"
 require_relative "support/forgotten_membership_helpers"
@@ -22,6 +25,7 @@ require_relative "support/write_catalogue"
 require_relative "support/paused_run"
 require_relative "support/undated_seat"
 require_relative "support/test_database_autovacuum"
+require_relative "support/schema_step_back"
 
 paused_run = PausedRun.new
 Minitest.after_run { paused_run.report }
@@ -39,6 +43,8 @@ module ActiveSupport
 
     include FactoryBot::Syntax::Methods
     include PlanningInputsHelpers
+    include HibobHandIn
+    include LogErrorMessages
 
     setup { OrgGraph::StructureCache.clear }
 

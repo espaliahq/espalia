@@ -193,20 +193,20 @@ SCREENSHOTS=1 bin/rails test test/system/foo.rb
 
 **Every responsive behaviour must have a corresponding system test at both desktop and mobile viewports.** If a feature behaves differently at different breakpoints (hidden/shown, sidebar vs. overlay, collapsed vs. expanded), test both states.
 
-Use viewport constants and `resize_to` before visiting pages:
+Use the viewport constants and `resize_page_to` before visiting pages:
 
 ```ruby
 DESKTOP_SIZE = [1400, 1400].freeze
 MOBILE_SIZE  = [375, 812].freeze
 
 should "show role tree inline on desktop" do
-  page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+  resize_page_to(*DESKTOP_SIZE)
   visit framework_path(@framework_id)
   assert_selector "[data-framework-explorer-target='rolePane']", visible: true
 end
 
 should "show role tree as overlay on mobile after toggle" do
-  page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+  resize_page_to(*MOBILE_SIZE)
   visit framework_path(@framework_id)
   assert_no_selector "[data-framework-explorer-target='rolePane']", visible: true
   click_button "Roles"
@@ -214,8 +214,17 @@ should "show role tree as overlay on mobile after toggle" do
 end
 ```
 
+**Size the page, not the window.** Chrome pads a window to a 500 px minimum
+width, and headless Chrome 158 keeps 200 px of a window's height for itself,
+so a 375 × 812 window lays the page out at 375 × 612 and a 1400 × 1400 one at
+1400 × 1200. `resize_page_to` sets the page's size through
+`Emulation.setDeviceMetricsOverride`, so a test gets exactly the page it names
+on any Chrome ([#850](https://github.com/espaliahq/espalia/issues/850)).
+The size holds for the tab that set it, so a test that opens another tab or
+window calls `resize_page_to` again after switching to it.
+
 **Key principles:**
-- Reset viewport in `setup` (browser window persists across tests)
+- The base setup restores the desktop page size before each test, so resize only for another size
 - Test both the hidden-by-default state AND the toggle interaction
 - Use `visible: true` / `visible: :all` appropriately — `visible: true` checks CSS visibility, `:all` finds hidden DOM elements
 - Use `SCREENSHOTS=1` to visually verify responsive layouts at both sizes
@@ -579,8 +588,8 @@ call `keep_page_focused` after switching to it.
 (`Browser.getWindowForTarget`, then `Browser.setWindowBounds` with
 `windowState: "minimized"`): `document.hasFocus()` turns false and every
 symptom above follows. A second tab or window does not reproduce it, since
-headless Chrome keeps each one focused. A `resize_to` restores a minimized
-window, so minimize after any resize. On CI, each worker prints its Chrome and
+headless Chrome keeps each one focused. The setup's window resize restores a
+window an earlier test left minimized. On CI, each worker prints its Chrome and
 ChromeDriver versions once (`[system test] Chrome …`), so a new failure family
 can be matched to a browser update.
 
@@ -670,6 +679,39 @@ finished. To reproduce the bad plan, run `VACUUM` from a second connection
 part-way through the test: a vacuum or analyse run by hand does the same
 damage whatever the setting.
 
+## A Migration Test Withdraws the Schema Hash (`SchemaStepBack`)
+
+**A run reuses a test database while its stored schema hash matches
+`db/schema.rb`.** Rails compares `ar_internal_metadata.schema_sha1` with the
+file and never reads the tables, for each parallel worker's database and for
+the base one. A migration test that rolls the schema back outside a transaction
+can stop before its teardown migrates forward: an interrupt, a failed teardown,
+or an older branch whose teardown restores less. The database then keeps an old
+column, index or check constraint, and every later run trusts it. The symptom is
+a test that fails only in some workers and passes on a rerun, such as a
+constraint that no longer refuses a row or an index that "does not exist"
+([#1004](https://github.com/espaliahq/espalia/issues/1004)).
+
+**Include `SchemaStepBack` in any test that sets
+`use_transactional_tests = false` and migrates down**, before its own
+`setup` and `teardown`. It withdraws the hash in setup and gives it back as the last
+teardown step, so a run that stops in between makes the next one rebuild the
+database. A test that migrates inside its transaction needs nothing: the
+rollback undoes the schema change too.
+
+**To rebuild a database you suspect is stale**, withdraw its hash and run again. The command logs in as `config/database.yml` does, from `DB_HOST`, `DB_USERNAME` and `DB_PASSWORD`. A name ending in `_test` or `_test-N` can belong to another app on a shared server, so it marks only databases that hold this app's tables:
+
+```bash
+(
+  pg() { PGPASSWORD="${DB_PASSWORD:-postgres}" psql -h "${DB_HOST:-localhost}" -U "${DB_USERNAME:-postgres}" -At "$@" </dev/null; }
+  for db in $(pg -d postgres -c "SELECT datname FROM pg_database WHERE datname ~ '_test([-_][0-9]+)?$'"); do
+    if [ "$(pg -d "$db" -c "SELECT to_regclass('ar_internal_metadata') IS NOT NULL AND to_regclass('framework_capabilities') IS NOT NULL")" = t ]; then
+      echo "$db: $(pg -d "$db" -c "UPDATE ar_internal_metadata SET value = 'stale' WHERE key = 'schema_sha1'")"
+    fi
+  done
+)
+```
+
 ## Read Database State Twice Outside the Query Cache
 
 **A test that reads database state twice with the same SQL can get the first
@@ -699,15 +741,15 @@ outlives the test, and a later check of the timeout fails. Read it with
 ## Clear Any CDP Emulation You Set
 
 **A CDP emulation outlives the test that set it.** Capybara reuses one browser
-tab across tests, and `Emulation.setDeviceMetricsOverride` beats the
-`resize_to` every later test relies on. The marketing-flows test once set a
-1440×900 override and left it. Every phone-size test that ran after it laid out
-at 1440 wide, and ten failed in ways that pointed at their own layouts. Only
-the run order linked them. `ApplicationSystemTestCase`'s setup now calls
-`clear_emulation`, which clears the device metrics and emulated media before
-every test. Add any other CDP emulation you set there too. To confirm a leak,
-run the suspect file with a victim under several `--seed` values and compare
-the orders that fail.
+tab across tests, and a leaked `Emulation.setDeviceMetricsOverride` replaces
+the size `resize_page_to` sets for every later test. The marketing-flows test
+once set a 1440×900 override and left it. Every phone-size test that ran after
+it laid out at 1440 wide, and ten failed in ways that pointed at their own
+layouts. Only the run order linked them. Before every test,
+`ApplicationSystemTestCase`'s setup now clears the device metrics and emulated
+media (`clear_emulation`), then sets the desktop size. Add any other CDP
+emulation you set to `clear_emulation` too. To confirm a leak, run the suspect file with a victim under
+several `--seed` values and compare the orders that fail.
 
 ## Waiting for Lazy-Loaded Turbo Frames (NON-NEGOTIABLE)
 

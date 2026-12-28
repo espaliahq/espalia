@@ -99,7 +99,7 @@ class TeamBladesSystemTest < ApplicationSystemTestCase
   end
 
   def visit_team(size)
-    page.driver.browser.manage.window.resize_to(*size)
+    resize_page_to(*size)
     sign_in_as(@user)
     visit assessments_path
     assert_selector "#team-card", text: "Your team’s shape"

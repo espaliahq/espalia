@@ -8,11 +8,12 @@
 # The memberships come from the person's stream, not `org_memberships`, so
 # the ends never wait on a projection. A membership that changed after a
 # backdated leaving ends on the day it changed. A second `PersonLeft` that
-# corrects the date finds nothing open, so memberships keep the date they
-# ended on.
+# corrects the date finds nothing open, and moves the ends the leaving made
+# to the new date instead, never before a membership's last change. An end
+# changed since, or one written for anything but a leaving, stays.
 #
 # RES stamps each end with the leaving as its causation_id, and the
-# leaving's correlation id carries through. The repository holds both writes
+# leaving's correlation id carries through. The repository holds every write
 # in one transaction.
 #
 # NEVER replayed on projection rebuild: it dispatches person commands. It is
@@ -28,9 +29,9 @@ class OrgGraph::SyncHandlers::LeaverMemberships
   def call(event)
     data = event.data
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
-      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-                              .end_memberships(data[:person_id], effective_on: data[:effective_on],
-                                                                 **data.slice(:plan_id, :plan_change_id))
+      people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      leaving = { effective_on: data[:effective_on], **data.slice(:plan_id, :plan_change_id) }
+      people.end_memberships(data[:person_id], **leaving)
     end
   end
 end

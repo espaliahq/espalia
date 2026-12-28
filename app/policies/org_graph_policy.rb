@@ -48,6 +48,14 @@ class OrgGraphPolicy < ApplicationPolicy
                        (Person.active.remembered.exists?(manager_id: person.id) || report_ids.any?)
   end
 
+  # A retired unit's activity (#790), for whoever opens the Units view, as
+  # they read it there on its last day. Changing it back stays
+  # {#edit_structure?}'s.
+  #
+  # @param unit [OrgUnit, nil]
+  # @return [Boolean]
+  def show_retired_unit?(unit) = unit.present? && unit.retired? && show_units?
+
   # A person's drawer: their teams, for an admin, an editor or their manager
   # chain while they are active and remembered. Their facts and history stay
   # with the first two.

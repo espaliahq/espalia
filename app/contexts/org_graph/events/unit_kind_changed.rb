@@ -14,6 +14,10 @@
 #   @option data [String, nil] :plan_id the plan it was applied from
 #   @option data [String, nil] :plan_change_id the plan change it was applied from
 #   @option data [String, nil] :changed_back_id the event this changes back, from "change it back"
+#   @option data [String, nil] :move_id the move held across a withdrawal that wrote it; absent
+#     on any other type change
+#   @option data [String, nil] :created_id the creation held across a withdrawal that wrote it;
+#     absent on any other type change
 #
 class OrgGraph::Events::UnitKindChanged < RubyEventStore::Event
 end

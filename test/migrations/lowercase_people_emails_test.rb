@@ -6,6 +6,7 @@ require Rails.root.join("db/migrate/20261130203438_lowercase_people_emails")
 # Builds its index concurrently, which can't run inside a test's transaction.
 class LowercasePeopleEmailsTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
+  include SchemaStepBack
 
   setup do
     @tenant = create(:tenant)

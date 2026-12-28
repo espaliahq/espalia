@@ -22,7 +22,7 @@ class EvidenceRequestReminderSweepJob < ApplicationJob
       rescue => e
         # One tenant's failure must not starve every tenant after it in the
         # run; the next hourly sweep catches whatever this one missed.
-        Rails.logger.error("[EvidenceRequestReminderSweep] Tenant #{tenant.id} sweep failed: #{e.message}")
+        Rails.error.report(e, handled: true, severity: :error, context: { tenant_id: tenant.id, job: self.class.name })
       end
     end
   end
@@ -46,7 +46,7 @@ class EvidenceRequestReminderSweepJob < ApplicationJob
   rescue PersonDevelopment::Aggregate::CommandError => e
     # Lost a race (responded / already reminded) — the whole point of the
     # aggregate guard. Skip and keep sweeping.
-    Rails.logger.info("[EvidenceRequestReminderSweep] Skipped #{request.id}: #{e.message}")
+    Rails.logger.info("[EvidenceRequestReminderSweep] Skipped #{request.id}: #{ErrorReportLog.describe(e)}")
   rescue ProjectionVersion::Rebuilding
     # Nothing was sent, so the next hourly run finds it a candidate again.
     Rails.logger.info("[EvidenceRequestReminderSweep] Skipped #{request.id} while its assessment rebuilds")

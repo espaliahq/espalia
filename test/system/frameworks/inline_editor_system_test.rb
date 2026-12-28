@@ -10,7 +10,7 @@ class Frameworks::InlineEditorSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE  = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @admin_user = FactoryBot.create(:user, password: "password123")
@@ -218,7 +218,7 @@ class Frameworks::InlineEditorSystemTest < ApplicationSystemTestCase
 
   context "mobile viewport" do
     should "open the editor without widening the matrix table" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       wait_for_stimulus "matrix"

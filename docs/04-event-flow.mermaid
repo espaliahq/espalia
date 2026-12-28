@@ -27,6 +27,35 @@ flowchart LR
         RAF[ReassessmentFlagged]
     end
 
+    subgraph OrgPersonStream["Org Graph Person Streams (RES)"]
+        direction TB
+        PRec[PersonRecorded]
+        PFacts[TitleChanged / LevelChanged / ManagerChanged]
+        MS[MembershipSet / MembershipMoved / MembershipEnded]
+        PL[PersonLeft / PersonReturned]
+        PF[PersonForgotten]
+    end
+
+    subgraph OrgStructureStream["Org Graph Structure Stream (RES, one per tenant)"]
+        direction TB
+        UC[UnitCreated / UnitRenamed / UnitMoved]
+        UR[UnitRetired]
+        US[UnitSucceeded]
+    end
+
+    subgraph OrgSyncHandlers["Org Graph Sync Handlers (same tx)"]
+        PDF[OrgGraph::SyncHandlers::PersonDevelopmentFeed]
+        LM[OrgGraph::SyncHandlers::LeaverMemberships]
+        RUM[OrgGraph::SyncHandlers::RetiredUnitMemberships]
+    end
+
+    subgraph OrgProjections["Org Graph Projections (same tx)"]
+        OST[OrgGraph::Projections::Structure]
+        OME[OrgGraph::Projections::Members]
+        OHI[OrgGraph::Projections::History]
+        OLE[OrgGraph::Projections::Leavers]
+    end
+
     subgraph SyncProjections["Synchronous Projections (same tx)"]
         FPS[Frameworks::Projections::PublishedState]
         PCA[PersonDev::Projections::CurrentAssessment]
@@ -72,10 +101,36 @@ flowchart LR
 
     Sched -->|CheckInOverdue| Notif
     Sched -->|GrowthPlanStale| Notif
-    HRIS -->|PersonSynced| PersonDevStream
+    HRIS -->|person facts| OrgPersonStream
+    HRIS -->|mirrored levels| OrgStructureStream
+
+    PRec --> PDF
+    PFacts --> PDF
+    PL --> PDF
+    PDF -->|fed tenants| PersonDevStream
+    PL --> LM
+    LM --> MS
+    UR --> RUM
+    RUM --> MS
+
+    UC --> OST
+    UR --> OST
+    US --> OST
+    MS --> OME
+    MS --> OHI
+    UC --> OHI
+    UR --> OHI
+    US --> OHI
+    PFacts --> OHI
+    PL --> OLE
+    PF --> OLE
 
     style FrameworkStream fill:#B7D5E8,stroke:#5580AA
     style PersonDevStream fill:#D5E8B7,stroke:#7DAA55
+    style OrgPersonStream fill:#D5B7E8,stroke:#8055AA
+    style OrgStructureStream fill:#D5B7E8,stroke:#8055AA
+    style OrgSyncHandlers fill:#E8E8B7,stroke:#AAAA55
+    style OrgProjections fill:#E8D5B7,stroke:#8B7355
     style SyncProjections fill:#E8D5B7,stroke:#8B7355
     style AsyncHandlers fill:#E8E8B7,stroke:#AAAA55
     style ReportingProjections fill:#E8B7D5,stroke:#AA5580

@@ -35,7 +35,7 @@ class AssessmentCycles::CohortSystemTest < ApplicationSystemTestCase
   end
 
   should "render the funnel and participant list on desktop" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit cohort_assessment_cycle_path(@cycle)
 
     assert_text "cohort progress"
@@ -44,7 +44,7 @@ class AssessmentCycles::CohortSystemTest < ApplicationSystemTestCase
   end
 
   should "render the cohort view on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     visit cohort_assessment_cycle_path(@cycle)
 
     assert_text "Progress funnel"
@@ -52,7 +52,7 @@ class AssessmentCycles::CohortSystemTest < ApplicationSystemTestCase
   end
 
   should "navigate from the Home cohort card to the drill-down" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit root_path
 
     # The cohort card lazy-loads; wait for its CTA, then follow it.
@@ -66,7 +66,7 @@ class AssessmentCycles::CohortSystemTest < ApplicationSystemTestCase
   end
 
   should "reach the cohort from the cycle page" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit assessment_cycle_path(@cycle)
 
     assert_text "Cohort progress"
@@ -76,7 +76,7 @@ class AssessmentCycles::CohortSystemTest < ApplicationSystemTestCase
   end
 
   should "open a participant's assessment from the cohort list" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit cohort_assessment_cycle_path(@cycle)
     assert_text "Progress funnel"
 
@@ -86,7 +86,7 @@ class AssessmentCycles::CohortSystemTest < ApplicationSystemTestCase
   end
 
   should "switch the breakdown pivot to role" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit cohort_assessment_cycle_path(@cycle)
     assert_text "Breakdown"
 
@@ -99,7 +99,7 @@ class AssessmentCycles::CohortSystemTest < ApplicationSystemTestCase
   end
 
   should "count a forgotten participant and show them as a former member with no link" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     ActsAsTenant.with_tenant(@tenant) do
       Person.find(@report_assignment.person_id)
         .update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)

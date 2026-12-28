@@ -99,8 +99,8 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
           @handler.leave(@returned.id, provider: "espalia", effective_on: "2026-03-01")
           @handler.return_to_work(@returned.id, provider: "espalia", effective_on: "2026-04-01")
           @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "employed", title: "Tester")
-          @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "left", left_on: "2026-05-01")
-          @handler.sync_person(@corrected.id, **PROVENANCE, employment_status: "left", left_on: "2026-04-15")
+          @handler.sync_person(@corrected.id, **PROVENANCE, effective_on: "2026-05-01", employment_status: "left", left_on: "2026-05-01")
+          @handler.sync_person(@corrected.id, **PROVENANCE, effective_on: "2026-05-02", employment_status: "left", left_on: "2026-04-15")
           @handler.record_person(@forgotten.id, **PROVENANCE, employment_status: "employed", title: "Writer")
           @handler.leave(@forgotten.id, provider: "espalia", effective_on: "2026-03-01")
         end

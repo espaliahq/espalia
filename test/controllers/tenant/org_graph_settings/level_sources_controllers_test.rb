@@ -5,12 +5,14 @@ require "test_helper"
 class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 
-  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list)
+  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list, category: "work", field_type: "list")
 
   FakeAdapter = Struct.new(:values) do
     include Hris::FieldRows
 
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = [ TEAM ]
     def read_field(_field_id, kind:, alongside: nil) = values
@@ -36,11 +38,37 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
 
   def level(id) = ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.find(id) }
 
+  def hand_tribe_to_hibob
+    Hris::BaseAdapter.stub(:for, @adapter) do
+      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+    end
+  end
+
+  def hold_a_unit_in_an_hris_tribe
+    ActsAsTenant.with_tenant(@tenant) do
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      structure.set_level_provider(@tribe_id, "hibob", field: TEAM.id, effective_on: Date.current)
+      structure.create_unit(SecureRandom.uuid_v7, "Platform", level_id: @tribe_id, provider: "hibob", external_ref: "7",
+                                                             effective_on: Date.current)
+    end
+  end
+
   context "as a tenant admin" do
     setup { sign_in @admin_user }
 
+    should "offer the handover for a type an HRIS supplies that holds units once the HRIS is disconnected" do
+      hold_a_unit_in_an_hris_tribe
+      @tenant.reload.disconnect_hris!
+
+      get tenant_org_graph_settings_path
+
+      assert_select "#org-graph-handover-#{@tribe_id}"
+      assert_select "#org-graph-level-espalia-#{@tribe_id}", count: 0
+      assert_select "#org-graph-levels", text: /A tenant admin chooses/, count: 0
+    end
+
     should "read an empty level from an HRIS field, and hold it in Espalia again" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+      hand_tribe_to_hibob
 
       assert_redirected_to tenant_org_graph_settings_path
       assert_equal "Tribe is now read from the HiBob field you chose.", flash[:notice]
@@ -50,17 +78,21 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
       assert_equal "Tribe now comes from Espalia.", flash[:notice]
     end
 
-    should "not tell an admin that an admin chooses a type's source" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+    should "give an admin each type's choice of source in place of the note an editor sees" do
+      hand_tribe_to_hibob
 
       Hris::BaseAdapter.stub(:for, @adapter) { get tenant_org_graph_settings_path }
 
       assert_response :success
+      assert_select "#org-graph-level-espalia-#{@tribe_id}"
+      assert_select "#org-graph-level-#{@tribe_id} turbo-frame"
+      assert_select "#org-graph-level-#{@squad_id}", text: /changes hands through the handover below/
+      assert_select "#org-graph-handover-#{@squad_id}"
       assert_select "#org-graph-levels", text: /A tenant admin chooses/, count: 0
     end
 
     should "offer to hold a fact or an empty level in Espalia again once the HRIS is disconnected" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+      hand_tribe_to_hibob
       patch tenant_org_graph_settings_fact_provider_path("cost_centre"), params: { provider: "hibob" }
       @tenant.reload.disconnect_hris!
 
@@ -74,7 +106,9 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
     end
 
     should "say why a level that holds units can't change hands here" do
-      patch tenant_org_graph_settings_level_provider_path(@squad_id), params: { provider: "hibob", field: TEAM.id }
+      Hris::BaseAdapter.stub(:for, @adapter) do
+        patch tenant_org_graph_settings_level_provider_path(@squad_id), params: { provider: "hibob", field: TEAM.id }
+      end
 
       assert_match(/\ASquad did not change: .*hand it over instead/, flash[:alert])
       assert_equal "espalia", level(@squad_id).provider
@@ -122,7 +156,7 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
     end
 
     should "not change a level's source" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+      hand_tribe_to_hibob
 
       assert_redirected_to root_path
       assert_equal "espalia", level(@tribe_id).provider
@@ -162,13 +196,23 @@ class Tenant::OrgGraphSettings::LevelSourcesControllersTest < ActionDispatch::In
       assert_select "#org-graph-level-#{@tribe_id}", text: /A tenant admin chooses/
       assert_select "#org-graph-level-#{@squad_id}", text: /A tenant admin chooses/, count: 0
     end
+
+    should "say an admin chooses for a type an HRIS supplies that holds units once the HRIS is disconnected" do
+      hold_a_unit_in_an_hris_tribe
+      @tenant.reload.disconnect_hris!
+
+      get tenant_org_graph_settings_path
+
+      assert_select "#org-graph-level-#{@tribe_id}", text: /holds Platform/
+      assert_select "#org-graph-level-#{@tribe_id}", text: /A tenant admin chooses where this type is read from\./
+    end
   end
 
   context "as a member" do
     setup { sign_in @member_user }
 
     should "not change a level's source" do
-      patch tenant_org_graph_settings_level_provider_path(@tribe_id), params: { provider: "hibob", field: TEAM.id }
+      hand_tribe_to_hibob
 
       assert_redirected_to root_path
       assert_equal "espalia", level(@tribe_id).provider

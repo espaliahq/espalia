@@ -6,7 +6,7 @@ class AssessmentsActivityFeedFocusSystemTest < ApplicationSystemTestCase
   DESKTOP_SIZE = [ 1400, 1400 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -396,7 +396,7 @@ class AssessmentsActivityFeedFocusSystemTest < ApplicationSystemTestCase
 
   context "scroll-driven capability focus" do
     should "track the card with the most visible area in the content band as the user scrolls down" do
-      page.driver.browser.manage.window.resize_to(900, 600)
+      resize_page_to(900, 600)
 
       visit assessment_path(@assignment)
       wait_for_stimulus "matrix"
@@ -414,7 +414,7 @@ class AssessmentsActivityFeedFocusSystemTest < ApplicationSystemTestCase
     end
 
     should "switch focus symmetrically when scrolling back up — area-based, not threshold-based" do
-      page.driver.browser.manage.window.resize_to(900, 600)
+      resize_page_to(900, 600)
 
       visit assessment_path(@assignment)
       wait_for_stimulus "matrix"
@@ -438,7 +438,7 @@ class AssessmentsActivityFeedFocusSystemTest < ApplicationSystemTestCase
 
   context "cell focus downgrades to capability focus once the user scrolls past the focused card" do
     should "preserve cell focus while the card is still the area winner, and hand off when another card overtakes it" do
-      page.driver.browser.manage.window.resize_to(900, 600)
+      resize_page_to(900, 600)
 
       visit assessment_path(@assignment)
       wait_for_stimulus "matrix"
@@ -471,7 +471,7 @@ class AssessmentsActivityFeedFocusSystemTest < ApplicationSystemTestCase
 
   context "category chip click" do
     should "keep category focus active even after the programmatic scroll lands" do
-      page.driver.browser.manage.window.resize_to(900, 600)
+      resize_page_to(900, 600)
       visit assessment_path(@assignment)
       wait_for_stimulus "matrix"
       wait_for_stimulus "category-nav"
@@ -545,7 +545,7 @@ class AssessmentsActivityFeedFocusSystemTest < ApplicationSystemTestCase
 
   context "scroll-driven URL sync" do
     should "update ?capability= as the user scrolls so reload restores the scroll-focused card" do
-      page.driver.browser.manage.window.resize_to(900, 600)
+      resize_page_to(900, 600)
 
       visit assessment_path(@assignment)
       wait_for_stimulus "matrix"
@@ -600,7 +600,7 @@ class AssessmentsActivityFeedFocusSystemTest < ApplicationSystemTestCase
     should "scroll the clicked capability card into view when its card lives off-screen" do
       # Smaller viewport so cap2 sits below the fold and a real scroll
       # is required to bring it into view.
-      page.driver.browser.manage.window.resize_to(900, 600)
+      resize_page_to(900, 600)
 
       visit assessment_path(@assignment)
       wait_for_stimulus "matrix"
@@ -681,7 +681,7 @@ class AssessmentsActivityFeedFocusSystemTest < ApplicationSystemTestCase
   context "selecting a capability name" do
     [ [ "desktop", DESKTOP_SIZE ], [ "mobile", [ 375, 812 ] ] ].each do |label, size|
       should "copy the name without toggling focus on #{label}" do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         visit assessment_path(@assignment)
         wait_for_stimulus "matrix"
         assert_selector "turbo-frame#assessment-matrix[complete]", visible: :all

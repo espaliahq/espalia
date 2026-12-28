@@ -6,8 +6,9 @@ class Tenant::HrisLevelFieldsControllerTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 
   FIELDS = [
-    Hris::Field.new(id: "work.customColumns.column_2", name: "Level", kind: :text),
-    Hris::Field.new(id: "work.department", name: "Department", kind: :list)
+    Hris::Field.new(id: "work.customColumns.column_2", name: "Level", kind: :text, category: "work", field_type: "text"),
+    Hris::Field.new(id: "work.department", name: "Department", kind: :list, category: "work", field_type: "list"),
+    Hris::Field.new(id: "payroll.salary.grade", name: "Salary grade", kind: :list, category: "payroll", field_type: "list")
   ].freeze
 
   # Answers `field_catalogue` as an adapter would, or raises the given error.
@@ -66,6 +67,25 @@ class Tenant::HrisLevelFieldsControllerTest < ActionDispatch::IntegrationTest
       kept = options.find { it["selected"] }
       assert_equal "work.customColumns.column_gone", kept["value"]
       assert_match "no longer in the HRIS", kept.text
+    end
+
+    should "offer only the fields a level may be read from" do
+      @tenant.update_hris!(settings: { level_field_id: nil })
+
+      get_frame
+
+      assert_not_includes options.map { it["value"] }, "payroll.salary.grade"
+    end
+
+    should "keep a stored field the sync leaves out, selected and marked so" do
+      @tenant.update_hris!(settings: { level_field_id: "payroll.salary.grade" })
+
+      get_frame
+
+      kept = options.find { it["selected"] }
+      assert_equal "payroll.salary.grade", kept["value"]
+      assert_equal "Salary grade (left out by the sync)", kept.text
+      assert_equal 1, options.count { it["value"] == "payroll.salary.grade" }
     end
 
     should "select the value the page's form holds, which after a rejected save is the admin's choice" do

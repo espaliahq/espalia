@@ -1,6 +1,6 @@
 {
   "name": "org_graph_move_unit",
-  "description": "Move a unit in the Org Graph beneath another live unit of a kind its own kind can sit under, or to the top when parent_id is omitted and its kind can sit there, from effective_on (today by default). Only a unit Espalia holds can be moved here. Moving a unit changes who inherits its ownership, so the caller needs rights on the unit and where it lands. To move a unit between structures (into a unit's own structure, out of one into the organisation's, or between two), pass conversion: a type of the structure it joins for each type the unit and those beneath it hold. Each changes type in the same change, and a unit with a structure of its own takes it along, nested. That needs the right to change both structures, which a tenant admin or an Org Graph editor holds for any structure, and an owner of a unit, or anyone above them in the reporting line, holds for the structures that unit or one beneath it declares.",
+  "description": "Move a unit in the Org Graph beneath another live unit of a kind its own kind can sit under, or to the top when parent_id is omitted and its kind can sit there, from effective_on (today by default). Only a unit Espalia holds can be moved here. Moving a unit changes who inherits its ownership, so the caller needs rights on the unit and where it lands. To move a unit between structures (into a unit's own structure, out of one into the organisation's, or between two), pass conversion: a type of the structure it joins for each type the unit and those beneath it hold. Each changes type in the same change, and a unit with a structure of its own takes it along, nested. That needs the right to change both structures, which a tenant admin or an Org Graph editor holds for any structure, and an owner of a unit, or anyone above them in the reporting line, holds for the structures that unit or one beneath it declares. A move given withdrawn_conversion and dated before a day the structure it joins was withdrawn, or declared again, takes each set of rules on the days it was in force: conversion gives each type its type while the structure stood declared, and withdrawn_conversion its type while it stood withdrawn, beneath the parent in the structure above. A type that structure holds may stay as it is. That also needs the right to change the structure above.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -46,6 +46,15 @@
           "format": "uuid"
         },
         "description": "each level_id the unit or a unit beneath it holds => the level_id it becomes, a type of the structure it moves into"
+      },
+      "withdrawn_conversion": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "for a move dated across a withdrawal: each level_id the unit or a unit beneath it holds => the level_id it takes while the structure stood withdrawn, a type of the structure above it"
       }
     },
     "required": [

@@ -7,7 +7,7 @@ class AssessmentGuideSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
     ActsAsTenant.with_tenant(@tenant) { FactoryBot.create(:tenant_user, tenant: @tenant, user: @user) }
@@ -34,7 +34,7 @@ class AssessmentGuideSystemTest < ApplicationSystemTestCase
     end
 
     should "keep the link on screen on a phone" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessments_path
       assert_text "My Assessments"
 
@@ -54,7 +54,7 @@ class AssessmentGuideSystemTest < ApplicationSystemTestCase
     end
 
     should "stack the four steps on a phone without scrolling sideways" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_guide_path
       assert_text "One cycle. Four steps."
 

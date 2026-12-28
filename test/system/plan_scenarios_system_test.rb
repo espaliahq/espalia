@@ -23,7 +23,7 @@ class PlanScenariosSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "let an editor carry the plan on from the header, and land on the new scenario's map" do
         sign_in_as(@planner.user)
@@ -188,7 +188,7 @@ class PlanScenariosSystemTest < ApplicationSystemTestCase
   end
 
   should "switch scenarios from a list on a phone" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@viewer.user)
     visit map_plan_path(@plan_id)
     assert_no_selector "nav[aria-label='Scenario']", visible: true
@@ -205,7 +205,7 @@ class PlanScenariosSystemTest < ApplicationSystemTestCase
   end
 
   should "close the dialogs on Esc, asking first once the new scenario has a name" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@planner.user)
     visit plan_path(@plan_id)
     assert_selector "h1", text: "Pay review 2027"
@@ -225,7 +225,7 @@ class PlanScenariosSystemTest < ApplicationSystemTestCase
   end
 
   should "close the edit dialog on Esc, asking first only about text typed since it opened" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     ActsAsTenant.with_tenant(@tenant) do
       call(Operations::TeamPlanning::DescribeScenario, @planner, plan_id: @plan_id, scenario_id: @q1, description: "Hire two seniors")
     end

@@ -51,7 +51,7 @@ class Frameworks::ActivityLoadMoreTest < ApplicationSystemTestCase
       Rails.configuration.event_store.append(padding, stream_name: EventStreamNaming.framework_stream(@framework_id))
     end
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     sign_in_as(@user)
   end
 

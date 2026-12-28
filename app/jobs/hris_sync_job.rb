@@ -22,21 +22,17 @@ class HrisSyncJob < ApplicationJob
   retry_on Hris::SyncDeferred, wait: 10.minutes, attempts: 6 do |job, error|
     tenant = job.arguments.first.reload
     tenant.note_hris_first_sync_stopped!("waited") if tenant.hris_first_sync?
-    Rails.logger.error("[HrisSyncJob] Sync stopped waiting for tenant #{tenant.id}: #{error.message}")
+    Rails.logger.error("[HrisSyncJob] Sync stopped waiting for tenant #{tenant.id}: #{ErrorReportLog.describe(error)}")
   end
 
   discard_on Hris::Hibob::Errors::AuthenticationError do |job, error|
-    Rails.logger.error("[HrisSyncJob] Auth failed for tenant #{job.arguments.first.id}: #{error.message}")
+    Rails.logger.error("[HrisSyncJob] Auth failed for tenant #{job.arguments.first.id}: #{ErrorReportLog.describe(error)}")
   end
 
   discard_on Hris::SyncRefused do |job, error|
     tenant = job.arguments.first.reload
-    if tenant.hris_first_sync?
-      tenant.note_hris_first_sync_stopped!("refused")
-      Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{tenant.id}: #{error.message}")
-    else
-      Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{tenant.id}: follow #{error.runbooks.join(', then ')}")
-    end
+    tenant.note_hris_first_sync_stopped!("refused") if tenant.hris_first_sync?
+    Rails.logger.error("[HrisSyncJob] Sync refused for tenant #{tenant.id}: follow #{error.runbooks.join(', then ')}; #{ErrorReportLog.describe(error)}")
   end
 
   # @param tenant [Tenant] the tenant to sync
@@ -54,6 +50,7 @@ class HrisSyncJob < ApplicationJob
       "person_development=#{result[:person_development].to_h.sort.to_h} " \
       "levels_skipped_while_rebuilding=#{result[:levels_skipped_while_rebuilding]} " \
       "people_skipped_while_rebuilding=#{result[:people_skipped_while_rebuilding]} " \
+      "leavings_held_while_rebuilding=#{result[:leavings_held_while_rebuilding]} " \
       "errors=#{result[:errors].size}"
     )
     OrgGraph::PersonDevelopmentSweepJob.perform_later(tenant, correlation_id: job_id) if tenant.reload.person_development_fed?
@@ -72,11 +69,11 @@ class HrisSyncJob < ApplicationJob
     sets = ActsAsTenant.with_tenant(tenant) { Integrations::HrisTitleResolution.new(tenant).skipped_assignments }
     skipped = SKIP_KEYS.filter_map do |key|
       values = sets[key]
-      "#{key}=#{values.to_a.inspect}" if values.any?
+      "#{key}=#{values.size}" if values.any?
     end
     return if skipped.empty?
 
-    Rails.logger.warn("[HrisSyncJob] Titles that cannot be assigned for tenant #{tenant.id}: #{skipped.join(' ')}")
+    Rails.logger.warn("[HrisSyncJob] Titles that cannot be assigned for tenant #{tenant.id}, counted: #{skipped.join(' ')}")
   rescue ProjectionVersion::Rebuilding
     Rails.logger.warn("[HrisSyncJob] Skipped listing unassignable titles for tenant #{tenant.id}: " \
                       "the Org Graph's history is being rebuilt")

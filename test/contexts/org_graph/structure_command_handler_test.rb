@@ -138,7 +138,7 @@ class OrgGraph::StructureCommandHandlerTest < ActiveSupport::TestCase
       as_tenant { @handler.set_level_provider(department, "hibob", effective_on: @today, field: "department") }
 
       error = assert_raises(RuntimeError) { as_tenant { @handler.remove_level(department, effective_on: @today) } }
-      assert_equal "Department comes from hibob; hand it back to Espalia before removing it", error.message
+      assert_equal "Department comes from HiBob; hand it back to Espalia before removing it", error.message
     end
 
     should "carry the plan that removed a level" do
@@ -218,7 +218,7 @@ class OrgGraph::StructureCommandHandlerTest < ActiveSupport::TestCase
       provide("Department", "hibob")
 
       error = assert_raises(RuntimeError) { create_unit(@department, "Engineering", level: "Department") }
-      assert_match "hibob supplies this level", error.message
+      assert_match "HiBob supplies this level", error.message
       assert_raises(RuntimeError) { create_unit(@team, "Payments", level: "Team", provider: "hibob", external_ref: "t-1") }
       create_unit(@department, "Engineering", level: "Department", provider: "hibob", external_ref: "d-1")
     end

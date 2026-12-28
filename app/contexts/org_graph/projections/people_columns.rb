@@ -84,7 +84,7 @@ class OrgGraph::Projections::PeopleColumns
       next unless tenant.reload.org_graph_people_projected?
 
       projection = new
-      recorded_person_ids(tenant).sort.each { break unless projection.send(:rewrite, it, lock:) }
+      recorded_person_ids(tenant).sort.each { projection.send(:rewrite, it, lock:) }
     end
   end
 
@@ -108,16 +108,13 @@ class OrgGraph::Projections::PeopleColumns
   private
 
   # Folds the person's stream through the handlers' own {#columns} and writes
-  # the result in one statement. Locking each person, it answers false,
-  # writing nothing, unless the tenant is still cut over. Nothing clears that
-  # flag today, so the check never fails.
+  # the result in one statement.
   def rewrite(person_id, lock:)
     ActiveRecord::Base.transaction do
       if lock == :each_person
         repository = OrgGraph::Repository.new
         repository.lock_structure(shared: true)
         repository.lock_person(person_id)
-        next false unless still_projected?
       end
 
       latest = {}
@@ -126,13 +123,6 @@ class OrgGraph::Projections::PeopleColumns
         held.merge(columns(event, latest)).tap { note_dates(event, latest) }
       end
       Person.where(id: person_id).update_all(folded.merge(updated_at: Time.current)) if folded.any?
-      true
-    end
-  end
-
-  def still_projected?
-    ActiveRecord::Base.uncached do
-      Tenant.where(id: ActsAsTenant.current_tenant.id).where.not(org_graph_people_projected_at: nil).exists?
     end
   end
 

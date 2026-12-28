@@ -14,9 +14,9 @@ class Operations::Integrations::HrisLevelHandoverSupportTest < ActiveSupport::Te
 
   should "show a provider's refusal of a membership change as a parameter error" do
     error = assert_raises(Operations::Base::ParameterError) do
-      refusals { raise OrgGraph::ProviderRefused, "hibob supplies this unit; change its members there" }
+      refusals { raise OrgGraph::ProviderRefused, "HiBob supplies this unit; change its members there" }
     end
-    assert_equal "hibob supplies this unit; change its members there", error.message
+    assert_equal "HiBob supplies this unit; change its members there", error.message
   end
 
   should "show a unit that went missing or retired as a parameter error" do

@@ -17,6 +17,10 @@
 #
 # Each caller gets its own aggregate, loaded from the bytes, so a caller that
 # changes its copy never changes the entry.
+#
+# An aggregate it can't keep, too big or not dumpable, is remembered by its
+# last event, so loads skip the dump, and report a failed one once, until the
+# stream moves on.
 class OrgGraph::StructureCache
   Entry = Data.define(:bytes, :version, :event_id)
 
@@ -25,10 +29,13 @@ class OrgGraph::StructureCache
   GONE = [ RubyEventStore::EventNotFound, RubyEventStore::EventNotFoundInStream ].freeze
   private_constant :GONE
 
+  INSTANCE_LOCK = Mutex.new
+  private_constant :INSTANCE_LOCK
+
   # @return [OrgGraph::StructureCache] the process's cache, configured from
   #   `config.x.org_graph_structure_cache`
   def self.instance
-    @instance ||= new(**Rails.configuration.x.org_graph_structure_cache)
+    @instance || INSTANCE_LOCK.synchronize { @instance ||= new(**Rails.configuration.x.org_graph_structure_cache) }
   end
 
   # Empties the process's cache, as every test does before it runs.
@@ -42,6 +49,7 @@ class OrgGraph::StructureCache
     @max_tenants = max_tenants
     @max_entry_bytes = max_entry_bytes
     @entries = {}
+    @unkept = {}
     @mutex = Mutex.new
   end
 
@@ -58,8 +66,8 @@ class OrgGraph::StructureCache
     (entry && from_entry(event_store, stream, entry)) || replay_and_keep(event_store, stream)
   end
 
-  # Drops every entry.
-  def clear = @mutex.synchronize { @entries.clear }
+  # Drops every entry, and forgets every aggregate it couldn't keep.
+  def clear = @mutex.synchronize { [ @entries, @unkept ].each(&:clear) }
 
   # @param stream [String]
   # @return [Integer, nil] the version the entry for `stream` holds, if any
@@ -126,17 +134,30 @@ class OrgGraph::StructureCache
 
   # Dumped before the caller sees the aggregate, so nothing it does reaches the entry.
   def keep(stream, aggregate, last_id)
+    return if @mutex.synchronize { @unkept[stream] } == last_id
+
     bytes = dump(aggregate)
-    return if bytes.nil? || bytes.bytesize > @max_entry_bytes
+    return unkept(stream, last_id) if bytes.nil? || bytes.bytesize > @max_entry_bytes
 
     entry = Entry.new(bytes:, version: aggregate.version, event_id: last_id)
     @mutex.synchronize do
       held = @entries[stream]
       next if held && held.version >= entry.version
 
+      @unkept.delete(stream)
       @entries.delete(stream)
       @entries[stream] = entry
       @entries.shift while @entries.size > @max_tenants
+    end
+  end
+
+  # By the last event's id, not the version: a write rolled back leaves a
+  # version that committed events reach again.
+  def unkept(stream, last_id)
+    @mutex.synchronize do
+      @unkept.delete(stream)
+      @unkept[stream] = last_id
+      @unkept.shift while @unkept.size > @max_tenants
     end
   end
 

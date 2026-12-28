@@ -24,11 +24,17 @@ No deploy step: the change adds one nullable column and no projection.
    - **clear manager**: people whose HRIS recorded that they have no manager while Person Development still holds one. The old sync never cleared a lost manager, so these are expected. Before this release a withheld `reportsTo` was written as "no manager", so check each id against HiBob before you confirm them. If HiBob names a manager for one, stop: the next sync cannot correct it, so raise it before cutting over.
    - **leaver withdraw** and **leaver unassign**: people whose Org Graph stream says they left, but who are still enrolled in an open cycle or assigned to a framework. These are expected too: the apply withdraws and unassigns them, as the feed does for any leaver, including one already forgotten.
    - anything else, marked **(unexpected)**: an assignment, move, manager record or offboarding the old sync should already have made. Any of these stops the cut-over, unless you accept the feed's changes ([below](#when-person-development-has-drifted-since-the-last-sync)).
-   - **could not be read**: each id with its reason. Any entry here stops the cut-over too.
+   - **could not be read**: each id with the class of the error that stopped it. Any entry here stops the cut-over too.
 
    It ends with a `confirmation:` code, a digest of the ids under those three headings.
 
-2. If there are unexpected changes, look up the ids in a console. Usually the old sync could not apply a mapping (an unmapped title, a missing level) or the person changed since the last sync. Fix the mapping and dry-run again. A sync cannot settle them, since it refuses a tenant that is not fed; when they are changes the feed should make, follow [the drift section](#when-person-development-has-drifted-since-the-last-sync).
+2. To read the full error for an id that could not be read, ask for it in a console. It reconciles that one person as the dry run does, issues nothing and rolls back:
+
+   ```ruby
+   OrgGraph::PersonDevelopmentCutover.new(Tenant.find("<tenant id>")).failure_for("<person id>")&.full_message
+   ```
+
+   If there are unexpected changes, look up the ids in a console. Usually the old sync could not apply a mapping (an unmapped title, a missing level) or the person changed since the last sync. Fix the mapping and dry-run again. A sync cannot settle them, since it refuses a tenant that is not fed; when they are changes the feed should make, follow [the drift section](#when-person-development-has-drifted-since-the-last-sync).
 
 3. Apply it, passing the confirmation the dry run printed:
 

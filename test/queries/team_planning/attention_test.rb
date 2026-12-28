@@ -6,6 +6,9 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
   B = TeamPlanning::Baseline
   LEVEL, ROOT, LIVE, RETIRED, GONE, PERSON = Array.new(6) { SecureRandom.uuid_v7 }
 
+  setup { ActsAsTenant.current_tenant = create(:tenant) }
+  teardown { ActsAsTenant.current_tenant = nil }
+
   def map(**overrides)
     B::Map.new(base_on: Date.new(2027, 1, 1), known_on: Date.new(2027, 1, 1), units: [ unit(ROOT, nil), unit(LIVE, ROOT) ],
                retired_units: [ unit(RETIRED, ROOT) ], people: [], unassigned_ids: [], positions: [], names: {},
@@ -25,6 +28,19 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
   end
 
   def reasons(map, changes = {}) = TeamPlanning::Attention.new(map, changes).call.map(&:reason)
+
+  should "count a target start as passed from the tenant's midnight, ahead of UTC and behind it" do
+    seat = B::Position.new(id: "late", role_id: nil, level_id: nil, unit_id: LIVE, fte: 1, basis: "new", role_name: "Engineer", level_name: nil,
+                           target_start: Date.new(2026, 4, 30))
+    late = ->(zone, at) do
+      ActsAsTenant.with_tenant(create(:tenant, time_zone: zone)) do
+        travel_to(at) { TeamPlanning::Attention.new(map(positions: [ seat ]), {}).call.select { it.check == :late_hires }.map(&:subject_id) }
+      end
+    end
+
+    assert_equal %w[late], late.("Asia/Tokyo", Time.utc(2026, 4, 30, 15, 30)), "already 1 May in Tokyo"
+    assert_empty late.("America/Los_Angeles", Time.utc(2026, 5, 1, 3)), "still 30 Apr in Los Angeles"
+  end
 
   should "mark an open seat whose target start has passed, by the FTE still open, and nothing dated ahead, on hold, undated or full" do
     seat = ->(id, fte: 1, **hiring) { B::Position.new(id:, role_id: nil, level_id: nil, unit_id: LIVE, fte:, basis: "new", role_name: "Engineer", level_name: nil, **hiring) }

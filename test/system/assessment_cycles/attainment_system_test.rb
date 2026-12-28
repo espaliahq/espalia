@@ -41,7 +41,7 @@ class AssessmentCycles::AttainmentSystemTest < ApplicationSystemTestCase
   end
 
   should "render the heatmap with attainment and coverage on desktop" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit attainment_assessment_cycle_path(@cycle)
 
     assert_text "capability attainment"
@@ -52,7 +52,7 @@ class AssessmentCycles::AttainmentSystemTest < ApplicationSystemTestCase
   end
 
   should "render the heatmap in a horizontally scrollable container on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     visit attainment_assessment_cycle_path(@cycle)
 
     assert_text "capability attainment"
@@ -82,7 +82,7 @@ class AssessmentCycles::AttainmentSystemTest < ApplicationSystemTestCase
       end
     end
 
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     visit attainment_assessment_cycle_path(@cycle)
     assert_text "Strategic Thinking"
     assert page.evaluate_script(
@@ -112,7 +112,7 @@ class AssessmentCycles::AttainmentSystemTest < ApplicationSystemTestCase
   end
 
   should "switch the perspective and column axis" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit attainment_assessment_cycle_path(@cycle)
     assert_text "Strategic Thinking"
 
@@ -124,7 +124,7 @@ class AssessmentCycles::AttainmentSystemTest < ApplicationSystemTestCase
   end
 
   should "reach the report from the cycle page" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit assessment_cycle_path(@cycle)
 
     assert_text "Capability attainment"

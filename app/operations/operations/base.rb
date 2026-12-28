@@ -45,6 +45,10 @@ class Operations::Base
   # to different response codes (4xx vs 403).
   class ParameterError < StandardError; end
 
+  # A write refused while a rebuild holds its record. Nothing was stored;
+  # the same call succeeds once the rebuild ends.
+  class RebuildingError < ParameterError; end
+
   # Raised when a non-read Operation is invoked during an impersonation
   # session. Impersonation ("view as another user") is read-only; the web
   # controller boundary blocks unsafe HTTP methods, and this is the domain
@@ -707,12 +711,14 @@ class Operations::Base
   #   id or read-model snapshot)
   # @raise [Pundit::NotAuthorizedError] when `#policy_check` denies
   # @raise [ParameterError] never reached here — params are validated in `#initialize`
+  # @raise [RebuildingError] when a rebuild holds the record the write needs
   def call
     policy_check
     forbid_impersonated_write!
     AuditMetadata.wrap_event_store { perform }
-  rescue ProjectionVersion::Rebuilding, Frameworks::Aggregate::UnstorableDecimal,
-         PersonDevelopment::ForgottenSubject::Forgotten => e
+  rescue ProjectionVersion::Rebuilding => e
+    raise RebuildingError, e.message
+  rescue Frameworks::Aggregate::UnstorableDecimal, PersonDevelopment::ForgottenSubject::Forgotten => e
     raise ParameterError, e.message
   end
 

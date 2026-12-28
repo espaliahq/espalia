@@ -36,6 +36,9 @@ class McpTokenCredentialsRaceTest < ActionDispatch::IntegrationTest
     event_ids = Tenant.connection.select_values("SELECT event_id FROM event_store_events_in_streams WHERE #{linked}")
     Tenant.connection.execute("DELETE FROM event_store_events_in_streams WHERE #{linked}")
     Tenant.connection.execute(Tenant.sanitize_sql_array([ "DELETE FROM event_store_events WHERE event_id IN (?)", event_ids ])) if event_ids.any?
+    HrisSyncIssue.unscoped.where(tenant_id: @tenant.id).delete_all
+    Noticed::Notification.where(recipient_type: "User", recipient_id: @user.id).delete_all
+    Noticed::Event.where("params->>'tenant_id' = ?", @tenant.id).delete_all
     @user.delete
     TenantSettingChange.unscoped.where(tenant_id: @tenant.id).delete_all
     @tenant.delete

@@ -97,7 +97,8 @@ class Views::Frameworks::Explorer::MatrixCategoryGroup < Views::Base
     # `top` is measured, not guessed: `matrix_controller` publishes the header's
     # real height as `--matrix-header-h` and `.mx-cat-row` reads it, so the band
     # sticks immediately beneath a one-line code-badge header AND beneath the
-    # ~113 px full-titles header edit mode renders at ≤ 3 roles (#382).
+    # ~113 px full-titles header edit mode renders at ≤ 3 roles (#382). A short
+    # page unsticks the band instead (#849).
     tr(
       class: "sticky mx-cat-row z-[5]",
       data: {

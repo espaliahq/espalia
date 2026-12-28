@@ -14,7 +14,7 @@ class Tenant::ComparisonsSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     should "turn comparisons off and take snapshots less often at #{viewport}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       sign_in_as(@admin_user)
       visit tenant_comparisons_path
       assert_text "How snapshots work"

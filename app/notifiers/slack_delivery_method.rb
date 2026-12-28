@@ -27,7 +27,7 @@ class SlackDeliveryMethod < Noticed::DeliveryMethod
                blocks: message_blocks(disclose_preferences: disclose))
     mark_preferences_disclosed if disclose
   rescue Slack::Errors::Error => e
-    Rails.logger.warn("[slack] delivery skipped (tenant=#{tenant&.id}): #{e.class}: #{e.message}")
+    Rails.logger.warn("[slack] delivery skipped (tenant=#{tenant&.id}): #{e.log_label}")
   end
 
   private
@@ -52,7 +52,7 @@ class SlackDeliveryMethod < Noticed::DeliveryMethod
   end
 
   def message_text
-    [ notification.inbox_title, notification.inbox_body ].compact
+    [ notification.slack_title, notification.slack_body ].compact
       .map { |part| mrkdwn_escape(part) }.join(" — ")
   end
 
@@ -60,11 +60,11 @@ class SlackDeliveryMethod < Noticed::DeliveryMethod
   # when an absolute URL can be built, and — on the recipient's first-ever
   # external DM — the one-time preferences disclosure footer.
   def message_blocks(disclose_preferences: false)
-    blocks = [ { type: "section", text: { type: "mrkdwn", text: "*#{mrkdwn_escape(notification.inbox_title)}*" } } ]
-    body = notification.inbox_body
+    blocks = [ { type: "section", text: { type: "mrkdwn", text: "*#{mrkdwn_escape(notification.slack_title)}*" } } ]
+    body = notification.slack_body
     blocks << { type: "section", text: { type: "mrkdwn", text: mrkdwn_escape(body) } } if body.present?
 
-    url = absolute_url(notification.inbox_url)
+    url = absolute_url(notification.slack_url)
     if url
       blocks << {
         type: "actions",

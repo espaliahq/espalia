@@ -6,7 +6,7 @@ require "application_system_test_case"
 # another person, and that delegate can review and rate the report.
 class AssessmentDelegationSystemTest < ApplicationSystemTestCase
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @manager_user = FactoryBot.create(:user, password: "password123")

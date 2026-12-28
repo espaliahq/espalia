@@ -15,7 +15,7 @@ class Tenant::OrgGraphSystemTest < ApplicationSystemTestCase
   end
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "reach the Org Graph from the admin sidebar and open a unit from the tree" do
       sign_in_as(@admin_user)
@@ -47,7 +47,7 @@ class Tenant::OrgGraphSystemTest < ApplicationSystemTestCase
 
   context "as a member who is not an admin" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       @member_user = FactoryBot.create(:user, password: "password123")
       ActsAsTenant.with_tenant(@tenant) do
         FactoryBot.create(:tenant_user, tenant: @tenant, user: @member_user, role: :member)
@@ -74,7 +74,7 @@ class Tenant::OrgGraphSystemTest < ApplicationSystemTestCase
     end
 
     should "reach the Units view from Organisation in the app's own navigation, at desktop width" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@owner_user)
 
       click_link_with_js_fallback "Organisation", expect_selector: "#org-graph-unit"
@@ -93,7 +93,7 @@ class Tenant::OrgGraphSystemTest < ApplicationSystemTestCase
     end
 
     should "see the Units view stacked, with no sideways scroll, at phone width" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@owner_user)
       visit tenant_org_graph_path(unit: @org[:checkout])
 
@@ -112,7 +112,7 @@ class Tenant::OrgGraphSystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "stack the tree above the unit with no sideways scroll" do
       sign_in_as(@admin_user)

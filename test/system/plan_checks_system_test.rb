@@ -34,7 +34,7 @@ class PlanChecksSystemTest < ApplicationSystemTestCase
   end
 
   context "on a desktop" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "group what no longer fits by check, and follow an item to the change behind it" do
       sign_in_as(@planner.user)
@@ -115,7 +115,7 @@ class PlanChecksSystemTest < ApplicationSystemTestCase
   end
 
   context "on a phone" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "pick the scenario from a list and read its checks without scrolling sideways" do
       sign_in_as(@planner.user)
@@ -185,7 +185,7 @@ class PlanChecksSystemTest < ApplicationSystemTestCase
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "an open seat whose target start has passed, on a #{label}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         level = ActsAsTenant.with_tenant(@tenant) do
           role = create(:framework_role, code: "E", name: "Software Engineer")
           create(:framework_level, role_id: role.role_id, ordinal: 2, title: "Engineer II")
@@ -219,7 +219,7 @@ class PlanChecksSystemTest < ApplicationSystemTestCase
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "open seats with no target start, on a #{label}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         level = ActsAsTenant.with_tenant(@tenant) do
           role = create(:framework_role, code: "E", name: "Software Engineer")
           create(:framework_level, role_id: role.role_id, ordinal: 2, title: "Engineer II")

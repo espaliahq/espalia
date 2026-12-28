@@ -35,6 +35,21 @@ class Evidence::SelfFeedbackBackfillTest < ActiveJob::TestCase
     end
   end
 
+  should "skip a forgotten person's self feedback that holds no suggestion row" do
+    ActsAsTenant.with_tenant(@tenant) { @alex.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil) }
+
+    configured { assert_equal({ @tenant => [] }, Evidence::SelfFeedbackBackfill.new.candidates) }
+  end
+
+  should "skip a forgotten person's self feedback after a rebuild drops its suggestion rows" do
+    ActsAsTenant.with_tenant(@tenant) do
+      @alex.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+      EvidencePlacementSuggestion.where(evidence_id: [ @pending.id, @dismissed.id ]).delete_all
+    end
+
+    configured { assert_equal({ @tenant => [] }, Evidence::SelfFeedbackBackfill.new.candidates) }
+  end
+
   should "pick what the person wrote about themselves, though recorded as peer" do
     ActsAsTenant.with_tenant(@tenant) { @plain.update_columns(source: "peer", feedback_direction: "peer_to_peer") }
     configured do

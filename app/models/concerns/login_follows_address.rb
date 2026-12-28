@@ -19,10 +19,13 @@
 # ({PersonlessMemberships#end!}), as forgetting ends them.
 #
 # Locks the person, then the logins in id order, then writes their
-# addresses, and only then, when such a membership exists, takes the grants
-# lock, so no link lands on one as it ends. Provisioning and forgetting take
-# them in the same order, and nothing that holds the grants lock writes an
-# address another transaction could be writing too.
+# addresses, and only then takes grants locks, one tenant at a time in tenant
+# id order ({PersonlessMemberships::Endings}), so no link lands on a
+# membership as it ends. That pass covers this tenant's left-behind
+# memberships and, in other tenants, those a moved login's old address kept
+# refused. Provisioning and forgetting take them in the same order, and
+# nothing that holds a grants lock writes an address another transaction
+# could be writing too.
 module LoginFollowsAddress
   extend ActiveSupport::Concern
 
@@ -57,12 +60,14 @@ module LoginFollowsAddress
       logins -= logins.select { (left_behind_ids + reached_ids).include?(it.id) && own_ids.exclude?(it.id) }
       own, holders = logins.partition { own_ids.include?(it.id) }
       there, elsewhere = own.partition { it.email == email }
-      moved = elsewhere.select { move_login(it, from:) }
+      endings = PersonlessMemberships::Endings.new
+      moved = elsewhere.select { move_login(it, from:, endings:) }
       left = elsewhere - moved
       clear_issues(there:, moved:)
       left.each { record(it, person_id: id) }
       settled_here = moved.map(&:id) + left.select { shut_out(it) }.map(&:id) + close_holders(holders)
-      end_left_behind(from, strays) if left_behind_ids.any?
+      endings.add(tenant) { it.end!(from, strays) } if left_behind_ids.any?
+      endings.run!
       settled_here
     end
     (@settled_login_ids ||= []).concat(settled)
@@ -89,8 +94,6 @@ module LoginFollowsAddress
     raise PersonlessMemberships::LoginAppeared if appeared.any?
   end
 
-  def end_left_behind(from, locked) = PersonlessMemberships.new(tenant).end!(from, locked)
-
   def linked_here_to_others
     TenantUser.where(tenant_id:).where.not(person_id: [ id, nil ])
   end
@@ -99,10 +102,10 @@ module LoginFollowsAddress
     User.where(email:).where.not(id: except).where(id: linked_here_to_others.select(:user_id)).pluck(:id)
   end
 
-  def move_login(login, from:)
+  def move_login(login, from:, endings:)
     return false unless login.email == from && !linked_person_holds?(login, other_than: email)
 
-    User.transaction(requires_new: true) { login.replace_credentials!(email:) }
+    User.transaction(requires_new: true) { login.replace_credentials!(email:, endings:) }
     true
   rescue ActiveRecord::RecordInvalid, ActiveRecord::RecordNotUnique
     login.reload

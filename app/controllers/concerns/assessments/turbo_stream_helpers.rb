@@ -19,6 +19,18 @@ module Assessments::TurboStreamHelpers
     around_action ->(_, action) { Assessments::RoleScope.reusing(&action) }, only: :create
   end
 
+  # A rating refused while its assessment rebuilds: the cell says why, and
+  # Retry-After says when to send it again.
+  #
+  # @param capability_stable_id [String]
+  # @param level_ordinal [Integer]
+  # @param message [String] the refusal
+  # @return [void]
+  def render_rating_rebuilding(capability_stable_id, level_ordinal, message)
+    response.set_header("Retry-After", ApplicationController::REBUILD_RETRY_AFTER.to_i.to_s)
+    render_rating_error(capability_stable_id, level_ordinal, message, status: :service_unavailable)
+  end
+
   # What the live region says about one cell: "Rated most of the time —
   # Critical Thinking, E1", "Comment posted — Critical Thinking, E3".
   #

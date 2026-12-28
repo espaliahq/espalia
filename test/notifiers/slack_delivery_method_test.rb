@@ -35,11 +35,11 @@ class SlackDeliveryMethodTest < ActiveSupport::TestCase
     @user.update_notification_preference(:evidence_requested, in_app: false, slack: true)
   end
 
-  def deliver_with_fake_slack
+  def deliver_with_fake_slack(**params)
     fake = FakeSlackClient.new
     Slack::Client.stub(:new, fake) do
       perform_enqueued_jobs do
-        InboxTestNotifier.with(title: "Add evidence", body: "Please help", tenant_id: @tenant.id).deliver(@user)
+        InboxTestNotifier.with(title: "Add evidence", body: "Please help", tenant_id: @tenant.id, **params).deliver(@user)
       end
     end
     fake
@@ -65,6 +65,24 @@ class SlackDeliveryMethodTest < ActiveSupport::TestCase
     assert_not_nil button, "expected an Open-in-Espalia button"
     assert_includes button[:url], "espalia.example"
     assert_not_includes button[:url], "example.com"
+  end
+
+  should "write the notifier's Slack title and body, which may differ from its inbox text" do
+    fake = deliver_with_fake_slack(slack_title: "Add evidence in Acme", slack_body: "Please help there")
+    dm = fake.posted.first
+
+    assert_equal "Add evidence in Acme — Please help there", dm[:text]
+    assert_equal [ "*Add evidence in Acme*", "Please help there" ], dm[:blocks].first(2).map { it.dig(:text, :text) }
+  end
+
+  should "send no button when the notifier gives no Slack link" do
+    fake = nil
+    Rails.application.config.action_mailer.stub(:default_url_options, { host: "espalia.example", protocol: "https" }) do
+      fake = deliver_with_fake_slack(slack_url: nil)
+    end
+
+    assert_equal 1, fake.posted.size
+    assert_empty fake.posted.first[:blocks].select { it[:type] == "actions" }
   end
 
   should "escape Slack mrkdwn control characters in user-written text" do

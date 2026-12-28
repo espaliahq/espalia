@@ -25,7 +25,7 @@ class Tenant::OrgGraphCompareSystemTest < ApplicationSystemTestCase
   def tree_link(unit_key) = "nav[aria-labelledby='org-graph-tree-label'] a[href*='#{@org[unit_key]}']"
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "pick a date, see what changed in the tree and on the cards, and keep the window while moving between units" do
       visit tenant_org_graph_path
@@ -96,7 +96,7 @@ class Tenant::OrgGraphCompareSystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "show the counts and the marks with no sideways scroll" do
       visit tenant_org_graph_path(from: (@today - 30).iso8601)

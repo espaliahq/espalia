@@ -39,7 +39,7 @@ class Tenant::OrgPersonDrawerSystemTest < ApplicationSystemTestCase
   end
 
   context "at desktop width" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "open someone from the tray, add them to a team from a chosen date, then move it" do
       sign_in_as(@admin_user)
@@ -95,7 +95,7 @@ class Tenant::OrgPersonDrawerSystemTest < ApplicationSystemTestCase
   end
 
   context "at phone width" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "open a member from their unit and end one of their teams" do
       sign_in_as(@admin_user)

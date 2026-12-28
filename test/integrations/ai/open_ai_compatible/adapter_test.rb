@@ -157,6 +157,22 @@ class Ai::OpenAiCompatible::AdapterTest < ActiveSupport::TestCase
       assert_equal 404, assert_raises(Ai::Errors::ApiError) { suggest }.status
     end
 
+    should "keep a 503's body out of the error's message" do
+      @stubs.post("/v1/chat/completions") { [ 503, {}, "Alex wrote: great work on the launch" ] }
+      error = assert_raises(Ai::Errors::ApiError) { suggest }
+
+      assert_equal "Model endpoint error 503", error.message
+      assert_equal "Alex wrote: great work on the launch", error.body
+    end
+
+    should "keep the body out of the default message of ApiError and every subclass" do
+      [ Ai::Errors::ApiError, *Ai::Errors::ApiError.subclasses ].each do |klass|
+        error = klass.new(status: 503, body: "Alex wrote: great work on the launch")
+        assert_equal "Model endpoint error 503", error.message, klass.name
+        assert_equal "Alex wrote: great work on the launch", error.body, klass.name
+      end
+    end
+
     should "report an unreachable endpoint with no status" do
       @stubs.post("/v1/chat/completions") { raise Faraday::ConnectionFailed, "refused" }
       assert_nil assert_raises(Ai::Errors::ApiError) { suggest }.status

@@ -11,9 +11,10 @@ reviews:
   profile: chill
   # Main requires no approving review, but a standing changes-requested verdict
   # still blocks the merge. Every PR here is author-driven, so
-  # allow_author_approval lets the author run @coderabbitai resolve to clear a
-  # stale verdict; without it, one PR deadlocked until manual dismissal and an
-  # admin merge. When the author may use it, and the ban on approve:
+  # allow_author_approval lets the author run @coderabbitai resolve and
+  # @coderabbitai approve; approve lifts a verdict that resolve left standing.
+  # Without it, one PR deadlocked until manual dismissal and an admin merge.
+  # When the author may use them, and when approve may be posted:
   # docs/guidelines/issue-delivery.md, "Closing CodeRabbit's threads yourself".
   # `enabled` replaces the deprecated request_changes_workflow.
   auto_approvals:

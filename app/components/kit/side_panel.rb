@@ -152,7 +152,9 @@ class Components::Kit::SidePanel < Components::Base
 
   def row(**)
     div(class: "flex flex-col lg:flex-row gap-6", **) do
-      div(class: "flex-1 min-w-0") { @main_block&.call }
+      # min-h-0 lets a page of fixed height keep its main column inside it
+      # when the row stacks below lg.
+      div(class: "flex-1 min-w-0 min-h-0") { @main_block&.call }
       panel
     end
   end

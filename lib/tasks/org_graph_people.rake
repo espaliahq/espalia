@@ -19,7 +19,7 @@ namespace :org_graph do
       report.recorded.each { |id| puts "  #{id}" }
       report.left_on_sources.each { |source, count| puts "leavers dated by #{source.tr('_', ' ')}: #{count}" }
       puts "could not be recorded: #{report.failed.size}"
-      report.failed.each { |id, reason| puts "  #{id}: #{reason}" }
+      report.failed.each { |id, error_class| puts "  #{id}: #{error_class}" }
       report.differences.each do |column, ids|
         puts "#{column} differs from the stream: #{ids.size}"
         ids.each { |id| puts "  #{id}" }
@@ -53,7 +53,7 @@ namespace :org_graph do
       end
       puts "changes: none" if report.changes.empty?
       puts "could not be read: #{report.failed.size}"
-      report.failed.each { |id, reason| puts "  #{id}: #{reason}" }
+      report.failed.each { |id, error_class| puts "  #{id}: #{error_class}" }
       puts "confirmation: #{report.confirmation}" unless apply
       puts "refused: #{report.refusal}" if report.refusal
       puts report.applied ? "fed from the Org Graph: yes" : "fed from the Org Graph: no, nothing was kept"

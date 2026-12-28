@@ -151,7 +151,7 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
   end
 
   should "keep a row unchanged once saved" do
-    row = ActsAsTenant.with_tenant(tenant = create(:tenant)) { tenant.setting_changes.first }
+    row = ActsAsTenant.with_tenant(tenant = create(:tenant)) { tenant.setting_changes.find_by!(setting: "time_zone") }
 
     assert_raises(ActiveRecord::ReadOnlyRecord) { row.update!(value: "Europe/Paris") }
     assert_raises(ActiveRecord::ReadOnlyRecord) { row.destroy! }
@@ -197,6 +197,18 @@ class TenantSettingChangeTest < ActiveSupport::TestCase
 
     should "be the first recorded zone for a day before the tenant's first row" do
       assert_equal Time.utc(2025, 12, 31).end_of_day, @tenant.end_of_day_then(Date.new(2025, 12, 31))
+    end
+
+    should "name the day an instant fell on in the zone in force then" do
+      assert_equal Date.new(2026, 3, 10), @tenant.day_then(Time.utc(2026, 3, 10, 20))
+      assert_equal Date.new(2026, 4, 15), @tenant.day_then(Time.utc(2026, 4, 14, 14))
+    end
+
+    should "count a day's last instant in that day, and the next instant in the day after" do
+      last = @tenant.end_of_day_then(Date.new(2026, 3, 15))
+
+      assert_equal Date.new(2026, 3, 15), @tenant.day_then(last)
+      assert_equal Date.new(2026, 3, 16), @tenant.day_then(last + 0.000001r)
     end
 
     should "see a change made since the tenant was read, once it reloads" do

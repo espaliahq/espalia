@@ -64,7 +64,7 @@ class PayBand < ApplicationRecord
   end
 
   # @return [ActiveRecord::Relation<OrgFactPeriod>] each person's site in effect today, not one scheduled
-  def self.current_sites = OrgFactPeriod.current.in_effect_on(Date.current).where(subject_type: "person", fact: "site")
+  def self.current_sites = OrgFactPeriod.current.in_effect_on(Tenant.today).where(subject_type: "person", fact: "site")
 
   # Takes the level and copies its names, so the band still reads once the
   # level leaves the framework.

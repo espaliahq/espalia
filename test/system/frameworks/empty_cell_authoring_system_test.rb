@@ -51,7 +51,7 @@ class Frameworks::EmptyCellAuthoringSystemTest < ApplicationSystemTestCase
   # Visit edit mode with the role pre-selected so its level columns (and the
   # empty level-2 cell) render.
   def visit_edit(size: DESKTOP_SIZE)
-    page.driver.browser.manage.window.resize_to(*size)
+    resize_page_to(*size)
     sign_in_as(@admin_user)
     visit edit_framework_path(@framework_id, roles: [ @role_id ])
     wait_for_stimulus "matrix"

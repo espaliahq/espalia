@@ -40,7 +40,7 @@ class PlanChangesOutsideSystemTest < ApplicationSystemTestCase
   end
 
   context "on a desktop" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "offer an editor Clear and Undo on a change about someone the plan no longer covers, naming no one" do
       sign_in_as(@editor.user)
@@ -85,7 +85,7 @@ class PlanChangesOutsideSystemTest < ApplicationSystemTestCase
   end
 
   context "on a phone" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "undo the change from buttons that fit" do
       sign_in_as(@editor.user)

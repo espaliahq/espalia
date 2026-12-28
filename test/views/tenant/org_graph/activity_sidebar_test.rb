@@ -36,6 +36,26 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal "2026-01-05", rows.first.at_css("time")["datetime"]
   end
 
+  should "say when a change was learned, in the tenant's day and time, ahead of UTC and behind it" do
+    { "Asia/Tokyo" => "learned 12 Dec at 00:05", "America/Los_Angeles" => "learned 11 Dec at 07:05" }.each do |zone, learned|
+      @tenant.update!(time_zone: zone)
+      travel_to Time.utc(2026, 12, 11, 15, 5) do
+        as_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).rename_unit(@org[:platform], "Platform #{zone}", effective_on: "2026-02-01") }
+        assert_includes render_sidebar(@org[:platform]).at_css("ol > li").css("p")[1].text, learned, zone
+      end
+    end
+  end
+
+  should "give the clock its own date when a change of zone across the date line leaves no zone showing the day" do
+    @tenant.update!(time_zone: "Pacific/Kiritimati")
+    travel_to(Time.utc(2026, 12, 10)) { @tenant.update!(time_zone: "Etc/GMT+12") }
+    @tenant.reload
+    travel_to Time.utc(2026, 12, 10, 10, 5) do
+      as_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).rename_unit(@org[:platform], "Platform across the line", effective_on: "2026-02-01") }
+      assert_includes render_sidebar(@org[:platform]).at_css("ol > li").css("p")[1].text, "learned 10 Dec (9 Dec at 22:05)"
+    end
+  end
+
   should "say a unit's type changed, from what to what, and offer to change it back" do
     pods = SecureRandom.uuid_v7
     as_tenant do
@@ -57,7 +77,7 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal OrgUnitActivity.find_by(id: form.at_css("input[name='entry_id']")["value"]).person_id, @org[:brook].id
     assert_equal "Change it back", form.at_css("button").text
     assert_nil rows.last.at_css("form")
-    assert_includes rows.last.text, "Can't change back: Unit Created can't be changed back"
+    assert_includes rows.last.text, "Can't change back: Platform has changed since it was created, so its creation can't be changed back"
   end
 
   should "open a group's parts, change it back by its cause, and say it reaches every unit it touched" do
@@ -93,6 +113,41 @@ class Views::Tenant::OrgGraph::ActivitySidebarTest < ActiveSupport::TestCase
     assert_equal [ "request-2", "Change it all back" ], [ form.at_css("input[name='cause_id']")["value"], form.text.strip ]
     assert_nil form.at_css("input[name='entry_id']")
     assert_includes group.text, "This changes it back in all 2 units it touched."
+  end
+
+  should "offer to change a request back whole once its part changed back alone was restored" do
+    as_tenant do
+      handler(cause_id: "request-2").move_membership(@org[:cyril].id, @org[:checkout], @org[:platform],
+                                                     effective_on: "2026-02-01")
+      move = OrgUnitActivity.find_by!(cause_id: "request-2", unit_id: @org[:platform])
+      OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM).change_back(move)
+      OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                 .change_back(OrgUnitActivity.find_by!(changes_back_id: move.event_id, unit_id: @org[:platform]))
+    end
+
+    group = render_sidebar(@org[:platform]).at_css("li#activity-request-2")
+
+    assert_not_includes group.text, "Changed back"
+    assert_equal "Change it all back", group.at_css("form").text.strip
+  end
+
+  should "point a restored part to its restoration while another part stays changed back" do
+    restored = as_tenant do
+      handler(cause_id: "request-4").tap do |request|
+        request.move_membership(@org[:cyril].id, @org[:checkout], @org[:platform], effective_on: "2026-02-01")
+        request.move_membership(@org[:dot].id, @org[:payments], @org[:platform], effective_on: "2026-02-01")
+      end
+      cyril, dot = [ @org[:cyril], @org[:dot] ].map { OrgUnitActivity.find_by!(cause_id: "request-4", unit_id: @org[:platform], person_id: it.id) }
+      change_back = -> { OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM).change_back(it) }
+      change_back.call(cyril)
+      change_back.call(OrgUnitActivity.find_by!(changes_back_id: cyril.event_id, unit_id: @org[:platform]))
+      change_back.call(dot)
+      cyril
+    end
+
+    part = render_sidebar(@org[:platform]).at_css("li#activity-entry-#{restored.id}")
+
+    assert_includes part.text, "Can't change back: This was restored after its change back; change that restoration back instead"
   end
 
   should "show a plan reference, and mark a change already changed back" do

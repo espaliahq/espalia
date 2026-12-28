@@ -75,7 +75,7 @@ class Frameworks::FrameworkRenameSystemTest < ApplicationSystemTestCase
     # Below sm the frame goes full-width instead (a 24rem floor would overflow
     # a phone), so a short name still gets the whole line.
     should "open a full-width editor on mobile even for a short name" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@owner_user)
       visit edit_framework_path(@framework_id)
       heading_width = find("h1", text: "Test Framework").evaluate_script("this.getBoundingClientRect().width")
@@ -89,7 +89,7 @@ class Frameworks::FrameworkRenameSystemTest < ApplicationSystemTestCase
     end
 
     should "rename from the header pencil on mobile" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@owner_user)
       visit edit_framework_path(@framework_id)
       assert_selector "h1", text: "Test Framework"

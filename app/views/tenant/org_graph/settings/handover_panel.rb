@@ -30,12 +30,8 @@ class Views::Tenant::OrgGraph::Settings::HandoverPanel < Views::Base
   private
 
   def handable
-    @handable ||= @levels.select do |level|
-      level[:live_units].positive? && (@hris[:connected] || !espalia?(level))
-    end
+    @handable ||= @levels.select { Views::Tenant::OrgGraph::Settings::SourceChoice.handover?(@hris, it) }
   end
-
-  def espalia?(level) = [ nil, OrgGraph::StructureAggregate::ESPALIA ].include?(level[:provider])
 
   def empty_message
     return "No unit type has units yet." if @levels.none? { it[:live_units].positive? }

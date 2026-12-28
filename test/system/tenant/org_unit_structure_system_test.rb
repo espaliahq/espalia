@@ -27,7 +27,7 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     context "at #{viewport}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(@admin_user)
       end
 
@@ -70,6 +70,30 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
 
         click_button_with_js_fallback "Move Platform", expect_text: "Moved Platform into Checkout's structure. Its type is now Group."
         screenshot("moved_#{viewport}")
+        assert_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+        assert_equal "Group", type_of(:platform)
+      end
+
+      should "move a unit across the days a structure stood withdrawn, asking what each type is then (#983)" do
+        group = SecureRandom.uuid_v7
+        levels = [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ]
+        ActsAsTenant.with_tenant(@tenant) do
+          tenant_user = TenantUser.find_by!(user: @admin_user)
+          structure = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user:, person: nil))
+          structure.declare_structure(@org[:checkout], levels:, conversion: { @org[:squad] => group }, effective_on: Date.current - 3)
+          structure.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 2)
+          structure.declare_structure(@org[:checkout], levels:, conversion: { @org[:squad] => group }, effective_on: Date.current)
+        end
+        visit new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on: (Date.current - 3).iso8601)
+
+        within("#org-unit-withdrawn-conversion") do
+          assert_text "On the days Checkout's structure stood withdrawn, each type becomes a type in the organisation's structure"
+          select "Squad", from: "org-unit-withdrawn-convert-#{@org[:team]}"
+        end
+        assert_no_sideways_overflow
+        screenshot("move_across_withdrawal_step_#{viewport}")
+
+        click_button_with_js_fallback "Move Platform", expect_text: "Moved Platform into Checkout's structure. Its type is now Group."
         assert_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
         assert_equal "Group", type_of(:platform)
       end
@@ -158,7 +182,7 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
                                            .add_unit_owner(@org[:checkout], @org[:ada].id, effective_on: Date.current)
         end
         Capybara.reset_sessions!
-        page.driver.browser.manage.window.resize_to(*size)
+        resize_page_to(*size)
         sign_in_as(owner_user)
 
         visit edit_tenant_org_unit_path(@org[:checkout])

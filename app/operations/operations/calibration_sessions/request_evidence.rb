@@ -170,9 +170,7 @@ class Operations::CalibrationSessions::RequestEvidence < Operations::Base
       cancelled_by_id: context.person.id
     )
   rescue StandardError => e
-    Rails.logger.warn(
-      "calibration evidence request #{request_id} kept without session provenance: #{e.message}"
-    )
+    Rails.error.report(e, handled: true, severity: :warning, context: { evidence_request_id: request_id })
   end
 
   # The per-person entitlement anchor — the same record the assessment

@@ -4,7 +4,7 @@ require "application_system_test_case"
 
 class ManagerAssessmentsSystemTest < ApplicationSystemTestCase
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @manager_user = FactoryBot.create(:user, password: "password123")
@@ -368,7 +368,7 @@ class ManagerAssessmentsSystemTest < ApplicationSystemTestCase
 
   context "responsive behaviour" do
     should "show manager assessment index on mobile with team assessments visible" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessments_path
 
       assert_text "Team Assessments"
@@ -377,7 +377,7 @@ class ManagerAssessmentsSystemTest < ApplicationSystemTestCase
     end
 
     should "show manager review on mobile with header elements visible" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       visit assessment_path(@report_assignment)
       assert_selector "h1", text: "Report Alex"
 

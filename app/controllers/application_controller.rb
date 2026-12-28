@@ -156,7 +156,8 @@ class ApplicationController < ActionController::Base
   end
 
   # A page that needs the account's person, where the link to them was
-  # refused: the person is held by another account, or was forgotten.
+  # refused: the person is held by another account, was forgotten or has
+  # left, or the account has ended.
   #
   # @param exception [AccountGrants::Aggregate::LinkRefused]
   # @return [void]
@@ -181,10 +182,33 @@ class ApplicationController < ActionController::Base
       render json: { error: exception.message }, status: :service_unavailable
     elsif turbo_frame_request?
       response.set_header("Retry-After", REBUILD_RETRY_AFTER.to_i.to_s)
-      render_turbo_frame_recovery(exception.message, status: :service_unavailable)
+      render_turbo_frame_recovery(rebuild_message(exception), status: :service_unavailable)
+    elsif request.get? && referred_by_itself?
+      # Sent back, the page would refuse again and send the browser round in a loop.
+      flash.keep(:notice)
+      redirect_to root_path, alert: rebuild_message(exception), status: :see_other
     else
-      redirect_back fallback_location: root_path, alert: exception.message, status: :see_other
+      # A write that went through says so, though the page after it can't open.
+      flash.keep(:notice)
+      redirect_back fallback_location: root_path, alert: rebuild_message(exception), status: :see_other
     end
+  end
+
+  # A drawer that can't open mid-rebuild would drop what the write before it
+  # left to say, such as how many of a batch were saved, so it comes along,
+  # and again from the alert of a refusal that sent the browser on once already.
+  def rebuild_message(exception)
+    carried = (flash[:drawer_alert].presence || flash[:alert].presence) or return exception.message
+    carried.include?(exception.message) ? carried : "#{carried} #{exception.message}"
+  end
+
+  # By path and query alone, so a proxy that changes the scheme
+  # doesn't hide the loop.
+  def referred_by_itself?
+    referer = URI.parse(request.referer.to_s)
+    referer.is_a?(URI::HTTP) && referer.request_uri == request.fullpath
+  rescue URI::InvalidURIError
+    false
   end
 
   # Renders the requested Turbo Frame wrapping a recoverable message + a
@@ -224,7 +248,7 @@ class ApplicationController < ActionController::Base
     tenant_user&.ensure_person!
   rescue ActiveRecord::RecordInvalid, AccountGrants::Aggregate::LinkRefused => e
     Rails.logger.warn(
-      "ensure_person! failed for TenantUser #{tenant_user&.id}: #{e.message}"
+      "ensure_person! failed for TenantUser #{tenant_user&.id}: #{ErrorReportLog.describe(e)}"
     )
   end
 

@@ -57,6 +57,7 @@ class CalibrationSessions::CapabilitiesController < ApplicationController
       stats: stats,
       people: Person.where(id: people_ids).index_by(&:id),
       session_log: session_log,
+      log_open: log_panel_open?(:drill_in),
       # The grid sits outside the pane frame, so a frame request never shows
       # it — the same reason the log is skipped.
       orientation: (orientation_row(stats) unless pane_frame_request?),

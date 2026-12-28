@@ -41,7 +41,7 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
   end
 
   context "on a desktop" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "read the approved lines on Today, then a scenario's numbers with an over line's positions open" do
       sign_in_as(@planner.user)
@@ -156,7 +156,7 @@ class PlanBudgetSystemTest < ApplicationSystemTestCase
   end
 
   context "on a phone" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "pick the scenario from a list and read its budget without scrolling sideways" do
       sign_in_as(@planner.user)

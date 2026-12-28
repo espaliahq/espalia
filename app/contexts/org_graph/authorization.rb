@@ -10,9 +10,11 @@
 # with no actor raises, so a path that forgets one fails instead of skipping
 # the check.
 module OrgGraph::Authorization
-  # A refused command. The message says who may make the change. The web and
-  # the MCP approval page show it to the caller verbatim, so it may name only
-  # what the caller's own request named.
+  # A refused command. The message says who may make the change. A caller who
+  # can't open the Units view owns no unit and manages no one, so for them
+  # {UNITS_REFUSAL} names only admins and editors. The web and the MCP
+  # approval page show it to the caller verbatim, so it may name only what the
+  # caller's own request named.
   class Refused < Pundit::NotAuthorizedError; end
 
   # {#checking_once} called without the structure's lock: a bug in the caller,
@@ -27,6 +29,7 @@ module OrgGraph::Authorization
   # them nothing about what they sent.
   UNITS_REFUSAL = "You can't make this change. A tenant admin or an Org Graph editor can."
   PEOPLE_FACTS_REFUSAL = "Only a tenant admin or an Org Graph editor can change people's facts"
+  private_constant :PEOPLE_FACTS_REFUSAL
 
   # The refusal for a change to a structure, shared with the Operations that
   # check before they read anything about it.
@@ -36,7 +39,8 @@ module OrgGraph::Authorization
   def self.structure_refusal(unit)
     return "Only a tenant admin or an Org Graph editor can change the organisation's structure" unless unit
 
-    "You can change #{unit.name}'s structure if you own #{unit.name} or a unit above it, " \
+    possessive = unit.name.end_with?("s") ? "#{unit.name}'" : "#{unit.name}'s"
+    "You can change #{possessive} structure if you own #{unit.name} or a unit above it, " \
       "have such an owner below you in your reporting line, or are an Org Graph editor"
   end
 
@@ -72,11 +76,11 @@ module OrgGraph::Authorization
   # the id names someone, someone they can't see, or no one.
   #
   # @raise [Refused]
-  def check_membership!(person_id, unit_id) = authorize_membership!(person_id, unit_id)
+  def check_membership!(person_id, unit_id) = structure_read { authorize_membership!(person_id, unit_id) }
 
   # @see #check_membership!
   def check_move_membership!(person_id, from_unit_id, to_unit_id)
-    authorize_move_membership!(person_id, from_unit_id, to_unit_id)
+    structure_read { authorize_move_membership!(person_id, from_unit_id, to_unit_id) }
   end
 
   # @see #check_membership!
@@ -87,6 +91,9 @@ module OrgGraph::Authorization
 
   # @see #check_membership!
   def check_structure! = authorize_structure!
+
+  # @see #check_membership!
+  def check_new_unit!(parent_id) = authorize_new_unit!(parent_id)
 
   # The marking's own check, for an Operation to run once the caller holds
   # the right to change people's facts, so only they learn whether the id
@@ -184,16 +191,20 @@ module OrgGraph::Authorization
   #
   # @param from [String, nil] the structure the unit leaves, nil for the organisation's
   # @param into [String, nil] the structure it joins, nil for the organisation's
-  def authorize_move_across!(from, into)
-    raise Refused, "The system cannot change a structure" if system?
+  # @param held [Array<String, nil>] any other structure it sits in on a day the move holds
+  def authorize_move_across!(from, into, *held)
+    authorize_structures!([ from, into, *held ], "You need the right to change both structures to move a unit between them")
+  end
 
-    refusal = "You need the right to change both structures to move a unit between them"
+  # A unit created across a withdrawal takes a type of each structure it sits
+  # in, so it needs the right to change both, as a move held across one does.
+  #
+  # @param held [Array<String, nil>] the structure withdrawn on a day the
+  #   creation holds, and the one above it; none when it holds across none
+  def authorize_create_across!(*held)
+    return if held.empty?
 
-    [ from, into ].uniq.each do |structure_unit_id|
-      next authorize!(:edit_taxonomy?) { refusal } unless structure_unit_id
-
-      authorize!(:edit_structure_of?, unit_for(structure_unit_id)) { refusal }
-    end
+    authorize_structures!(held, "You need the right to change both structures to create a unit across a withdrawal")
   end
 
   def authorize_succession!(unit_ids)
@@ -247,6 +258,16 @@ module OrgGraph::Authorization
   # a check under a lock must see a grant, role or status changed while the
   # command waited for it. Taking the lock through `execute` happens to clear
   # Rails' query cache too; `uncached` keeps the check sound however it's taken.
+  def authorize_structures!(structure_unit_ids, refusal)
+    raise Refused, "The system cannot change a structure" if system?
+
+    structure_unit_ids.uniq.each do |structure_unit_id|
+      next authorize!(:edit_taxonomy?) { refusal } unless structure_unit_id
+
+      authorize!(:edit_structure_of?, unit_for(structure_unit_id)) { refusal }
+    end
+  end
+
   def with_actor_reread
     return yield if system? || @checking_once
 
@@ -286,6 +307,11 @@ module OrgGraph::Authorization
   def unit_for(unit_id)
     OrgUnit.find_by(id: unit_id.to_s.downcase)
   end
+
+  # A structure rebuild replays `org_units` and its owners, so a unit can read
+  # missing, unowned or not yet retired meanwhile. Taken before any read, the
+  # guard only tries the lock, so it can't wait on a rebuild while holding the person.
+  def structure_read(&) = OrgGraph::Projections::Structure.read(&)
 
   def cannot_place_beneath(parent_id, parent)
     return "Only a tenant admin or an Org Graph editor can place a unit at the root" unless parent_id

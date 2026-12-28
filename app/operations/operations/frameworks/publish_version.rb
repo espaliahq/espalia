@@ -70,7 +70,7 @@ class Operations::Frameworks::PublishVersion < Operations::Base
   rescue ActiveJob::EnqueueError, StandardError => e
     raise if e.is_a?(RuntimeError) && e.message.start_with?("Could not queue")
 
-    fail_to_enqueue!(publication, "#{e.class}: #{e.message}")
+    fail_to_enqueue!(publication, e.class.name)
   end
 
   def fail_to_enqueue!(publication, detail)

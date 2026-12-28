@@ -5,13 +5,15 @@ require "test_helper"
 class Tenant::HrisFieldPreviewsControllerTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
 
-  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list)
+  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list, category: "work", field_type: "list")
   FRAME = "turbo-frame##{Views::Integrations::HrisFieldPreviewFrame::FRAME_ID}".freeze
 
   FakeAdapter = Struct.new(:values, :error) do
     include Hris::FieldRows
 
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = [ TEAM ]
     def read_field(_field_id, kind:, alongside: nil) = error ? raise(error) : values

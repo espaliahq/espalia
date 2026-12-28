@@ -24,7 +24,7 @@ class Frameworks::MatrixRefetchSystemTest < ApplicationSystemTestCase
   BURST_GAP_MS = 30
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -181,7 +181,7 @@ class Frameworks::MatrixRefetchSystemTest < ApplicationSystemTestCase
 
   context "on mobile" do
     should "still coalesce a burst into one fetch" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       open_explorer
 
       toggle_roles_off(@role_ids.first(BURST_SIZE - 1))

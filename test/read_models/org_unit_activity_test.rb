@@ -23,6 +23,17 @@ class OrgUnitActivityTest < ActiveSupport::TestCase
     end
   end
 
+  context "#out_of_force_again?" do
+    should "hold for a part that its own fact's steps never leave in force, so it has no day to change back on" do
+      entry = OrgUnitActivity.new(effective_on: Date.new(2026, 2, 1))
+
+      entry.stub(:in_force_days, [ [ Date.new(2026, 2, 1), false ] ]) do
+        assert_nil entry.in_force_from
+        assert entry.out_of_force_again?
+      end
+    end
+  end
+
   context ".feed" do
     should "fold an approved split into one entry naming the reorganisation and its plan change" do
       ada, grace, = @people

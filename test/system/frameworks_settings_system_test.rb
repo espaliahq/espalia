@@ -19,7 +19,7 @@ class FrameworksSettingsSystemTest < ApplicationSystemTestCase
       handler.create_framework(@framework_id, "Test Framework")
     end
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
   end
 
   context "settings page" do

@@ -4,14 +4,17 @@ require "test_helper"
 
 class Integrations::HrisFieldPreviewTest < ActiveSupport::TestCase
   PROVENANCE = { provider: "hibob", effective_on: "2026-11-01" }.freeze
-  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list)
-  CENTRE = Hris::Field.new(id: "work.customColumns.column_cc", name: "Cost centre", kind: :text)
+  TEAM = Hris::Field.new(id: "work.customColumns.column_team", name: "Team", kind: :list, category: "work", field_type: "list")
+  CENTRE = Hris::Field.new(id: "work.customColumns.column_cc", name: "Cost centre", kind: :text, category: "work", field_type: "text")
+  CITY = Hris::Field.new(id: "home.city", name: "City", kind: :text, category: "home", field_type: "text")
 
   # Answers the catalogue and the field read as an adapter would.
   FakeAdapter = Struct.new(:values, :fields, :asked_alongside) do
     include Hris::FieldRows
 
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = fields
     def read_field(_field_id, kind:, alongside: nil)
@@ -136,6 +139,16 @@ class Integrations::HrisFieldPreviewTest < ActiveSupport::TestCase
       Integrations::HrisFieldPreview.new(@tenant, field_id: "work.nothing", target: "level",
         adapter: FakeAdapter.new({}, [ TEAM ])).call
     end
+  end
+
+  should "refuse a field a level or a fact may not read, before reading anyone's value" do
+    adapter = FakeAdapter.new({}, [ TEAM, CITY ])
+    adapter.define_singleton_method(:read_field) { |*, **| raise "read a refused field" }
+
+    error = assert_raises(Integrations::HrisFieldPreview::UnknownField) do
+      Integrations::HrisFieldPreview.new(@tenant, field_id: CITY.id, target: "cost_centre", adapter:).call
+    end
+    assert_match(/can't be used/, error.message)
   end
 
   should "refuse a target no field can be chosen for" do

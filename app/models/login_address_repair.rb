@@ -21,17 +21,20 @@
 #
 # An unlinked or cleared login keeps its roles and grants on a membership
 # with no person, so each result counts what that leaves behind, for an
-# operator to grant again deliberately. A login that fails is reported by id
+# operator to grant again deliberately. A followed or cleared login's
+# membership with no person ends where a leaver holding its old address
+# refuses it, and each result counts the grants those memberships held. A login that fails is reported by id
 # and its error's class, and the rest are still settled.
 #
 # Dry by default. Reports ids and counts only, never an address.
 class LoginAddressRepair
   REFUSED = %i[last_admin still_linked failed].freeze
 
-  # +stranded+ counts the memberships an unlink leaves holding each grant;
-  # +error+ is the class of what a +failed+ login raised.
-  Result = Data.define(:user_id, :outcome, :stranded, :error) do
-    def initialize(user_id:, outcome:, stranded: {}, error: nil) = super
+  # +stranded+ counts the memberships left holding each grant with no person;
+  # +ending+ counts the ones that end holding it; +error+ is the class of what
+  # a +failed+ login raised. Both counts are read before anything changes.
+  Result = Data.define(:user_id, :outcome, :stranded, :ending, :error) do
+    def initialize(user_id:, outcome:, stranded: {}, ending: {}, error: nil) = super
   end
 
   GRANTS = { admin: :admin?, org_graph_editor: :org_graph_editor?, team_planner: :team_planner? }.freeze
@@ -75,18 +78,31 @@ class LoginAddressRepair
     return if differing.empty?
 
     outcome = outcome_for(login, differing, agreeing)
+    ends = ending(login, outcome, differing)
+    result = Result.new(user_id:, outcome:, stranded: count_grants(stranded(outcome, differing) - ends), ending: count_grants(ends))
     apply(login, outcome, differing) if @write && REFUSED.exclude?(outcome)
-    Result.new(user_id:, outcome:, stranded: stranded(outcome, differing))
+    result
   end
 
   # A clear leaves every membership of the login unusable, not only the ones it unlinks.
   def stranded(outcome, differing)
-    left = case outcome
+    case outcome
     when :unlinked then differing
     when :cleared then TenantUser.where(user_id: differing.first.user_id).to_a
     else []
     end
-    GRANTS.transform_values { |grant| left.count(&grant) }.select { |_, count| count.positive? }
+  end
+
+  # The memberships the address change ends, by the rule the ending applies.
+  def ending(login, outcome, differing)
+    return [] unless %i[followed cleared].include?(outcome)
+
+    unlinking = outcome == :cleared ? differing.map(&:id) : []
+    PersonlessMemberships.refused(login.id, login.email, unlinking:).to_a
+  end
+
+  def count_grants(memberships)
+    GRANTS.transform_values { |grant| memberships.count(&grant) }.select { |_, count| count.positive? }
   end
 
   def outcome_for(login, differing, agreeing)
@@ -100,15 +116,27 @@ class LoginAddressRepair
     leaves_no_admin?(login) ? :last_admin : :cleared
   end
 
+  # A followed or cleared login has its address written before any grants
+  # lock. An unlink or a clear then takes every grants lock in one
+  # tenant-id-ordered pass: the unlinks', and for a clear the endings' too.
+  # Each tenant is checked for its admins last in its turn, as a check
+  # between an unlink and its membership's ending reads a state that never
+  # commits.
   def apply(login, outcome, differing)
     if outcome == :followed
       login.replace_credentials!(email: differing.first.person.email.downcase)
     else
+      endings = PersonlessMemberships::Endings.new
       differing.each do |link|
-        ActsAsTenant.with_tenant(link.tenant) { AccountGrants::CommandHandler.new.unlink_account(link) }
-        login.end_mcp_access!(tenant: link.tenant)
+        endings.add(link.tenant) do
+          ActsAsTenant.with_tenant(link.tenant) { AccountGrants::CommandHandler.new.unlink_account(link, check: false) }
+          login.end_mcp_access!(tenant: link.tenant)
+        end
       end
-      login.clear_identity! if outcome == :cleared
+      # After the unlinks, so each tenant's ending sees the membership they leave with no person.
+      login.clear_identity!(endings:) if outcome == :cleared
+      differing.map(&:tenant).uniq.each { |tenant| endings.add(tenant) { ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.check_no_admin } } }
+      endings.run!
     end
     HrisSyncIssue.remove_login_rows(user_id: login.id)
   end

@@ -14,6 +14,7 @@
 #   @option data [String, nil] :plan_change_id the plan change it was applied from
 #   @option data [String, nil] :marked_by_id person_id of whoever marked it in Espalia, absent when a provider supplied it
 #   @option data [String, nil] :marked_by_user_id the account that marked it in Espalia, when it had no person
+#   @option data [String, nil] :replaces_return the PersonReturned it replaces, for someone already back; absent on a return from a leaving
 #
 class OrgGraph::Events::PersonReturned < RubyEventStore::Event
 end

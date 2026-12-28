@@ -7,7 +7,8 @@
 #
 # Candidates are active, placed self feedback with no pending or decided
 # suggestion, in workspaces with suggestions on and a model configured; an
-# item whose earlier set was only superseded still counts. Every run is a
+# item whose earlier set was only superseded still counts. A forgotten
+# person's feedback never counts, as the job refuses it. Every run is a
 # paid model call, so runs are spread `per_minute` at a time and each claims
 # the item's run the way "Suggest again" does. An answer that suggests
 # nothing leaves no row, so the job remembers every item the model answered
@@ -86,6 +87,7 @@ class Evidence::SelfFeedbackBackfill
       .where.not(capability_stable_id: nil)
       .where(via.eq(nil).or(via.not_in(PersonDevelopment::AsyncHandlers::PlacementSuggester::NON_HUMAN_SURFACES)))
       .where.not(id: EvidencePlacementSuggestion.where(status: SETTLED_STATUSES).select(:evidence_id))
+      .where.not(person_id: Person.forgotten.select(:id))
       .order(:recorded_at, :id)
   end
 end

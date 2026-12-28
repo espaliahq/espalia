@@ -19,7 +19,7 @@ class AssessmentHeroGapListSystemTest < ApplicationSystemTestCase
   }.freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
 
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -77,7 +77,7 @@ class AssessmentHeroGapListSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "mobile", MOBILE_SIZE ] ].each do |label, size|
     should "jump from the +N more line to the next gap on #{label}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       visit assessment_path(@assignment)
       assert_selector "#scoring-panel"
 

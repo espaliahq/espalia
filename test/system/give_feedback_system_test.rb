@@ -11,7 +11,7 @@ class GiveFeedbackSystemTest < ApplicationSystemTestCase
   MOBILE_SIZE = [ 375, 812 ].freeze
 
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @tenant = create(:tenant)
     @recipient_user = create(:user, password: "password123")
     @peer_user = create(:user, password: "password123")
@@ -77,7 +77,7 @@ class GiveFeedbackSystemTest < ApplicationSystemTestCase
   end
 
   should "let a peer give unplaced feedback from the hub, on mobile" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     sign_in_as(@peer_user)
     give_feedback_from_hub
     assert_selector "[data-testid='conversation-row']", text: /You: Ran the incident call calmly/, visible: true

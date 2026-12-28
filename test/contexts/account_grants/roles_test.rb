@@ -22,6 +22,12 @@ class AccountGrants::RolesTest < ActiveSupport::TestCase
 
   def handler = AccountGrants::CommandHandler.new
 
+  # @return [Array<String>] the users sent a SoleAdminNotifier notice for this tenant
+  def sole_admin_recipient_ids
+    events = Noticed::Event.where(type: "SoleAdminNotifier").where("params->>'tenant_id' = ?", @tenant.id)
+    Noticed::Notification.where(event_id: events.select(:id)).pluck(:recipient_id)
+  end
+
   def roles = as_tenant { AccountGrants::Repository.new.reading_locked(&:roles) }
 
   def role_events(stream = EventStreamNaming.tenant_account_grants_stream(tenant: @tenant))
@@ -165,6 +171,17 @@ class AccountGrants::RolesTest < ActiveSupport::TestCase
       assert_equal({ dee.id => "member" }, roles)
       assert_equal @actor.id, role_events.sole.data[:set_by_id]
     end
+  end
+
+  should "tell an admin they are the only one once a new member's account is recorded" do
+    as_tenant do
+      @bo.update_columns(role: "member", person_id: nil)
+      @cy.update_columns(person_id: nil)
+      handler.record_new_account(account(:member))
+
+      assert_equal @ada.user_id, HrisSyncIssue.find_by!(kind: "one_admin").user_id
+    end
+    assert_equal [ @ada.user_id ], sole_admin_recipient_ids
   end
 
   context "RoleReconciliation" do

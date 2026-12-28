@@ -1,10 +1,12 @@
 # frozen_string_literal: true
 
 require "test_helper"
+require_relative "../../../support/rebuild_lock"
 require_relative "../../../support/projection_replay"
 
 class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
   include ProjectionReplayHelpers
+  include RebuildLock
 
   ESPALIA = { provider: "espalia" }.freeze
   TODAY = Date.new(2033, 6, 1)
@@ -25,6 +27,12 @@ class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
   def leave(person, on) = as_tenant { @handler.leave(person.id, **ESPALIA, effective_on: on) }
 
   def due(on: TODAY) = as_tenant { OrgLeaver.due_to_be_forgotten(@tenant.reload, on:) }
+
+  def correct(person, left_on, provider: "espalia", on: "2027-03-01")
+    as_tenant { @handler.sync_person(person.id, provider:, effective_on: on, employment_status: "left", left_on:) }
+  end
+
+  def moved_earlier(*people) = as_tenant { OrgLeaver.moved_earlier(people.map(&:id)) }
 
   context "with the default seven years" do
     should "list a leaver once seven years have passed since they left, and nobody else" do
@@ -124,6 +132,92 @@ class OrgGraph::Projections::LeaversTest < ActiveSupport::TestCase
       Projections::Replayer.replay(projection_class: OrgGraph::Projections::Leavers, tenant: @tenant)
 
       assert_equal before, snapshot_read_models(OrgGraph::Projections::Leavers, @tenant)
+    end
+  end
+  context "#moved_earlier" do
+    should "give the date a leaving was moved earlier from in Espalia" do
+      leave(@ada, "2027-01-01")
+      correct(@ada, "2026-01-01")
+
+      assert_equal({ @ada.id => Date.new(2027, 1, 1) }, moved_earlier(@ada))
+    end
+
+    should "leave out a leaver whose earlier spell's leaving was moved, but not their current one" do
+      leave(@ada, "2022-01-01")
+      correct(@ada, "2020-01-01", on: "2022-02-01")
+      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2021-01-01") }
+      leave(@ada, "2027-01-01")
+
+      assert_empty moved_earlier(@ada)
+    end
+
+    should "give the date of a leaving recorded without one, as this projection reads it" do
+      as_tenant do
+        @handler.sync_person(@ada.id, provider: "espalia", effective_on: "2027-01-01", employment_status: "left")
+      end
+      correct(@ada, "2026-01-01")
+
+      assert_equal({ @ada.id => Date.new(2027, 1, 1) }, moved_earlier(@ada))
+    end
+
+    should "give a leaving recorded without a date that was moved one day earlier" do
+      as_tenant do
+        @handler.sync_person(@ada.id, provider: "espalia", effective_on: "2027-01-01", employment_status: "left")
+      end
+      correct(@ada, "2026-12-31")
+
+      assert_equal({ @ada.id => Date.new(2027, 1, 1) }, moved_earlier(@ada))
+    end
+
+    should "refuse while History is being rebuilt" do
+      leave(@ada, "2027-01-01")
+      correct(@ada, "2026-01-01")
+
+      while_rebuilding(@tenant, OrgGraph::Projections::History) do
+        assert_raises(ProjectionVersion::Rebuilding) { moved_earlier(@ada) }
+      end
+    end
+
+    should "leave out a leaving moved later, or never moved" do
+      leave(@ada, "2026-01-01")
+      correct(@ada, "2027-01-01")
+      leave(@grace, "2026-01-01")
+
+      assert_empty moved_earlier(@ada, @grace)
+    end
+
+    should "follow only the latest move" do
+      leave(@ada, "2027-01-01")
+      correct(@ada, "2025-01-01")
+      correct(@ada, "2026-01-01", on: "2027-04-01")
+
+      assert_empty moved_earlier(@ada)
+    end
+
+    should "give the date before the latest move when a leaving moved earlier twice" do
+      leave(@ada, "2027-01-01")
+      correct(@ada, "2026-06-01")
+      correct(@ada, "2026-01-01", on: "2027-04-01")
+
+      assert_equal({ @ada.id => Date.new(2026, 6, 1) }, moved_earlier(@ada))
+    end
+
+    should "leave out a leaving the HRIS moved earlier" do
+      synced = as_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+          .claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2020-01-01")
+        create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-9").tap do |person|
+          @handler.sync_person(person.id, provider: "hibob", effective_on: "2020-01-01", employment_status: "employed")
+        end
+      end
+      correct(synced, "2027-01-01", provider: "hibob", on: "2027-01-02")
+      correct(synced, "2026-01-01", provider: "hibob")
+
+      assert_empty moved_earlier(synced)
+    end
+
+    should "ask about nobody when given nobody" do
+      assert_empty moved_earlier
     end
   end
 end

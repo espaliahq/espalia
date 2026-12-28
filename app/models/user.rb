@@ -91,17 +91,31 @@ class User < ApplicationRecord
   # password digest), an outstanding reset link, the linked Google identity,
   # MCP access tokens and grants, and MCP calls awaiting approval.
   #
+  # A new address ends each membership with no person that a leaver holding
+  # the old one in that tenant refused, so the move can't admit it there
+  # again. Every tenant the login belongs to is checked, linked or not, as a
+  # link can be undone after the address is read. Every change of a login's
+  # address comes through here. A caller that writes more addresses in the
+  # same save passes its own +endings+ and runs them once it has written them
+  # all.
+  #
   # @param password [String] random unless an operator supplies one
   # @param email [String, nil] a new address, or nil to keep this one
+  # @param endings [PersonlessMemberships::Endings, nil] the save's endings, run here when nil
   # @return [void]
-  def replace_credentials!(password = SecureRandom.hex(24), email: nil)
+  def replace_credentials!(password = SecureRandom.hex(24), email: nil, endings: nil)
     transaction do
       lock!(CREDENTIALS_LOCK)
       end_mcp_access!
+      from = self.email
+      candidates = email.nil? ? [] : tenants_with_memberships
       # The account row last, as clearing a unique column would block a code
       # exchange's foreign key check.
       update!(password:, password_confirmation: password, remember_created_at: nil,
               reset_password_token: nil, reset_password_sent_at: nil, provider: nil, uid: nil, **{ email: }.compact)
+      if saved_change_to_email? && candidates.any?
+        (endings || PersonlessMemberships::Endings.new).refused(id, from, candidates).then { it.run! unless endings }
+      end
     end
   end
 
@@ -112,10 +126,11 @@ class User < ApplicationRecord
   # so nothing left on the row identifies the person, and their address can
   # find nothing here. Its login_address issues go with it.
   #
+  # @param endings [PersonlessMemberships::Endings, nil] as {#replace_credentials!} takes it
   # @return [void]
-  def clear_identity!
+  def clear_identity!(endings: nil)
     transaction do
-      replace_credentials!(email: "#{SecureRandom.uuid}@#{CLEARED_EMAIL_DOMAIN}")
+      replace_credentials!(email: "#{SecureRandom.uuid}@#{CLEARED_EMAIL_DOMAIN}", endings:)
       HrisSyncIssue.remove_login_rows(user_id: id)
     end
   end
@@ -452,6 +467,10 @@ class User < ApplicationRecord
   private_class_method :google_email_verified?, :provision_from_person!, :link_provisioned
 
   private
+
+  def tenants_with_memberships
+    Tenant.where(id: TenantUser.unscoped.where(user_id: id, forgotten_at: nil).select(:tenant_id)).to_a
+  end
 
   # For a save that skips validation. Holds the source to the list the audit row accepts, before the
   # write, so the row can't fail after the flag is written and leave an outer transaction to commit it.

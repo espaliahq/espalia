@@ -13,10 +13,14 @@ module OrgUnitDrawer
 
   private
 
+  # A unit not yet replayed by a structure rebuild is looked for again under
+  # the guard, so it reads as the rebuild rather than as missing.
   def set_unit
-    @unit = OrgUnit.live.find(params[:org_unit_id] || params[:id])
-  rescue ActiveRecord::RecordNotFound
-    authorize :org_graph, :show_units?
+    id = params[:org_unit_id] || params[:id]
+    @unit = OrgUnit.live.find_by(id:) || structure_read { OrgUnit.live.find_by(id:) }
+    return if @unit
+
+    authorize_units!
     redirect_to tenant_org_graph_path(**comparison_params), alert: "That unit isn't in the Org Graph."
   end
 
@@ -38,17 +42,19 @@ module OrgUnitDrawer
 
   # What a structure step's form sent, carried back to it when the write is
   # refused, so every choice stays made ([#526](https://github.com/espaliahq/espalia/issues/526)).
-  def carried_choices = params.to_unsafe_h.slice("conversion", "names")
+  def carried_choices = params.to_unsafe_h.slice("conversion", "withdrawn_conversion", "names")
 
-  # The type each held type becomes, keyed by the held type. Anything but a
-  # set of choices (`conversion=x`, `conversion[a][b]=c`) is refused rather
-  # than read as none, which would let the write go through.
-  def conversion
-    choices = params[:conversion].presence or return {}
+  # The type each held type becomes, keyed by the held type.
+  def conversion = choices_param(:conversion)
+
+  # Anything but a set of choices (`conversion=x`, `conversion[a][b]=c`) is
+  # refused rather than read as none, which would let the write go through.
+  def choices_param(name)
+    choices = params[name].presence or return {}
     choices = choices.to_unsafe_h if choices.is_a?(ActionController::Parameters)
     return choices if choices.is_a?(Hash) && choices.values.all?(String)
 
-    raise Operations::Base::ParameterError, "Conversion must be a set of choices"
+    raise Operations::Base::ParameterError, "#{name.to_s.humanize} must be a set of choices"
   end
 
   def drawer_path = edit_tenant_org_unit_path(@unit, on: drawer_on, **comparison_params)
@@ -70,6 +76,7 @@ module OrgUnitDrawer
       viewer: OrgGraphPolicy::Viewer.new(policy(:org_graph)),
       tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a },
       drawer: yield(overview, OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview)),
+      retired_roots:,
       **comparison_slots(unit_id: @unit.id)
     )
   end

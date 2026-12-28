@@ -2,7 +2,7 @@
 
 # Low-level HTTP client for the HiBob API.
 #
-# Handles authentication, pagination, rate limiting, and retries.
+# Handles authentication, rate limiting, and retries.
 # Each instance is scoped to a single tenant's credentials — no global state.
 #
 # @example
@@ -67,36 +67,23 @@ class Hris::Hibob::Client
     field_id.match?(BARE_CUSTOM_COLUMN) ? "#{CUSTOM_COLUMN_PREFIX}#{field_id}" : field_id
   end
 
-  # Fetches all employees via POST /people/search with cursor-based pagination.
+  # Fetches all employees via POST /people/search, in one response.
   #
   # @param fields [Array<String>] fields to include in the response
   # @param show_inactive [Boolean] whether to include inactive employees
-  # @return [Array<Hash>] all employees across all pages
+  # @return [Array<Hash>] all employees
+  # @raise [Hris::Hibob::Errors::UnexpectedResponseError] when the response has no
+  #   employee list, or carries a cursor
   def search_people(fields: default_fields, show_inactive: true)
-    all_employees = []
-    cursor = nil
+    response = request_with_retry(:post, "people/search", body: { fields:, showInactive: show_inactive, humanReadable: "APPEND" })
+    employees = response["employees"]
+    # A short list would read as people having left.
+    raise Hris::Hibob::Errors::UnexpectedResponseError, "HiBob people search has no employee list" unless employees.is_a?(Array)
+    # HiBob states this list is never paged or truncated: https://apidocs.hibob.com/reference/post_people-search,
+    # https://apidocs.hibob.com/docs/people-read-api-contract
+    raise Hris::Hibob::Errors::UnexpectedResponseError, "HiBob people search returned a cursor, so the list may be partial" if response["cursor"].present?
 
-    loop do
-      body = {
-        fields: fields,
-        showInactive: show_inactive,
-        humanReadable: "APPEND"
-      }
-      body[:cursor] = cursor if cursor
-
-      response = request_with_retry(:post, "people/search", body: body)
-      employees = response["employees"]
-      # A page without its list would otherwise end the fetch early, and the
-      # people on the pages never read would read as having left.
-      raise Hris::Hibob::Errors::UnexpectedResponseError, "HiBob people search page has no employee list" unless employees.is_a?(Array)
-
-      all_employees.concat(employees)
-
-      cursor = response["cursor"]
-      break if cursor.blank? || employees.empty?
-    end
-
-    all_employees
+    employees
   end
 
   # Fetches field metadata.

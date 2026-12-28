@@ -26,7 +26,7 @@ class Components::Kit::ModalTest < ActiveSupport::TestCase
       assert_includes html, 'id="demo-modal"'
       assert_includes html, 'data-modal-target="overlay"'
       assert_includes html, "hidden"
-      assert_includes html, 'data-action="click->modal#close"'
+      assert Nokogiri::HTML5.fragment(html).at_css('[data-action="click->modal#close"]')
       assert_includes html, "Demo"
     end
 

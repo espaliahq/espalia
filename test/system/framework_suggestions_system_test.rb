@@ -120,7 +120,7 @@ class FrameworkSuggestionsSystemTest < ApplicationSystemTestCase
     end
 
     should "show the suggestions toggle in the framework explorer header (edit mode only)" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit edit_framework_path(@framework_id)
 
       wait_for_stimulus "framework-explorer"

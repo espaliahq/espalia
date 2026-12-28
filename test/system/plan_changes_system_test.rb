@@ -48,7 +48,7 @@ class PlanChangesSystemTest < ApplicationSystemTestCase
   end
 
   context "on a desktop" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "show what the Org Graph learned, the scenario each change meets, and where its plan stands" do
       sign_in_as(@viewer.user)
@@ -204,7 +204,7 @@ class PlanChangesSystemTest < ApplicationSystemTestCase
   end
 
   context "on a phone" do
-    setup { page.driver.browser.manage.window.resize_to(*MOBILE_SIZE) }
+    setup { resize_page_to(*MOBILE_SIZE) }
 
     should "pick the scenario from a list and keep every row on screen" do
       sign_in_as(@viewer.user)

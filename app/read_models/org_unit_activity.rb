@@ -14,10 +14,13 @@ class OrgUnitActivity < ApplicationRecord
   include DeterministicId
   deterministic_id_from :event_id, :unit_id
 
-  # The changes "change it back" can undo. Creating, retiring and succeeding
-  # units reorganise the structure, so they aren't among them.
+  # The changes "change it back" can undo. Succeeding units reorganise the
+  # structure, so it isn't among them. A retirement changes back whole, with the
+  # structure it withdrew and the memberships it ended; a creation, by retiring
+  # the unit again.
   REVERSIBLE = %w[
     MembershipSet MembershipEnded MembershipMoved UnitRenamed UnitMoved UnitKindChanged UnitOwnerAdded UnitOwnerRemoved
+    UnitRetired UnitCreated
   ].freeze
 
   # Who may edit changes in the Org Graph's settings, so the feed only reports it.
@@ -121,14 +124,129 @@ class OrgUnitActivity < ApplicationRecord
   # @return [Boolean]
   def status? = STATUSES.include?(event_type)
 
+  # @return [Boolean] whether it moved the date of a return someone was already back from
+  def corrected_return? = event_type == "PersonReturned" && after.is_a?(Hash) && after.key?("replaces_return")
+
   # @param apart_from [String, nil] a cause whose own later changes don't count
+  # @param passing_over [Array<String>] event ids whose change backs don't count either
   # @return [Boolean] true when nothing has changed the same fact since
-  def latest?(apart_from: nil)
+  def latest?(apart_from: nil, passing_over: [])
     later = self.class.where(unit_id:, subject:).where(position: (position + 1)..)
     later = later.where.not(cause_id: apart_from) if apart_from
+    later = later.where(changes_back_id: nil).or(later.where.not(changes_back_id: passing_over)) if passing_over.any?
     !later.exists?
   end
 
   # @return [Boolean]
   def changed_back? = changed_back_by_id.present?
+
+  # Its change back was itself changed back, an even number of times over, so it is in force again.
+  #
+  # @return [Boolean]
+  def redone? = change_backs.then { it.any? && it.size.even? }
+
+  # Every change back traced to this entry on its own fact, each with whether it restored the entry's value.
+  def traced_steps
+    found, frontier, restores = [], [ event_id ], true
+    while frontier.any?
+      rows = self.class.where(changes_back_id: frontier).to_a
+      traced_dates.merge!(rows.to_h { [ it.event_id, it.effective_on ] })
+      traced_targets.merge!(rows.to_h { [ it.event_id, it.changes_back_id ] })
+      restores = !restores
+      found.concat(rows.select { it.unit_id == unit_id && it.subject == subject }.map { [ it, restores ] })
+      frontier = rows.map(&:event_id).uniq
+    end
+    found
+  end
+  private :traced_steps
+
+  # History reads a step's target's day from the target itself, whichever unit or fact its row sits on.
+  def traced_dates = @traced_dates ||= { event_id => effective_on }
+
+  private :traced_dates
+
+  # The days its value starts or stops being in force, replaying each step as dated history writes it: a
+  # change back on its target's own day withdraws the target and every change back traced to it, and any
+  # other step puts its value on the day history dates it. Each day is given as its step's own day.
+  def in_force_days
+    @in_force_days ||= [ [ self, true ], *traced_steps ].sort_by { it.first.position }.then do |steps|
+      steps.each_with_object([]) do |(step, value), points|
+        on = step.effective_on
+        dated = DATED_NEXT_DAY.include?(step.event_type) ? on + 1 : on
+        withdrawing = !step.equal?(self) && traced_dates[step.changes_back_id] == on
+        points.reject! { traced_from?(it[:id], step.changes_back_id) } if withdrawing
+        next if withdrawing && (points.select { it[:dated] <= dated }.max_by { it[:dated] }&.fetch(:value) || false) == value
+
+        points.reject! { it[:dated] == dated }
+        points << { dated:, on:, value:, id: step.event_id }
+      end.sort_by { it[:dated] }.map { [ it[:on], it[:value] ] }
+    end
+  end
+  private :in_force_days
+
+  # Whether a step is the target or a change back traced to it, however many steps on.
+  def traced_from?(event_id, target_id)
+    event_id == target_id || (event_id != self.event_id && traced_from?(traced_targets.fetch(event_id), target_id))
+  end
+
+  def traced_targets = @traced_targets ||= {}
+  private :in_force_days
+
+  # Each change back in turn: this entry's latest, then that one's, and so on.
+  #
+  # @return [Array<OrgUnitActivity>]
+  def change_backs
+    @change_backs ||= [].tap do |chain|
+      while (id = (chain.last || self).changed_back_by_id) && (step = self.class.find_by(event_id: id))
+        chain << step
+      end
+    end
+  end
+
+  # The first day this entry's value is in force, as its change backs and their own leave it. Nil once
+  # nothing leaves it in force.
+  #
+  # @return [Date, nil]
+  def in_force_from = in_force_days.find { |_day, in_force| in_force }&.first
+
+  # The first day of the stretch it is still in force for. Nil once that stretch has ended.
+  #
+  # @return [Date, nil]
+  def in_force_again_from
+    return unless in_force_days.last&.last
+
+    in_force_days.each_cons(2).reverse_each.find { |(_, was), (_, now)| now && !was }&.last&.first || in_force_from
+  end
+
+  # Out of force again on a day after it first came into force, or never in force as its own fact's steps
+  # leave it, so one change back can't undo it on every day.
+  #
+  # @return [Boolean]
+  def out_of_force_again? = in_force_again_from.nil? || in_force_days.map(&:last).drop_while(&:!).include?(false)
+
+  # Dated history puts these on the day after their own.
+  DATED_NEXT_DAY = %w[MembershipEnded MembershipEndMoved UnitRetired UnitReinstated UnitOwnerRemoved PersonLeft].freeze
+
+  # In force again from a later day than its own, where dated history dates it and its change back a day
+  # apart, so no day for one more change back lands on the day its restoration took effect.
+  #
+  # @return [Boolean]
+  def dated_apart?
+    back = change_backs.first
+    back.present? && DATED_NEXT_DAY.include?(event_type) != DATED_NEXT_DAY.include?(back.event_type) &&
+      in_force_again_from != effective_on
+  end
+
+  # The event ids of every change back traced to these events, however many steps on.
+  #
+  # @param event_ids [Array<String>]
+  # @return [Array<String>]
+  def self.change_backs_of(event_ids)
+    found = []
+    frontier = event_ids
+    while (frontier = where(changes_back_id: frontier).distinct.pluck(:event_id) - found).any?
+      found.concat(frontier)
+    end
+    found
+  end
 end

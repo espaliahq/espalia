@@ -35,7 +35,7 @@ module Frameworks::SuggestionResolutionStreams
   rescue StandardError => e
     # The resolution itself already succeeded — a failed surgical render must
     # degrade to the 204 + full-refresh fallback, never surface as an error.
-    Rails.logger.warn("Suggestion resolution stream failed (#{@suggestion.suggestion_id}): #{e.message}")
+    Rails.error.report(e, handled: true, severity: :warning, context: { suggestion_id: @suggestion.suggestion_id })
     nil
   end
 

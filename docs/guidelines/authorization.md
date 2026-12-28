@@ -195,7 +195,7 @@ Pundit's `authorize` passes none.
 | Give a unit a structure of its own, withdraw it, change its types, or move a unit into it (`edit_structure_of?(unit)`, [#494](https://github.com/espaliahq/espalia/issues/494)), and the structure's own page at `/tenant/org_graph/structures/:unit_id/edit` with `org_graph_unit_structure` ([#537](https://github.com/espaliahq/espalia/issues/537)) | A tenant admin, an Org Graph editor, or anyone whose reach covers the unit. A move in also needs `move_unit?`, and its refusal names no structure |
 | Choose who supplies a fact or a level, add a type an HRIS supplies, hand a level to the HRIS and back, claim facts for an HRIS, and read the HRIS fields to choose from, on the web or with `org_graph_set_fact_provider` and `org_graph_set_level_provider` (`choose_source?`) | A tenant admin |
 | Person facts and their confirmation, a root unit (`edit_structure?`, `create_unit?(nil)`) | A tenant admin or an Org Graph editor (`TenantUser#org_graph_editor`) |
-| Mark someone as left or returned, from the person drawer or with `org_graph_record_leaving` and `org_graph_record_return` (`mark_status?(person)`, [#700](https://github.com/espaliahq/espalia/issues/700)). The operations check `edit_structure?` before they read the person, then `mark_status?`, and the handler checks both again under its lock. The drawer shows the control through `OrgGraphPolicy::PersonRights#status?` | A tenant admin or an Org Graph editor, for someone whose status Espalia holds, never themselves. Only a tenant admin may mark someone whose leaving ends an admin's access, admitted or not (`Person#reaches_admin?`); an editor is refused. A unit owner or manager is refused with the same words for any id |
+| Mark someone as left or returned, or correct their return date or start date, from the person drawer or with `org_graph_record_leaving`, `org_graph_record_return`, `org_graph_correct_return` and `org_graph_correct_start_date` (`mark_status?(person)`, [#700](https://github.com/espaliahq/espalia/issues/700), [#1035](https://github.com/espaliahq/espalia/issues/1035)). The operations check `edit_structure?` before they read the person, then `mark_status?`, and the handler checks both again under its lock. The drawer shows the controls through `OrgGraphPolicy::PersonRights#status?`, `#return?` and `#start_date?` | A tenant admin or an Org Graph editor, for someone whose status Espalia holds, never themselves. Only a tenant admin may mark someone whose leaving ends an admin's access, admitted or not (`Person#reaches_admin?`); an editor is refused. A unit owner or manager is refused with the same words for any id |
 | Rename, retire or own a unit, or add a unit beneath it (`edit_unit?`, `create_unit?(parent)`) | The above, or anyone whose reach covers the unit |
 | Change a unit's type (`change_unit_kind?(structure_unit)`), or change that back | Rights over the structure in force where the unit sits. An owner of the unit alone can't, since its type belongs to the structure above it |
 | Move a unit (`move_unit?(unit, new_parent)`) | Rights over the unit and over its new parent; a move to the root needs `edit_structure?` |
@@ -210,7 +210,10 @@ anything the caller sent. Recording a leaving or a return checks
 same sentence, `OrgGraph::Authorization::UNITS_REFUSAL`: "You can't make this
 change. A tenant admin or an Org Graph editor can." It names no unit, person
 or right, so it tells them nothing about what they sent. A caller it admits
-then meets the check the table names, whose refusal may name the unit.
+then meets the check the table names, whose refusal may name the unit. During
+a structure rebuild, everyone hears the rebuild's message from this gate
+instead, admins and editors included, on the web as over MCP, since the gate
+runs inside `OrgGraph::Projections::Structure.read`.
 
 A caller's **reach** (`OrgGraphPolicy::Reach`) is every live unit owned by an
 active person in their subtree, themselves included, and every unit beneath
@@ -346,7 +349,8 @@ An account's role, `member` or `admin`, is recorded in the same stream:
 it, and `AccountRoleRemoved` marks an account destroyed or forgotten. The
 projection writes `TenantUser#role` from them. Change a role through
 `Operations::Tenants::SetAccountRole` (MCP `tenants_set_account_role`), which
-the users screen calls. A new account is inserted with its first role and
+the users screen calls. It names the account by its person, or by `account_id`
+for an account with no person yet, so an admin role there can still be taken back. A new account is inserted with its first role and
 recorded at once with `AccountGrants::CommandHandler#record_new_account`.
 
 The aggregate refuses to demote the last admin, counting only live accounts.

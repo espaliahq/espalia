@@ -7,7 +7,7 @@ require "application_system_test_case"
 # View mode shows a plain header with no edit affordance.
 class Frameworks::DepartmentRenameSystemTest < ApplicationSystemTestCase
   setup do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     @tenant = FactoryBot.create(:tenant)
     @admin_user = FactoryBot.create(:user, password: "password123")
 
@@ -60,7 +60,7 @@ class Frameworks::DepartmentRenameSystemTest < ApplicationSystemTestCase
     # The header lives in the role pane, an overlay on narrow viewports —
     # reachable once toggled open.
     should "rename a department on a narrow viewport via the role pane overlay" do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       toggle_role_pane

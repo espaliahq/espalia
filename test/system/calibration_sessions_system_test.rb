@@ -291,7 +291,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     # in a SHORT viewport so the fixture page actually scrolls: the frame
     # swap must leave the room's scroll position alone — the entire reason
     # the tabs live in a pane frame.
-    page.driver.browser.manage.window.resize_to(1400, 500)
+    resize_page_to(1400, 500)
     page.execute_script("window.scrollTo(0, 300)")
     assert_operator page.evaluate_script("window.scrollY"), :>=, 300,
                     "the instrument needs a page that scrolls"
@@ -305,7 +305,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
            "tab clicks must swap the pane frame, never reload the page"
     assert_operator page.evaluate_script("window.scrollY"), :>=, 200,
                     "the swap must not scroll the room back to the top"
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
     assert_equal "cohort", URI.parse(current_url).then { |u| Rack::Utils.parse_query(u.query)["view"] },
                  "the tab is shareable — pushState carries ?view="
     assert_text "100% — meets expectations"
@@ -353,7 +353,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert_selector "[data-drawer-card='#{nia_id}']"
 
     # ── The cohort axis on a phone: scrolls inside its own container ──
-    page.driver.browser.manage.window.resize_to(375, 812)
+    resize_page_to(375, 812)
     visit calibration_session_path(@live_session_id, view: "cohort")
     assert_text "SCORE BY LEVEL"
     overflowing = page.evaluate_script(<<~JS)
@@ -373,7 +373,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
       [...wrap.querySelectorAll("a[aria-label*='% of expected']")].at(-1).click();
     JS
     assert_text "rated by"
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
 
     # Back to the session page for the rest of the flow — a deep link to
     # the cohort tab renders it directly (the ?view= param is shareable),
@@ -449,7 +449,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     # assertion could never fail.
     # The drill-in is a single-scroll-pane layout — the PANE is the
     # scroller the swap must not move (the window never scrolls here).
-    page.driver.browser.manage.window.resize_to(1000, 600)
+    resize_page_to(1000, 600)
     page.execute_script("document.getElementById('drill-in-scroll').scrollTop = 300")
     scrolled = page.evaluate_script("document.getElementById('drill-in-scroll').scrollTop")
     assert_operator scrolled, :>, 100, "precondition: the pane must be scrollable to test this"
@@ -467,7 +467,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
                  "switching panes must not move the pane"
     # …and the URL still carries the pane, so the view stays shareable.
     assert_includes page.current_url, "view=wall"
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
     # Every item names its person and shows what was written — the room
     # compares near-identical evidence under divergent ratings.
     assert_text "Ran the pricing spike end to end."
@@ -566,7 +566,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     seed_live_session(with_unrated: true)
     sign_in_as(@facilitator_user)
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
     assert_text "AT-LEVEL RATINGS BY LEVEL"
     assert_drill_in_axis
@@ -585,7 +585,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     JS
     assert_in_delta header, axis, 30, "desktop: the expectation sits beside its dots"
 
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
     assert_text "AT-LEVEL RATINGS BY LEVEL"
     assert_drill_in_axis
@@ -602,7 +602,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert_selector "a[data-person-id='#{@report_1.id}'][data-dimmed='true']"
     assert_no_selector "a[data-person-id='#{@report_2.id}'][data-dimmed='true']"
   ensure
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
   end
 
   test "the drill-in legend filters to one rater and keeps it across pane swaps" do
@@ -697,7 +697,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
 
   test "readiness and Refresh fit a phone" do
     live_session_with_ladder
-    page.driver.browser.manage.window.resize_to(375, 812)
+    resize_page_to(375, 812)
     sign_in_as(@facilitator_user)
     visit calibration_session_path(@live_session_id)
 
@@ -709,7 +709,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth + 1"),
            "the rater table scrolls inside its card, never the page"
   ensure
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
   end
 
   test "facilitator flags an unclear expectation from the drill-in" do
@@ -836,10 +836,10 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     assert_text "Ivy IC"
 
     # ── Mobile: the drawer scrolls its cards internally, never the page ──
-    page.driver.browser.manage.window.resize_to(375, 812)
+    resize_page_to(375, 812)
     assert page.evaluate_script("document.documentElement.scrollWidth <= window.innerWidth + 1"),
            "the drawer must not widen the page on mobile"
-    page.driver.browser.manage.window.resize_to(1400, 1400)
+    resize_page_to(1400, 1400)
 
     # ── The read-only ladder: the E4 chip swaps the panel to the
     # above-level cell in place (pane frame, no scroll jump) ──
@@ -1034,7 +1034,7 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
       session_id = result[:session_id]
     end
 
-    page.driver.browser.manage.window.resize_to(2400, 1100)
+    resize_page_to(2400, 1100)
     sign_in_as(@facilitator_user)
 
     visit calibration_sessions_path
@@ -1056,6 +1056,113 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     page.evaluate_script(
       "document.querySelector('#main-content > div').getBoundingClientRect().width / window.innerWidth"
     )
+  end
+
+  LOG_PANEL = "aside#calibration-log-pane"
+  LOG_TOGGLE = "button[aria-controls='calibration-log-pane']"
+
+  test "the session log sits beside the page on a desktop, open on the session and closed on the drill-in" do
+    seed_live_session
+    sign_in_as(@facilitator_user)
+
+    visit calibration_session_path(@live_session_id)
+    assert_text "RATER TENDENCY"
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='true']"
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
+    assert_text "AT-LEVEL RATINGS BY LEVEL"
+    assert_no_selector LOG_PANEL, visible: true
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='false']"
+
+    toggle_log_panel
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='true']"
+    assert_includes current_url, "activity=open"
+    # The drill-in's window never scrolls, so the panel has to end inside it.
+    page.document.synchronize do
+      inside = evaluate_script(<<~JS)
+        (p => parseFloat(getComputedStyle(p).maxHeight) <= innerHeight - p.getBoundingClientRect().top)(
+          document.querySelector("#{LOG_PANEL}"))
+      JS
+      raise Capybara::ExpectationNotMet, "the log runs past the window" unless inside
+    end
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
+    assert_text "AT-LEVEL RATINGS BY LEVEL"
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='true']"
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+  end
+
+  test "the session log overlays a phone, starts closed, and closes on Escape and Back" do
+    seed_live_session
+    resize_page_to(*MOBILE_SIZE)
+    sign_in_as(@facilitator_user)
+
+    visit calibration_session_path(@live_session_id)
+    assert_text "RATER TENDENCY"
+    assert_no_selector LOG_PANEL, visible: true
+    assert_selector "#{LOG_TOGGLE}[aria-expanded='false']"
+
+    toggle_log_panel
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    press_escape
+    assert_no_selector LOG_PANEL, visible: true
+    assert_text "RATER TENDENCY"
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id, activity: "open")
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    page.go_back
+    assert_no_selector LOG_PANEL, visible: true
+    assert_text "AT-LEVEL RATINGS BY LEVEL"
+    assert_no_sideways_overflow
+  end
+
+  test "a dot tapped behind the phone's session log opens that person and closes the log" do
+    seed_live_session
+    resize_page_to(*MOBILE_SIZE)
+    sign_in_as(@facilitator_user)
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id, activity: "open")
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    wait_for_stimulus "calibration-pane"
+    click_selector_with_js_fallback("a[data-person-id='#{@pax_id}']", expect_selector: "#calibration-person-card")
+
+    assert_no_selector LOG_PANEL, visible: true
+    assert_selector "#calibration-person-card", visible: true
+    assert_includes URI.parse(current_url).query.to_s, "person=#{@pax_id}"
+    page.go_back
+    assert_no_selector "#calibration-person-card"
+    assert_text "AT-LEVEL RATINGS BY LEVEL"
+  end
+
+  test "closing the phone's session log leaves the drill-in's pane as it was" do
+    seed_live_session
+    resize_page_to(*MOBILE_SIZE)
+    sign_in_as(@facilitator_user)
+
+    visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
+    wait_for_stimulus "calibration-pane"
+    click_selector_with_js_fallback("a[data-person-id='#{@pax_id}']", expect_selector: "#calibration-person-card")
+    frame = "[data-calibration-pane-target='frame']"
+    pane_src = evaluate_script("document.querySelector(arguments[0]).src", frame)
+    wait_for_stimulus "drill-in-filter"
+    raj_chip = "button[data-drill-in-filter-rater-param='#{@em_2.id}']"
+    click_selector_with_js_fallback(raj_chip, expect_selector: "#{raj_chip}[aria-pressed='true']")
+
+    toggle_log_panel
+    assert_selector LOG_PANEL, visible: true, text: "SESSION LOG"
+    page.execute_script("document.querySelector(\"#{LOG_PANEL} button[aria-label='Close the session log']\").click()")
+    assert_no_selector LOG_PANEL, visible: true
+    assert_current_path(/activity=closed/, url: true)
+
+    assert_equal pane_src, evaluate_script("document.querySelector(arguments[0]).src", frame)
+    assert_selector "#calibration-person-card", visible: true
+  end
+
+  def toggle_log_panel
+    wait_for_stimulus "activity-pane"
+    page.execute_script("document.querySelector(arguments[0]).click()", LOG_TOGGLE)
   end
 
   test "member without reports sees no Calibration nav link" do

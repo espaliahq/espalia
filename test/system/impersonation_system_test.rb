@@ -17,7 +17,7 @@ class ImpersonationSystemTest < ApplicationSystemTestCase
       FactoryBot.create(:tenant_user, tenant: @tenant, user: @member_user, person: member_person, role: :member)
     end
 
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
   end
 
   should "offer 'View as' for a member and not for the admin themselves" do

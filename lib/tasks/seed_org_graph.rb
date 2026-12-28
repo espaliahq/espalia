@@ -17,7 +17,7 @@ module SeedOrgGraph
     report = OrgGraph::PeopleCutover.new(tenant).run(apply: true)
     return if report.applied
 
-    failures = report.failed.first(3).map { |id, message| "#{id}: #{message}" }.join("; ").presence || "none"
+    failures = report.failed.first(3).map { |id, error_class| "#{id}: #{error_class}" }.join("; ").presence || "none"
     raise "The Org Graph cut-over refused. People who failed to record: #{failures}. " \
           "Columns that differ: #{report.differences.keys.join(', ').presence || 'none'}"
   end

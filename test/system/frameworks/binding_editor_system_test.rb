@@ -56,7 +56,7 @@ class Frameworks::BindingEditorSystemTest < ApplicationSystemTestCase
 
   # Sign in and land on the edit-mode explorer with the matrix settled.
   private def visit_edit_mode(size: DESKTOP_SIZE)
-    page.driver.browser.manage.window.resize_to(*size)
+    resize_page_to(*size)
     sign_in_as(@admin_user)
     visit edit_framework_path(@framework_id)
     wait_for_stimulus "matrix"
@@ -208,7 +208,7 @@ class Frameworks::BindingEditorSystemTest < ApplicationSystemTestCase
     end
 
     should "show the draft pill but never the Publish button" do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@lead_user)
       visit edit_framework_path(@framework_id)
       wait_for_stimulus "matrix"

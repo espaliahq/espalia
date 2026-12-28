@@ -22,7 +22,7 @@ class PlanCloseStepSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "close a step from its row, saying what that does, and reopen it" do
         sign_in_as(@editor.user)

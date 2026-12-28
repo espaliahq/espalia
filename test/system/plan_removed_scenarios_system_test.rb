@@ -20,7 +20,7 @@ class PlanRemovedScenariosSystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "list a removed scenario on one line, closed until opened, for a viewer" do
         remove(@q2)
@@ -51,7 +51,7 @@ class PlanRemovedScenariosSystemTest < ApplicationSystemTestCase
   end
 
   should "wrap a long unbroken name on a phone rather than run off the side" do
-    page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+    resize_page_to(*MOBILE_SIZE)
     name = "Q3" + "x" * 80
     long = ActsAsTenant.with_tenant(@tenant) { fork(name:, parent_id: @q1, relation: "instead") }
     remove(long)
@@ -78,7 +78,7 @@ class PlanRemovedScenariosSystemTest < ApplicationSystemTestCase
   end
 
   should "page through them, newest first, and stay open on each page" do
-    page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+    resize_page_to(*DESKTOP_SIZE)
     lean = ActsAsTenant.with_tenant(@tenant) { fork(name: "Lean Q1", parent_id: @q1, relation: "instead") }
     remove(lean)
     travel 1.minute do

@@ -1686,9 +1686,9 @@ class PersonDevelopment::Aggregate
     return if delegate_active?(rated_by_id)
 
     Rails.logger.warn(
-      "[manager-authority] PersonDev-#{@person_id}-#{@framework_id}: rated_by_id=#{rated_by_id.inspect} " \
-      "is neither the recorded manager (#{@manager_id.inspect}) nor an active delegate " \
-      "(#{@active_delegates.keys.inspect}). Allowed under Stage 1 soft guard."
+      "[manager-authority] PersonDev-#{@person_id}-#{@framework_id}: rated_by_id=#{rated_by_id || 'none'} " \
+      "is neither the recorded manager (#{@manager_id}) nor an active delegate " \
+      "(#{@active_delegates.keys.join(', ').presence || 'none'}). Allowed under Stage 1 soft guard."
     )
   end
 

@@ -43,6 +43,8 @@ class OrgGraph::StructureAggregate
   REFUSALS = [ RuntimeError, ArgumentError, UnitUnavailable ].freeze
 
   ESPALIA = "espalia"
+  # A retirement written before UnitRetired named its withdrawal.
+  UNLINKED = :unlinked
   PROVIDERS = OrgGraph::PersonAggregate::PROVIDERS
   UUID = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
   # The kinds of person fact a provider supplies, one per family of person event.
@@ -57,6 +59,31 @@ class OrgGraph::StructureAggregate
   Unit = Struct.new(:unit_id, :name, :parent_id, :level_id, :provider, :external_ref, :retired, :owner_ids,
                     :created_on, :changed_on, :retired_on, keyword_init: true)
   Placement = Struct.new(:unit, :parent_id, :until_on, :level_id, :parent_level_id, keyword_init: true)
+  # What {#withdrawn_rules_held_across} reads: the rules above on the first
+  # withdrawn day, the types among them a unit may change to (no HRIS mirrors
+  # them), and those that fit beneath the parent on every withdrawn day.
+  WithdrawnRules = Data.define(:rules, :changeable_kind_ids, :fitting_kind_ids)
+
+  HeldAcross = Data.define(:structure_unit_id, :above, :above_changed_on, :runs, :ending)
+  private_constant :HeldAcross
+
+  WITHDRAWABLE = [ OrgGraph::Events::UnitMoved, OrgGraph::Events::UnitKindChanged ].freeze
+  private_constant :WITHDRAWABLE
+
+  # A move or type change dated on the day of the change it changes back withdraws that change, so its checks read
+  # the structure without it.
+  module Withdrawing
+    def move_unit(*, effective_on:, changed_back_id: nil, **) = as_withdrawn([ changed_back_id ], effective_on) { super }
+
+    def change_unit_kind(*, effective_on:, changed_back_id: nil, **) = as_withdrawn([ changed_back_id ], effective_on) { super }
+
+    # Each type change a move into another structure wrote has its own change back, on the move's day.
+    def change_move_back(*, kinds:, changed_back_id:, effective_on:, **)
+      kind_backs = kinds.to_h.values.map { it.to_h.symbolize_keys[:changed_back_id] }
+      as_withdrawn([ changed_back_id, *kind_backs ], effective_on) { super }
+    end
+  end
+  prepend Withdrawing
 
   def initialize
     @levels = []
@@ -69,12 +96,22 @@ class OrgGraph::StructureAggregate
     @fact_providers = {}
     @fact_fields = {}
     @successions = {}
+    @retirements = {}
     @kinds_change_dates = []
     @kind_timelines = {}
     @structures = {}
     @structure_timelines = {}
     @structure_levels = {}
     @structure_changed_on = {}
+    @withdrawals = {}
+    @kind_events = []
+    @changes = {}
+    @changed_back = {}
+    @written = {}
+    @parent_writes = {}
+    @kind_writes = {}
+    @touches = {}
+    @structure_changes = {}
   end
 
   # Defines or redefines the tenant's taxonomy, top level first.
@@ -202,7 +239,7 @@ class OrgGraph::StructureAggregate
     level = @levels.find { |candidate| candidate[:level_id] == level_id }
     raise ArgumentError, "That unit type doesn't exist" unless level
     unless level_provider(level_id) == ESPALIA
-      raise "#{level[:name]} comes from #{level_provider(level_id)}; hand it back to Espalia before removing it"
+      raise "#{level[:name]} comes from #{HrisConfig.provider_label(level_provider(level_id))}; hand it back to Espalia before removing it"
     end
 
     define_taxonomy(@levels - [ level ], effective_on:, defined_by_id:)
@@ -278,7 +315,7 @@ class OrgGraph::StructureAggregate
     provider = require_provider(provider)
     raise ArgumentError, "Hand a level to an HRIS, or hand it back" if provider == ESPALIA
     raise "Level is not in the taxonomy" unless level_index(level_id)
-    raise "#{level_provider(level_id)} supplies this level, not Espalia" unless level_provider(level_id) == ESPALIA
+    raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies this level, not Espalia" unless level_provider(level_id) == ESPALIA
 
     field = require_level_field(provider, field)
     raise ArgumentError, "A handover names the field" unless field
@@ -398,9 +435,14 @@ class OrgGraph::StructureAggregate
   #   a mirrored unit, absent for one Espalia holds
   # @param effective_on [Date, String]
   # @param created_by_id [String, nil] person_id of the actor
+  # @param withdrawn_level_id [String, nil] for a unit created beneath a
+  #   structure and dated before a day it was withdrawn, or declared again,
+  #   which is refused without one: the type the unit takes while the
+  #   structure stood withdrawn. level_id is then its type while the structure
+  #   stood declared. See {#create_held_across}
   # @raise [ArgumentError, RuntimeError] if any invariant above fails
   def create_unit(unit_id, name, level_id:, effective_on:, parent_id: nil, provider: ESPALIA,
-                  external_ref: nil, created_by_id: nil)
+                  external_ref: nil, created_by_id: nil, withdrawn_level_id: nil)
     unit_id = require_id(unit_id, "Unit id")
     level_id = require_id(level_id, "Level id")
     parent_id = require_id(parent_id, "Parent id") if parent_id
@@ -411,14 +453,24 @@ class OrgGraph::StructureAggregate
     external_ref = external_ref.presence
     raise ArgumentError, "A mirrored unit needs the provider's reference" if provider != ESPALIA && external_ref.nil?
     raise ArgumentError, "A unit Espalia holds has no external reference" if provider == ESPALIA && external_ref
+    if withdrawn_level_id
+      raise ArgumentError, "A mirrored unit takes no withdrawn type" unless provider == ESPALIA
+
+      withdrawn_level_id = require_id(withdrawn_level_id, "Withdrawn level id")
+      created = create_held_across(unit_id, name, level_id, withdrawn_level_id, parent_id:, on: iso_date(effective_on), created_by_id:)
+      return created if created
+    end
     raise "Level is not in the taxonomy" unless kind_home(level_id)
     if external_ref && live_units.any? { |unit| unit.provider == provider && unit.external_ref == external_ref }
       raise "A live unit already mirrors #{provider} #{external_ref}"
     end
 
-    raise "#{level_provider(level_id)} supplies this level's units" unless provider == level_provider(level_id)
+    raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies this level's units" unless provider == level_provider(level_id)
 
     effective_on = iso_date(effective_on)
+    if provider == ESPALIA && (supplier, day = supplied_otherwise(level_id, ESPALIA, from: effective_on))
+      raise "#{HrisConfig.provider_label(supplier)} supplied this level's units on #{day}"
+    end
     ensure_placeable!(provider, level_id, parent_id, on: effective_on)
 
     apply(OrgGraph::Events::UnitCreated.new(data: {
@@ -469,14 +521,28 @@ class OrgGraph::StructureAggregate
   # @param conversion [Hash{String => String}, nil] for a move into another
   #   structure: each type held in the moved subtree, to the type of that
   #   structure it takes. See {#move_across_structures}
+  # @param withdrawn_conversion [Hash{String => String}, nil] for a move held
+  #   across a withdrawal, which is refused without one: each type held in the
+  #   moved subtree, to the type it takes while the structure stood withdrawn.
+  #   See {#move_held_across}
   # @param moved_by_id [String, nil]
   # @param changed_back_id [String, nil] the event this changes back
-  def move_unit(unit_id, parent_id, effective_on:, conversion: nil, provider: ESPALIA, moved_by_id: nil, changed_back_id: nil)
+  def move_unit(unit_id, parent_id, effective_on:, conversion: nil, withdrawn_conversion: nil, provider: ESPALIA, moved_by_id: nil,
+                changed_back_id: nil)
     unit = editable_unit!(unit_id, provider)
     unit_id = unit.unit_id
     parent_id = require_id(parent_id, "Parent id") if parent_id
     effective_on = dated_after_creation(unit, effective_on)
     until_on = @parents[unit_id].keys.select { it > effective_on }.min
+    if withdrawn_conversion
+      live_unit!(parent_id, role: :parent) if parent_id
+      if changed_back_id.nil? && (held = held_across(unit, parent_id, effective_on, until_on))
+        return move_held_across(unit, parent_id, held, conversion, withdrawn_conversion, on: effective_on, moved_by_id:)
+      end
+      unless changed_back_id.nil? && structure_withdrawn_within?(parent_id, effective_on, until_on)
+        raise ArgumentError, "A withdrawn conversion is only for a move held across a withdrawal"
+      end
+    end
     return move_across_structures(unit, parent_id, conversion, effective_on:, until_on:, moved_by_id:) unless conversion.nil?
     return if parent_id == parent_on(unit_id, effective_on)
 
@@ -513,13 +579,16 @@ class OrgGraph::StructureAggregate
     unit_id = unit.unit_id
     level_id = require_id(level_id, "Level id")
     raise "That unit type doesn't exist" unless kind_home(level_id)
-    raise "#{level_provider(level_id)} supplies #{level_name(level_id)} units" unless level_provider(level_id) == unit.provider
+    raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies #{level_name(level_id)} units" unless level_provider(level_id) == unit.provider
     return if level_id == unit.level_id
 
     effective_on = dated_after_creation(unit, effective_on)
     last_change = @unit_kinds[unit_id].keys.max
     raise "The unit's type last changed on #{last_change}, so date this then or later" if effective_on < last_change
     raise "A unit's type can't change after today" if effective_on > today
+    if unit.provider == ESPALIA && (supplier, day = supplied_otherwise(level_id, ESPALIA, from: effective_on))
+      raise "#{HrisConfig.provider_label(supplier)} supplied #{level_name(level_id)} units on #{day}"
+    end
 
     ensure_kind_fits!(unit, level_id)
     ensure_kind_fitted_since!(unit, level_id, from: effective_on)
@@ -562,7 +631,7 @@ class OrgGraph::StructureAggregate
     ensure_all_espalia!(governed, unit)
 
     effective_on = structure_dated!(unit, governed, effective_on)
-    conversion = converted!(governed, conversion, into: OrgGraph::Taxonomy.new(levels), label: "#{unit.name}'s structure") do |parent_id|
+    conversion = converted!(governed, conversion, into: OrgGraph::Taxonomy.new(levels), label: "#{unit.name}'s structure", on: effective_on) do |parent_id|
       parent_id == unit.unit_id ? nil : parent_id
     end
     apply(OrgGraph::Events::TaxonomyDefined.new(data: {
@@ -589,7 +658,7 @@ class OrgGraph::StructureAggregate
     governed = governed_by(unit.unit_id)
     effective_on = structure_dated!(unit, governed, effective_on)
     above = structure_in_force(unit.unit_id)
-    conversion = converted!(governed, conversion, into: kinds_at(above), label: structure_label(above), &:itself)
+    conversion = converted!(governed, conversion, into: kinds_at(above), label: structure_label(above), on: effective_on, &:itself)
     ensure_joined!(unit.unit_id, above, effective_on)
     ensure_converted_since!(governed, conversion, effective_on, structure_unit_id: above)
     apply(withdrawal(unit, conversion:, effective_on:, withdrawn_by_id:))
@@ -616,7 +685,7 @@ class OrgGraph::StructureAggregate
     kind_of = restored_kinds!(governed, kinds, unit)
     effective_on = structure_dated!(unit, governed, effective_on)
     above = structure_in_force(unit.unit_id)
-    ensure_restorable!(governed, kind_of, into: kinds_at(above), label: structure_label(above), &:itself)
+    ensure_restorable!(governed, kind_of, into: kinds_at(above), label: structure_label(above), on: effective_on, &:itself)
     ensure_joined!(unit.unit_id, above, effective_on)
     ensure_fits_since!(governed.map(&kind_of).uniq, effective_on, structure_unit_id: above) do |rules, label|
       ensure_fits!(governed, into: rules, label:, kind_of:, &:itself)
@@ -638,23 +707,7 @@ class OrgGraph::StructureAggregate
   # @param defined_by_id [String, nil]
   # @raise [ArgumentError, RuntimeError] naming what doesn't fit
   def change_withdrawal_back(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id: nil)
-    unit = live_unit!(unit_id)
-    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
-
-    levels = declared_levels(levels, nil, home: unit.unit_id)
-    governed = governed_by(unit.unit_id)
-    ensure_all_espalia!(governed, unit)
-    kind_of = restored_kinds!(governed, kinds, unit)
-    effective_on = structure_dated!(unit, governed, effective_on)
-    into = OrgGraph::Taxonomy.new(levels.map { it.slice(:level_id, :name, :parent_level_ids, :top) })
-    ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure") do |parent_id|
-      parent_id == unit.unit_id ? nil : parent_id
-    end
-    apply(OrgGraph::Events::TaxonomyDefined.new(data: {
-      levels:, previous_levels: [], structure_unit_id: unit.unit_id, copied_from: nil,
-      conversion: restored_conversion(governed, kind_of), effective_on:, defined_by_id:, changed_back_id:
-    }))
-    restore_kinds(governed, kinds, effective_on, defined_by_id)
+    declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:)
   end
 
   # Changes back a move between structures: the unit goes back beneath its
@@ -679,13 +732,13 @@ class OrgGraph::StructureAggregate
 
     moved = @structures.key?(unit.unit_id) ? [ unit ] : [ unit, *governed_by(unit.unit_id) ]
     if (supplied = moved.find { it.provider != ESPALIA })
-      raise "#{HrisConfig.provider_label(supplied.provider)} supplies #{supplied.name}; change it there"
+      raise supplied_elsewhere_refusal(supplied)
     end
     kind_of = restored_kinds!(moved, kinds, unit)
     on = moved_across_dated!(moved, parent_id, from, into, effective_on)
     seated = parent_id == into ? nil : parent_id
     seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
-    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), &seat)
+    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), on:, &seat)
     ensure_not_withdrawn_since!(parent_id, on)
     ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label|
       ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
@@ -699,6 +752,64 @@ class OrgGraph::StructureAggregate
     restore_kinds(moved, kinds, on, moved_by_id)
   end
 
+  # Changes back a move held across a structure's withdrawal, or its
+  # declaration again: the unit goes back beneath its old parent from the
+  # move's date, and each type change the move wrote is undone on its own
+  # day, to the type the unit held before the move. Where that type already
+  # stood on a later day, the undo writes it again, so each type change has
+  # its own inverse.
+  #
+  # @param unit_id [String] the unit that moved
+  # @param parent_id [String, nil] the parent it moved from
+  # @param kinds [Hash{String => Array<Hash>}] per unit that moved, each type
+  #   change the move wrote, oldest first, as `{ effective_on:, level_id:, changed_back_id: }`:
+  #   its date, the type the unit held before the move, and the type change
+  # @param changed_back_id [String] the move
+  # @param effective_on [Date, String] the move's own date
+  # @param moved_by_id [String, nil]
+  # @raise [RuntimeError] naming what doesn't fit
+  def change_held_move_back(unit_id, parent_id, kinds:, changed_back_id:, effective_on:, moved_by_id: nil)
+    unit = editable_unit!(unit_id, ESPALIA)
+    parent_id = require_id(parent_id, "Parent id") if parent_id
+    live_unit!(parent_id, role: :parent) if parent_id
+    on = iso_date(effective_on)
+    raise "A unit can't move beneath itself or a unit below it" if parent_id && loops?(unit.unit_id, parent_id, from: on)
+
+    moved = @structures.key?(unit.unit_id) ? [ unit ] : [ unit, *governed_by(unit.unit_id) ]
+    if (supplied = moved.find { it.provider != ESPALIA })
+      raise supplied_elsewhere_refusal(supplied)
+    end
+    kinds = held_kinds!(moved, kinds, unit)
+    kind_of = ->(child) { kinds.dig(child.unit_id, 0, :level_id) || child.level_id }
+    into = structure_beneath(parent_id)
+    held_back_dated!(moved, parent_id, into, on, kinds)
+    seated = parent_id == into ? nil : parent_id
+    seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
+    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), on: nil, &seat)
+    kinds.each_value do |changes|
+      changes.each_with_index do |change, index|
+        ensure_espalia_since!([ change[:level_id] ], change[:effective_on], before: changes[index + 1]&.fetch(:effective_on))
+      end
+    end
+    ensure_not_withdrawn_since!(parent_id, on)
+    ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label|
+      ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
+    end
+
+    apply(OrgGraph::Events::UnitMoved.new(data: {
+      unit_id: unit.unit_id, parent_id:, previous_parent_id: unit.parent_id, provider: unit.provider, effective_on: on, moved_by_id:,
+      conversion: moved.group_by { kind_on(it.unit_id, on) }.filter_map { |held, units| [ held, kind_of.(units.first) ] if units.map(&kind_of).uniq.one? }.to_h,
+      changed_back_id:, structure_left_id: structure_above_on(unit.unit_id, on), structure_joined_id: into
+    }))
+    moved.flat_map { |child| kinds.fetch(child.unit_id, []).map { [ child, it ] } }.sort_by.with_index { |(_, change), index| [ change[:effective_on], index ] }
+         .each do |child, change|
+      apply(OrgGraph::Events::UnitKindChanged.new(data: {
+        unit_id: child.unit_id, level_id: change[:level_id], previous_level_id: kind_on(child.unit_id, change[:effective_on]),
+        provider: child.provider, effective_on: change[:effective_on], kind_changed_by_id: moved_by_id, changed_back_id: change[:changed_back_id]
+      }))
+    end
+  end
+
   # Retires a unit. Its live sub-units must be moved or retired first. A unit
   # with a structure of its own gives it up in the same change, whoever
   # supplies the retirement, so changing the retirement back can restore both.
@@ -707,11 +818,59 @@ class OrgGraph::StructureAggregate
   # @param effective_on [Date, String]
   # @param provider [String] who supplies the change; must be the unit's own
   # @param retired_by_id [String, nil]
-  def retire_unit(unit_id, effective_on:, provider: ESPALIA, retired_by_id: nil)
+  # @param changed_back_id [String, nil] the creation this changes back
+  def retire_unit(unit_id, effective_on:, provider: ESPALIA, retired_by_id: nil, changed_back_id: nil)
     effective_on = iso_date(effective_on)
     unit = retirable_unit!(unit_id, provider, on: effective_on)
 
-    retire(unit, effective_on:, retired_by_id:, provider:)
+    retire(unit, effective_on:, retired_by_id:, provider:, changed_back_id:)
+  end
+
+  # Changes a retirement back: the unit exists again from its retirement
+  # date, beneath the same parent with the same type and owners, so it reads
+  # as never retired. A structure the retirement withdrew is declared again
+  # with the same type ids. Its members come back through their own changes
+  # back, once it is live.
+  #
+  # @param unit_id [String] a unit Espalia holds, retired other than through a succession
+  # @param changed_back_id [String] the retirement
+  # @param effective_on [Date, String] the retirement's own date
+  # @param levels [Array<Hash>, nil] the types the retirement withdrew, as the
+  #   withdrawal recorded them; nil when it withdrew none
+  # @param withdrawal_id [String, nil] that withdrawal, which the retirement
+  #   must name; one recorded before retirements named their structure takes none
+  # @param reinstated_by_id [String, nil]
+  # @param returning [Array<String>] units whose retirements come back in the same write,
+  #   so their placements don't date the structure
+  # @param ends_kept [Integer] how many ends the retirement held back stayed where they were
+  # @param kept_cap_ids [Array<String>] the caps in the retirement's own cause whose ends stayed
+  # @param superseded_cap_ids [Array<String>] the caps in the retirement's own cause a later cap replaced
+  # @raise [RuntimeError] naming what stands in the way
+  def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil,
+                             returning: [], ends_kept: 0, kept_cap_ids: [], superseded_cap_ids: [])
+    unit = reinstatable_unit!(unit_id, changed_back_id)
+    on = iso_date(effective_on)
+    raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
+    raise ArgumentError, "A withdrawn structure needs both its types and its withdrawal" if levels.nil? != withdrawal_id.nil?
+    linked = @retirements.dig(unit.unit_id, :withdrawal)
+    if linked == UNLINKED
+      if withdrawal_id
+        raise "#{unit.name}'s retirement was recorded before retirements named their structure, so it can't be matched to a withdrawal"
+      end
+    elsif linked != withdrawal_id
+      raise "That isn't the structure #{unit.name}'s retirement withdrew"
+    end
+    withdrawn = withdrawal_id && @withdrawals.fetch(withdrawal_id)
+
+    ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
+    apply(OrgGraph::Events::UnitReinstated.new(data: {
+      unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
+    }.merge(ends_kept.positive? ? { ends_kept: } : {}, kept_cap_ids.any? ? { kept_cap_ids: } : {},
+            superseded_cap_ids.any? ? { superseded_cap_ids: } : {})))
+    return unless withdrawal_id
+
+    declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
+                                          defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on), returning:)
   end
 
   # States that the successors carry on from the predecessors: a split, a
@@ -816,9 +975,12 @@ class OrgGraph::StructureAggregate
     levels = event.data[:levels].map { |level| level.to_h.symbolize_keys }
     if (structure_unit_id = event.data[:structure_unit_id])
       define_declared_structure(structure_unit_id, levels, event.data[:effective_on])
+      @withdrawals[event.event_id] = { unit_id: structure_unit_id, on: event.data[:effective_on].to_s } if levels.empty?
     else
       define_top_structure(levels, event)
     end
+    @kind_events << event
+    @withdrawals[event.event_id][:write] = @kind_events.size if structure_unit_id && levels.empty?
   end
 
   on OrgGraph::Events::LevelProviderSet do |event|
@@ -827,6 +989,7 @@ class OrgGraph::StructureAggregate
     @level_providers[event.data[:level_id]] = event.data[:provider]
     @level_fields[event.data[:level_id]] = event.data[:field]
     revise_kind(event.data[:level_id], event.data[:effective_on]) { |kind| kind&.merge(provider: event.data[:provider]) }
+    @kind_events << event
   end
 
   on OrgGraph::Events::FactProviderSet do |event|
@@ -841,15 +1004,14 @@ class OrgGraph::StructureAggregate
       provider: data[:provider], external_ref: data[:external_ref], retired: false, owner_ids: Set.new,
       created_on: data[:effective_on], changed_on: data[:effective_on]
     )
-    @parents[data[:unit_id]] = { data[:effective_on] => data[:parent_id] }
-    @unit_kinds[data[:unit_id]] = { data[:effective_on] => data[:level_id] }
+    write_parent(data[:unit_id], data[:effective_on], data[:parent_id])
+    write_kind(data[:unit_id], data[:effective_on], data[:level_id])
     touch(data[:parent_id], data[:effective_on])
   end
 
   on OrgGraph::Events::UnitKindChanged do |event|
     unit = @units.fetch(event.data[:unit_id])
-    @unit_kinds[unit.unit_id][event.data[:effective_on]] = event.data[:level_id]
-    unit.level_id = @unit_kinds[unit.unit_id].max_by(&:first).last
+    write_kind(unit.unit_id, event.data[:effective_on], event.data[:level_id])
     touch(unit.unit_id, event.data[:effective_on])
   end
 
@@ -875,18 +1037,21 @@ class OrgGraph::StructureAggregate
     unit = @units.fetch(event.data[:unit_id])
     if event.data[:conversion]
       [ structure_in_force(unit.unit_id), structure_beneath(event.data[:parent_id]) ].compact.each do |changed|
-        @structure_changed_on[changed] = [ @structure_changed_on[changed], event.data[:effective_on] ].compact.max
+        structure_changed(changed, event.data[:effective_on])
       end
     end
     [ unit.unit_id, unit.parent_id, event.data[:parent_id] ].each { |id| touch(id, event.data[:effective_on]) }
-    @parents[unit.unit_id][event.data[:effective_on]] = event.data[:parent_id]
-    unit.parent_id = @parents[unit.unit_id].max_by(&:first).last
+    write_parent(unit.unit_id, event.data[:effective_on], event.data[:parent_id])
   end
 
   on OrgGraph::Events::UnitRetired do |event|
     unit = @units.fetch(event.data[:unit_id])
     unit.retired = true
     unit.retired_on = event.data[:effective_on]
+    @retirements[unit.unit_id] = {
+      event_id: event.event_id, succession_id: event.data[:succession_id], provider: event.data[:provider],
+      withdrawal: event.data.key?(:withdrawal_id) ? event.data[:withdrawal_id] : UNLINKED
+    }
     touch(unit.parent_id, event.data[:effective_on])
   end
 
@@ -894,6 +1059,7 @@ class OrgGraph::StructureAggregate
     unit = @units.fetch(event.data[:unit_id])
     unit.retired = false
     unit.retired_on = nil
+    @retirements.delete(unit.unit_id)
     touch(unit.parent_id, event.data[:effective_on])
   end
 
@@ -940,11 +1106,99 @@ class OrgGraph::StructureAggregate
   def structure_left_by(unit_id) = structure_in_force(unit_id.to_s.downcase)
 
   # @param unit_id [String]
+  # @param parent_id [String, nil]
+  # @param effective_on [Date, String]
+  # @return [Array<String, nil>] the structure a move beneath the parent from
+  #   that day holds across a withdrawal of, and the structure above it (nil
+  #   for the organisation's); empty when it holds across none
+  def structures_held_across(unit_id, parent_id, effective_on)
+    unit = @units[unit_id.to_s.downcase] or return []
+    on = iso_date(effective_on)
+    until_on = @parents.fetch(unit.unit_id, {}).keys.select { it > on }.min
+    held = held_across(unit, parent_id&.to_s&.downcase, on, until_on) or return []
+    [ held.structure_unit_id, held.above ]
+  end
+
+  # The rules a move held across a withdrawal answers to on the withdrawn
+  # days, the structure above's as they stood on the first of them, and the
+  # types among them the command would accept. It checks the withdrawn
+  # conversion against these same rules, days and providers.
+  #
+  # @param unit_id [String]
+  # @param parent_id [String, nil]
+  # @param effective_on [Date, String]
+  # @return [WithdrawnRules, nil] nil when the move holds across no withdrawal
+  # @raise [RuntimeError] when the structure above stood withdrawn that day too
+  def withdrawn_rules_held_across(unit_id, parent_id, effective_on)
+    unit = @units[unit_id.to_s.downcase] or return
+    on = iso_date(effective_on)
+    until_on = @parents.fetch(unit.unit_id, {}).keys.select { it > on }.min
+    parent_id = parent_id&.to_s&.downcase
+    held = held_across(unit, parent_id, on, until_on) or return
+    withdrawn_rules(held, parent_id)
+  end
+
+  # As {#withdrawn_rules_held_across}, for a unit created beneath the parent
+  # from that day, the rules its withdrawn type is checked against.
+  #
+  # @param parent_id [String, nil]
+  # @param effective_on [Date, String]
+  # @return [WithdrawnRules, nil] nil when the creation holds across no withdrawal
+  # @raise [RuntimeError] when the structure above stood withdrawn that day too
+  def withdrawn_rules_held_beneath(parent_id, effective_on)
+    parent_id = parent_id&.to_s&.downcase
+    return unless parent_id && effective_on && @units.key?(parent_id)
+
+    created = Unit.new(unit_id: SecureRandom.uuid_v7, parent_id:)
+    held = held_across(created, parent_id, iso_date(effective_on), nil) or return
+    withdrawn_rules(held, parent_id)
+  end
+
+  # @param parent_id [String, nil] where a unit would be created
+  # @param effective_on [Date, String]
+  # @return [Array<String, nil>] as {#structures_held_across}, for a unit created there then
+  def structures_held_beneath(parent_id, effective_on)
+    parent_id = parent_id&.to_s&.downcase
+    return [] unless parent_id && effective_on && @units.key?(parent_id)
+
+    created = Unit.new(unit_id: SecureRandom.uuid_v7, parent_id:)
+    held = held_across(created, parent_id, iso_date(effective_on), nil) or return []
+    [ held.structure_unit_id, held.above ]
+  end
+
+  # @param structure_unit_id [String] a structure's declaring unit
+  # @param effective_on [Date, String]
+  # @return [String, nil] the structure declared above it that day; nil for the organisation's
+  def structure_declared_above(structure_unit_id, effective_on) = structure_above_on(structure_unit_id.to_s.downcase, iso_date(effective_on))
+
+  # @param unit_id [String]
   # @return [OrgGraph::Taxonomy] the types of the structure in force at a unit
   def taxonomy_for(unit_id) = structure_taxonomy(structure_in_force(unit_id), taxonomy)
 
   # @return [Hash{String => OrgGraph::Taxonomy}] each declared structure, by its declaring unit's id
   def declared_structures = @structures.dup
+
+  # @return [Hash{String => Array}] each type's points as History folds them: [first day, value, event id]
+  # @see OrgGraph::Projections::History.kind_points
+  def kind_points = OrgGraph::Projections::History.kind_points(@kind_events)
+
+  # A retired unit can't come back over days an HRIS supplied its type, even
+  # if the type has since come back to Espalia: the HRIS held it empty then.
+  #
+  # @param unit_id [String] a retired unit
+  # @return [String, nil] why it can't, or nil if Espalia supplied its type
+  #   every day from its retirement on
+  def supplied_since_retirement_refusal(unit_id)
+    unit = @units.fetch(unit_id.to_s.downcase)
+    return unless unit.retired
+
+    current = kind_home(unit.level_id) ? [ level_provider(unit.level_id) ] : []
+    provider = [ *kind_since_retirement(unit).filter_map { it.last&.fetch(:provider) }, *current ].find { it != ESPALIA }
+    return unless provider
+
+    "#{HrisConfig.provider_label(provider)} has supplied #{any_kind_name(unit.level_id)} since #{unit.name}'s retirement, " \
+      "so #{unit.name} can't come back"
+  end
 
   # The live units sitting where their kind's rules no longer allow, each
   # judged by the structure in force where it sits. A unit directly beneath a
@@ -994,12 +1248,23 @@ class OrgGraph::StructureAggregate
   end
 
   # Stops a dry run at the event it would apply, before anything changes.
-  def apply(*)
+  def apply(*events)
     throw :dry_run if @dry_run
 
-    super
+    events.each do |event|
+      @applying = WITHDRAWABLE.include?(event.class) ? event.event_id : nil
+      log_change(event) if @applying
+      super(event)
+      withdraw_traced(@applying) if @applying && event.data[:changed_back_id]
+    ensure
+      remove_instance_variable(:@applying)
+    end
   end
 
+
+  # @param unit_id [String]
+  # @return [String, nil] the event id of the unit's latest retirement, nil while live
+  def retirement_id(unit_id) = @retirements.dig(unit_id.to_s.downcase, :event_id)
   private
 
   def structure_taxonomy(structure_unit_id, top) = structure_unit_id ? @structures.fetch(structure_unit_id) : top
@@ -1024,7 +1289,10 @@ class OrgGraph::StructureAggregate
   # Each declared structure keeps its rules by date, nil while it stands
   # withdrawn, so a back-dated change answers to the rules of its day.
   def define_declared_structure(unit_id, levels, effective_on)
-    @structure_changed_on[unit_id] = effective_on.to_s if effective_on
+    if effective_on
+      @structure_changed_on[unit_id] = effective_on.to_s
+      @structure_changes[unit_id] = [ effective_on.to_s, [] ]
+    end
     if levels.empty?
       [ @structures, @structure_levels ].each { it.delete(unit_id) }
     else
@@ -1057,7 +1325,7 @@ class OrgGraph::StructureAggregate
     on = structure_dated!(unit, governed, effective_on)
     old.reject { level_ids(levels).include?(it[:level_id]) }.each { ensure_no_longer_held!(it, on) }
     held = governed.map(&:level_id).uniq
-    converted!(governed, held.zip(held).to_h, into: OrgGraph::Taxonomy.new(levels), label: "#{unit.name}'s structure") do |parent_id|
+    converted!(governed, held.zip(held).to_h, into: OrgGraph::Taxonomy.new(levels), label: "#{unit.name}'s structure", on:) do |parent_id|
       parent_id == unit.unit_id ? nil : parent_id
     end
     apply(OrgGraph::Events::TaxonomyDefined.new(data: {
@@ -1122,19 +1390,60 @@ class OrgGraph::StructureAggregate
     end.tap { ensure_every_kind_can_sit!(it) }
   end
 
-  # A structure changes on a day no later than today, and no earlier than its
-  # own last change, the declaring unit's last change of type, or the last
-  # change to any unit it governs: a unit's arrival, move or change of type,
-  # or the end of one that sat beneath.
-  def structure_dated!(unit, governed, effective_on)
+  def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:, withdrawn_on: nil,
+                              returning: [])
+    unit = live_unit!(unit_id)
+    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
+    raise "That isn't a withdrawal of #{unit.name}'s structure" unless @withdrawals.dig(changed_back_id, :unit_id) == unit.unit_id
+
+    levels = declared_levels(levels, nil, home: unit.unit_id)
+    ensure_kinds_unheld_since!(levels, unit, changed_back_id)
+    governed = governed_by(unit.unit_id)
+    ensure_all_espalia!(governed, unit)
+    kind_of = restored_kinds!(governed, kinds, unit)
+    effective_on = structure_dated!(unit, governed, effective_on, withdrawn_on:, returning:)
+    into = OrgGraph::Taxonomy.new(levels.map { it.slice(:level_id, :name, :parent_level_ids, :top) })
+    ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure", on: effective_on) do |parent_id|
+      parent_id == unit.unit_id ? nil : parent_id
+    end
+    apply(OrgGraph::Events::TaxonomyDefined.new(data: {
+      levels:, previous_levels: [], structure_unit_id: unit.unit_id, copied_from: nil,
+      conversion: restored_conversion(governed, kind_of), effective_on:, defined_by_id:, changed_back_id:
+    }))
+    restore_kinds(governed, kinds, effective_on, defined_by_id)
+  end
+
+  # History keys a type by its id, so an id another structure held after the
+  # withdrawal would read as that structure's on the days it held it.
+  def ensure_kinds_unheld_since!(levels, unit, withdrawal_id)
+    since = @kind_events.drop(@withdrawals.fetch(withdrawal_id).fetch(:write)).to_set(&:event_id)
+    points = kind_points
+    levels.each do |level|
+      _, held, = points.fetch(level[:level_id], []).find do |_, value, event_id|
+        since.include?(event_id) && value && value["structure_unit_id"] != unit.unit_id
+      end
+      next unless held
+
+      raise "#{level[:name]} was a type of #{structure_label(held["structure_unit_id"])} after #{unit.name}'s structure " \
+            "was withdrawn, so #{unit.name}'s structure can't come back with it"
+    end
+  end
+
+  # A structure changes on a day no later than today, unless it is the day a
+  # withdrawal took that is going back. It changes no earlier than its own
+  # last change, the declaring unit's last change of type, or the last change
+  # to any unit it governs: a unit's arrival, move or change of type, or the
+  # end of one that sat beneath.
+  def structure_dated!(unit, governed, effective_on, withdrawn_on: nil, returning: [])
     on = iso_date(effective_on)
-    raise "A structure can't change after today. Date it today or earlier" if on > today
+    # A retirement dated after today withdrew its structure on that day, so its change back declares it then.
+    raise "A structure can't change after today. Date it today or earlier" if on > today && on != withdrawn_on
     raise "#{unit.name} was created on #{unit.created_on}, so date this then or later" if on < unit.created_on
     if (last = @structure_changed_on[unit.unit_id]) && on < last
       raise "#{unit.name}'s structure last changed on #{last}, so date this then or later"
     end
 
-    day, changed = last_change_after(on, governed, retyped: unit)
+    day, changed = last_change_after(on, governed, retyped: unit, returning:)
     raise "#{changed.name} changed on #{day}, so date this then or later" if changed
 
     on
@@ -1142,22 +1451,31 @@ class OrgGraph::StructureAggregate
 
   # The latest change after `on` to any of `units`: its arrival, a move or a
   # change of type, or the end of a unit that sat beneath one of them. Of
-  # `retyped`, only a change of type counts.
+  # `retyped`, only a change of type counts. A placement that ended with the
+  # retirement of a unit in `returning` resumes in the same write, so it
+  # doesn't count.
   # @return [Array(String, Unit), nil] the day and the unit changed
-  def last_change_after(on, units, retyped: nil)
+  def last_change_after(on, units, retyped: nil, returning: [])
     changes = units.flat_map do |child|
       [ child.created_on, *@parents.fetch(child.unit_id, {}).keys, *@unit_kinds.fetch(child.unit_id, {}).keys ].map { [ it, child ] }
     end
     changes += @unit_kinds.fetch(retyped.unit_id, {}).keys.map { [ it, retyped ] } if retyped
     beneath = [ retyped, *units ].compact.map(&:unit_id)
-    changes += placements_ended_after(on).select { beneath.include?(it.parent_id) }.map { [ it.until_on, it.unit ] }
+    changes += placements_ended_after(on).select { beneath.include?(it.parent_id) && !resumes?(it, returning) }
+                                         .map { [ it.until_on, it.unit ] }
     changes.select { |changed_on, _| changed_on > on }.max_by { |changed_on, child| [ changed_on, child.name ] }
+  end
+
+  # retirable_unit! keeps a parent's retirement on or after every change beneath it, so the date can't differ today; it guards a loosening.
+  def resumes?(placement, returning)
+    unit = placement.unit
+    returning.include?(unit.unit_id) && unit.retired_on && placement.until_on == (Date.iso8601(unit.retired_on) + 1).iso8601
   end
 
   # Checks a conversion against the units it covers and the structure they
   # move into, and keeps only the types they hold. The block gives the parent
   # whose type a unit answers to, nil for one at the top of the structure.
-  def converted!(governed, conversion, into:, label:)
+  def converted!(governed, conversion, into:, label:, on:)
     conversion = conversion_pairs!(conversion)
     unknown = conversion.values.uniq.reject { into.kind(it) }
     raise ArgumentError, "The conversion names a unit type #{label} doesn't hold" if unknown.any?
@@ -1165,6 +1483,7 @@ class OrgGraph::StructureAggregate
     if (mirrored = conversion.values.uniq.find { level_provider(it) != ESPALIA })
       raise "#{any_kind_name(mirrored)} comes from #{HrisConfig.provider_label(level_provider(mirrored))}, so no unit here can change to it"
     end
+    ensure_espalia_since!(conversion.values.uniq, on)
 
     missing = governed.map(&:level_id).uniq - conversion.keys
     raise "Say what #{missing.map { any_kind_name(it) }.sort.to_sentence} units become" if missing.any?
@@ -1184,12 +1503,12 @@ class OrgGraph::StructureAggregate
 
   # Checks that each unit, at the type `kind_of` gives it, may sit where it
   # does in `into`. The block gives the parent whose type a unit answers to.
-  def ensure_fits!(governed, into:, label:, kind_of:)
+  def ensure_fits!(governed, into:, label:, kind_of:, parent_kind_of: ->(id) { @units[id].level_id })
     converting = governed.to_h { [ it.unit_id, it ] }
     misfits = governed.filter_map do |child|
       kind = kind_of.(child)
       parent_id = yield(child.parent_id)
-      parent_kind = parent_id && (converting.key?(parent_id) ? kind_of.(converting[parent_id]) : @units[parent_id].level_id)
+      parent_kind = parent_id && (converting.key?(parent_id) ? kind_of.(converting[parent_id]) : parent_kind_of.(parent_id))
       next if parent_kind ? into.allows?(kind, beneath: parent_kind) : into.may_be_top?(kind)
 
       where = parent_kind ? "under #{into.kind(parent_kind)&.name || any_kind_name(parent_kind)}" : "at the top"
@@ -1202,7 +1521,7 @@ class OrgGraph::StructureAggregate
   # its date and on every later change to them.
   def ensure_converted_since!(governed, conversion, from, structure_unit_id: nil)
     ensure_fits_since!(conversion.values.uniq, from, structure_unit_id:) do |rules, label|
-      converted!(governed, conversion, into: rules, label:, &:itself)
+      converted!(governed, conversion, into: rules, label:, on: from, &:itself)
     end
   end
 
@@ -1246,12 +1565,13 @@ class OrgGraph::StructureAggregate
     ->(child) { kinds.fetch(child.unit_id)[:level_id] }
   end
 
-  def ensure_restorable!(governed, kind_of, into:, label:, &)
+  def ensure_restorable!(governed, kind_of, into:, label:, on:, &)
     targets = governed.map(&kind_of).uniq
     raise "A unit here would go back to a type #{label} no longer holds" unless targets.all? { into.kind(it) }
     if (mirrored = targets.find { level_provider(it) != ESPALIA })
       raise "#{any_kind_name(mirrored)} comes from #{HrisConfig.provider_label(level_provider(mirrored))}, so no unit here can change to it"
     end
+    ensure_espalia_since!(targets, on)
 
     ensure_fits!(governed, into:, label:, kind_of:, &)
   end
@@ -1386,7 +1706,7 @@ class OrgGraph::StructureAggregate
     conversion = conversion.slice(*moved.map(&:level_id))
     targets = conversion.values.uniq
     checked = nil
-    ensure_fits_since!(targets, on, structure_unit_id: into) { |rules, label| checked = converted!(moved, conversion, into: rules, label:, &seat) }
+    ensure_fits_since!(targets, on, structure_unit_id: into) { |rules, label| checked = converted!(moved, conversion, into: rules, label:, on:, &seat) }
     checked
   end
 
@@ -1395,6 +1715,353 @@ class OrgGraph::StructureAggregate
     return unless (supplied = moved.find { it.provider != ESPALIA })
 
     raise "#{HrisConfig.provider_label(supplied.provider)} supplies #{supplied.name}, so it can't move into #{structure_label(into)}"
+  end
+
+  # Moves a unit beneath a parent whose structure was withdrawn, or declared
+  # again, on a day the move holds. Each run of days takes the rules in force
+  # then: the structure's own while it stood declared, with the unit at its
+  # top or beneath the parent there, and the rules above it while it stood
+  # withdrawn, with the unit beneath the parent. `conversion` gives each type
+  # its type on the declared days and `withdrawn_conversion` on the withdrawn
+  # ones, where a type the rules above hold may stay as it is.
+  def move_held_across(unit, parent_id, held, conversion, withdrawn_conversion, on:, moved_by_id:)
+    live_unit!(parent_id, role: :parent)
+    raise "A unit can't move beneath itself or a unit below it" if loops?(unit.unit_id, parent_id, from: on)
+
+    moved = @structures.key?(unit.unit_id) ? [ unit ] : [ unit, *governed_by(unit.unit_id) ]
+    from = structure_in_force(unit.unit_id)
+    ensure_movable_across!(moved, held.structure_unit_id)
+    held_across_dated!(moved, parent_id, from, on)
+    ensure_one_rules_each_side!(held)
+    types = moved.map(&:level_id).uniq
+    declared = held_conversion!(conversion, types, held, declared: true)
+    withdrawn = held_conversion!(withdrawn_conversion, types, held, declared: false)
+    ensure_fits_held!(moved, parent_id, held, declared:, withdrawn:)
+    write_held_move(moved, parent_id, from, held, on:, moved_by_id:, declared:, withdrawn:)
+  end
+
+  # A unit created beneath a structure, dated before a day it was withdrawn
+  # or declared again, takes each set of rules on the days it was in force,
+  # as a move held across one does: level_id while the structure stood
+  # declared, withdrawn_level_id while it stood withdrawn. The creation and
+  # each change of type are one write, and the type changes name the creation.
+  # Nil when the days span a withdrawal {#held_across} won't take, which the
+  # checks of a creation with no withdrawn type refuse, naming the day.
+  def create_held_across(unit_id, name, level_id, withdrawn_level_id, parent_id:, on:, created_by_id:)
+    # The checks key each side's type by the unit's current type; a new unit has none, so its own id stands in.
+    created = Unit.new(unit_id:, name:, parent_id:, level_id: unit_id, provider: ESPALIA, owner_ids: Set.new)
+    parent = parent_id && live_unit!(parent_id, role: :parent)
+    unless (held = held_across(created, parent_id, on, nil))
+      return if parent && structure_withdrawn_within?(parent_id, on, nil)
+
+      raise "#{name} stays in one set of rules, so the creation takes no withdrawn type"
+    end
+    raise "A unit created across a withdrawal can't be dated after today" if on > today
+    raise "The parent unit was created on #{parent.created_on}" if on < parent.created_on
+
+    ensure_one_rules_each_side!(held, change: "creation")
+    types = { true => held_type!(level_id, held, declared: true), false => held_type!(withdrawn_level_id, held, declared: false) }
+    ensure_fits_held!([ created ], parent_id, held, declared: { unit_id => types[true] }, withdrawn: { unit_id => types[false] })
+    write_held_creation(created, held, types, on:, created_by_id:)
+  end
+
+  # The structure nearest the parent that was withdrawn, or declared again,
+  # on a day a move beneath it holds, with the runs of days it stood declared
+  # (with their rules) or withdrawn (nil). Nil when nothing between moved in
+  # those days and the unit didn't already sit beneath it; the other checks
+  # judge those.
+  def held_across(unit, parent_id, on, until_on)
+    return if parent_id.nil? || @structure_timelines.empty?
+
+    ending = [ until_on, (Date.iso8601(today) + 1).iso8601 ].compact.min
+    within = ->(day) { day > on && day < ending }
+    path = []
+    id = parent_id
+    while id && !path.include?(id)
+      path << id
+      points = @structure_timelines.fetch(id, [])
+      if points.any? { within.(it.first) }
+        start = points.select { it.first <= on }.last or return
+        runs = [ [ on, start.last ], *points.select { within.(it.first) } ]
+        return if runs.all?(&:last) || runs.none?(&:last)
+        return if path.any? { @parents.fetch(it, {}).keys.any?(&within) }
+        return if runs.any? { beneath_on?(unit.unit_id, id, it.first) }
+
+        above = structure_above_on(id, on)
+        return HeldAcross.new(structure_unit_id: id, above:, above_changed_on: changed_above_on(id, above, on, within), runs:, ending:)
+      end
+      return if declared_on?(id, on)
+
+      id = parent_on(id, on)
+    end
+    nil
+  end
+
+  # Whether a structure above the parent was declared, withdrawn or declared
+  # again on a day the move holds. A move held across one that {#held_across} won't
+  # take is left to the checks a move has without a withdrawn conversion,
+  # which name the day. A redefinition alone withdraws nothing.
+  def structure_withdrawn_within?(parent_id, on, until_on)
+    ending = [ until_on, (Date.iso8601(today) + 1).iso8601 ].compact.min
+    seen = []
+    id = parent_id
+    while id && !seen.include?(id)
+      points = [ [ nil, nil ], *@structure_timelines.fetch(id, []) ]
+      return true if points.each_cons(2).any? { |before, point| point.first > on && point.first < ending && before.last.nil? != point.last.nil? }
+      return false if declared_on?(id, on)
+
+      seen << id
+      id = parent_on(id, on)
+    end
+    false
+  end
+
+  # The structure a declaring unit sat in on a day, by the tree as it stood then.
+  def structure_above_on(structure_unit_id, day)
+    seen = [ structure_unit_id ]
+    id = structure_unit_id
+    while (id = parent_on(id, day)) && !seen.include?(id)
+      return id if declared_on?(id, day)
+
+      seen << id
+    end
+    nil
+  end
+
+  # The first day within the span that a unit between the declaring unit and
+  # the structure above moved, or one of them or that structure was declared,
+  # withdrawn or redefined: the rules the withdrawn days answer to may change
+  # then. Changes above that structure leave its rules as they are.
+  def changed_above_on(structure_unit_id, above, on, within)
+    seen = [ structure_unit_id ]
+    id = structure_unit_id
+    days = []
+    while (id = parent_on(id, on)) && !seen.include?(id)
+      days.concat(@structure_timelines.fetch(id, []).map(&:first))
+      break if id == above
+
+      days.concat(@parents.fetch(id, {}).keys)
+      seen << id
+    end
+    days.select(&within).min
+  end
+
+  # As {#moved_across_dated!}, less the parent's changes of type: the
+  # withdrawals the move holds across retyped it, and each day reads the type
+  # it held then.
+  def held_across_dated!(moved, parent_id, from, on)
+    raise "A move into another structure can't be dated after today" if on > today
+
+    parent = @units[parent_id]
+    raise "The parent unit was created on #{parent.created_on}" if on < parent.created_on
+    if (moved_on = @parents.fetch(parent_id, {}).keys.select { it > on }.max)
+      raise "#{parent.name} last changed on #{moved_on}, so date the move then or later"
+    end
+
+    ensure_joined!(moved.first.unit_id, from, on)
+    ensure_unchanged_since!(moved, on)
+  end
+
+  # One conversion says what each type becomes on its side, so every run of
+  # that side must answer to the same rules.
+  def ensure_one_rules_each_side!(held, change: "move")
+    declared = held.runs.select(&:last)
+    if (other = declared.find { it.last.kinds != declared.first.last.kinds })
+      raise "#{structure_label(held.structure_unit_id).upcase_first} had other rules from #{other.first}, " \
+            "so date the #{change} then or later"
+    end
+
+    days = withdrawn_days(held).select { held.above_changed_on.nil? || it < held.above_changed_on }
+    first = days.any? && dated_rules(held.above, days.first).kinds
+    changed = days.find { dated_rules(held.above, it).kinds != first } || held.above_changed_on
+    return unless changed
+
+    raise "The rules above #{structure_label(held.structure_unit_id)} changed on #{changed}, " \
+          "so date the #{change} then or later"
+  end
+
+  # Each type held in the moved subtree, to the type it takes on one side.
+  def held_conversion!(conversion, types, held, declared:)
+    structure_unit_id = declared ? held.structure_unit_id : held.above
+    rules = declared ? held.runs.find(&:last).last : dated_rules(held.above, withdrawn_days(held).first)
+    pairs = conversion.nil? ? {} : conversion_pairs!(conversion)
+    if pairs.values.any? { !rules.kind(it) }
+      raise ArgumentError, "The #{'withdrawn ' unless declared}conversion names a unit type #{structure_label(structure_unit_id)} doesn't hold"
+    end
+    if (mirrored = pairs.find { |from, to| from != to && level_provider(to) != ESPALIA }&.last)
+      raise "#{any_kind_name(mirrored)} comes from #{HrisConfig.provider_label(level_provider(mirrored))}, so no unit here can change to it"
+    end
+    held_runs(held).select { it.last.present? == declared }.each do |start, ending, _|
+      pairs.each do |from, to|
+        next if from == to
+
+        supplier, day = supplied_otherwise(to, ESPALIA, from: start, before: ending)
+        raise "#{any_kind_name(to)} came from #{HrisConfig.provider_label(supplier)} on #{day}, so no unit here can change to it" if day
+      end
+    end
+
+    pairs = types.select { rules.kind(it) }.to_h { [ it, it ] }.merge(pairs) unless declared
+    missing = types - pairs.keys
+    return pairs.slice(*types) if missing.empty?
+
+    run = held.runs.find { it.last.present? == declared }
+    raise "Say what #{missing.map { any_kind_name(it) }.sort.to_sentence} units become while #{structure_label(held.structure_unit_id)} " \
+          "stood #{declared ? 'declared' : 'withdrawn'}, from #{run.first}"
+  end
+
+  # The type a created unit takes on one side, which that side's rules must hold.
+  def held_type!(level_id, held, declared:)
+    structure_unit_id = declared ? held.structure_unit_id : held.above
+    rules = declared ? held.runs.find(&:last).last : dated_rules(held.above, withdrawn_days(held).first)
+    name = held.runs.filter_map { it.last&.kind(level_id)&.name }.first || any_kind_name(level_id)
+    raise "#{name} isn't a unit type of #{structure_label(structure_unit_id)}" unless rules.kind(level_id)
+    if level_provider(level_id) != ESPALIA
+      raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies #{name} units, so no unit here can take it"
+    end
+    held_runs(held).select { it.last.present? == declared }.each do |start, ending, _|
+      if (supplier, day = supplied_otherwise(level_id, ESPALIA, from: start, before: ending))
+        raise "#{HrisConfig.provider_label(supplier)} supplied #{name} units on #{day}, so no unit here can take it"
+      end
+    end
+
+    level_id
+  end
+
+  # Each day of each run, by that day's rules and the type the parent held then.
+  def ensure_fits_held!(moved, parent_id, held, declared:, withdrawn:)
+    unit = moved.first
+    held_runs(held).each do |start, ending, rules|
+      conversion = rules ? declared : withdrawn
+      seated = rules && parent_id == held.structure_unit_id ? nil : parent_id
+      days = [ start, *[ *rule_days, *kind_change_days(parent_id) ].select { it > start && it < ending } ].uniq.sort
+      days.each do |day|
+        ensure_fits!(moved, into: rules || dated_rules(held.above, day),
+                            label: "#{structure_label(rules ? held.structure_unit_id : held.above)} on #{day}",
+                            kind_of: ->(child) { conversion.fetch(child.level_id) },
+                            parent_kind_of: ->(id) { kind_on(id, day) }) { it == unit.parent_id ? seated : it }
+      end
+    end
+  end
+
+  def write_held_move(moved, parent_id, from, held, on:, moved_by_id:, declared:, withdrawn:)
+    unit = moved.first
+    starts_declared = held.runs.first.last.present?
+    move = OrgGraph::Events::UnitMoved.new(data: {
+      unit_id: unit.unit_id, parent_id:, previous_parent_id: unit.parent_id, provider: unit.provider, effective_on: on, moved_by_id:,
+      conversion: starts_declared ? declared : withdrawn, structure_left_id: from,
+      structure_joined_id: held.structure_unit_id
+    })
+    apply(move)
+    held_types = moved.to_h { [ it, it.level_id ] }
+    previous = held_types.transform_keys(&:unit_id)
+    held.runs.each do |start, rules|
+      held_types.each do |child, type|
+        level_id = (rules ? declared : withdrawn).fetch(type)
+        next if previous[child.unit_id] == level_id
+
+        apply(OrgGraph::Events::UnitKindChanged.new(data: {
+          unit_id: child.unit_id, level_id:, previous_level_id: previous[child.unit_id], provider: child.provider,
+          effective_on: start, kind_changed_by_id: moved_by_id, move_id: move.event_id
+        }))
+        previous[child.unit_id] = level_id
+      end
+    end
+  end
+
+  def write_held_creation(created, held, types, on:, created_by_id:)
+    level_id = types[held.runs.first.last.present?]
+    creation = OrgGraph::Events::UnitCreated.new(data: {
+      unit_id: created.unit_id, name: created.name, parent_id: created.parent_id, level_id:, provider: ESPALIA,
+      external_ref: nil, effective_on: on, created_by_id:, structure_held_across_id: held.structure_unit_id
+    })
+    apply(creation)
+    held.runs.drop(1).each do |start, rules|
+      next if types[rules.present?] == level_id
+
+      apply(OrgGraph::Events::UnitKindChanged.new(data: {
+        unit_id: created.unit_id, level_id: types[rules.present?], previous_level_id: level_id, provider: ESPALIA,
+        effective_on: start, kind_changed_by_id: created_by_id, created_id: creation.event_id
+      }))
+      level_id = types[rules.present?]
+    end
+    creation
+  end
+
+  # Each unit's type changes, oldest first. A unit the move didn't retype keeps its type.
+  def held_kinds!(moved, kinds, unit)
+    kinds = kinds.to_h.transform_keys(&:to_s).transform_values do |changes|
+      changes.map { it.to_h.symbolize_keys.merge(effective_on: iso_date(it.to_h.symbolize_keys[:effective_on])) }.sort_by { it[:effective_on] }
+    end
+    left = kinds.keys - moved.map(&:unit_id)
+    raise "#{left.map { @units[it]&.name || it }.sort.to_sentence} no longer sits beneath #{unit.name}" if left.any?
+
+    kinds
+  end
+
+  # As {#moved_across_dated!}, less the type changes being undone: the parent
+  # hasn't changed since, and nothing that moved has, but for those.
+  def held_back_dated!(moved, parent_id, into, on, kinds)
+    if (parent = parent_id && @units[parent_id])
+      raise "The parent unit was created on #{parent.created_on}" if on < parent.created_on
+
+      entered = parent_id == into ? [] : [ *standing_moves(parent_id), *standing_retypes(parent_id) ]
+      raise "#{parent.name} changed on #{entered.max}, so change that back first" if entered.any? { it > on }
+    end
+    ensure_joined!(parent_id, into, on)
+    ensure_declared_by!(into, on)
+    undone = ->(id) { kinds.fetch(id, []).map { it[:effective_on] } }
+    changes = moved.flat_map do |child|
+      [ child.created_on, *standing_moves(child.unit_id), *(standing_retypes(child.unit_id) - undone.(child.unit_id)) ].map { [ it, child ] }
+    end
+    moved_ids = moved.to_set(&:unit_id)
+    changes += placements_ended_after(on).select { moved_ids.include?(it.parent_id) }.select do |placement|
+      day = placement.until_on
+      retired_through?(placement) || moved_on?(placement.unit.unit_id, day) ||
+        [ placement.parent_id, placement.unit.unit_id ].any? { retyped_on?(it, day) && undone.(it).exclude?(day) }
+    end.map { [ it.until_on, it.unit ] }
+    day, changed = changes.select { |changed_on, _| changed_on > on }.max_by { |changed_on, child| [ changed_on, child.name ] }
+    raise "#{changed.name} changed on #{day}, so change that back first" if changed
+  end
+
+  # The days a unit's parent, or its type, took a new value. A change changed
+  # back keeps its day in the timeline with the value it replaced, so it no longer counts.
+  def standing_moves(unit_id) = @parents.fetch(unit_id, {}).keys.select { moved_on?(unit_id, it) }
+
+  def standing_retypes(unit_id) = @unit_kinds.fetch(unit_id, {}).keys.select { retyped_on?(unit_id, it) }
+
+  def moved_on?(unit_id, day) = parent_on(unit_id, day) != parent_on(unit_id, (Date.iso8601(day) - 1).iso8601)
+
+  def retyped_on?(unit_id, day) = kind_on(unit_id, day) != kind_on(unit_id, (Date.iso8601(day) - 1).iso8601)
+
+  def retired_through?(placement)
+    retired_on = placement.unit.retired_on
+    retired_on.present? && placement.until_on == (Date.iso8601(retired_on) + 1).iso8601
+  end
+
+  # Each run as its first day, the day after its last, and its rules.
+  def held_runs(held)
+    held.runs.each_with_index.map { |(start, rules), index| [ start, held.runs[index + 1]&.first || held.ending, rules ] }
+  end
+
+  def withdrawn_rules(held, parent_id)
+    rules = dated_rules(held.above, withdrawn_days(held).first)
+    kind_ids = rules.kinds.map(&:id)
+    WithdrawnRules.new(rules:, changeable_kind_ids: kind_ids.select { level_provider(it) == ESPALIA },
+                       fitting_kind_ids: kind_ids.select { fits_every_withdrawn_day?(it, parent_id, held) })
+  end
+
+  # The days {#ensure_fits_held!} checks a withdrawn run on.
+  def fits_every_withdrawn_day?(kind_id, parent_id, held)
+    held_runs(held).reject(&:last).all? do |start, ending, _|
+      [ start, *[ *rule_days, *kind_change_days(parent_id) ].select { it > start && it < ending } ].all? do |day|
+        rules = dated_rules(held.above, day)
+        parent_id ? rules.allows?(kind_id, beneath: kind_on(parent_id, day)) : rules.may_be_top?(kind_id)
+      end
+    end
+  end
+
+  def withdrawn_days(held)
+    held_runs(held).reject(&:last).flat_map { |start, ending, _| [ start, *rule_days.select { it > start && it < ending } ] }.uniq.sort
   end
 
   # The move can't predate the unit joining the structure it leaves, the
@@ -1412,14 +2079,16 @@ class OrgGraph::StructureAggregate
     ensure_joined!(moved.first.unit_id, from, on)
     ensure_joined!(parent_id, into, on)
     ensure_declared_by!(into, on)
+    ensure_unchanged_since!(moved, on)
+    on
+  end
 
+  def ensure_unchanged_since!(moved, on)
     day, changed = last_change_after(on, moved)
     if (later = moved.select { it.changed_on > (day || on) }.max_by { [ it.changed_on, it.name ] })
       day, changed = later.changed_on, later
     end
     raise "#{changed.name} changed on #{day}, so date the move then or later" if changed
-
-    on
   end
 
   # A merge retires its predecessors into one successor and moves only
@@ -1558,10 +2227,12 @@ class OrgGraph::StructureAggregate
     unit
   end
 
+  def supplied_elsewhere_refusal(unit) = "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there"
+
   def editable_unit!(unit_id, provider)
     unit = live_unit!(unit_id)
     unless require_provider(provider) == unit.provider
-      raise "#{HrisConfig.provider_label(unit.provider)} supplies #{unit.name}; change it there"
+      raise supplied_elsewhere_refusal(unit)
     end
 
     unit
@@ -1569,6 +2240,32 @@ class OrgGraph::StructureAggregate
 
   def level_provider(level_id)
     @level_providers.fetch(level_id, ESPALIA)
+  end
+
+  # Each type must have come from Espalia on every day from the change's
+  # date, up to `before` when the unit holds it only until then. A refusal
+  # names the earliest such day across every type.
+  def ensure_espalia_since!(level_ids, on, before: nil)
+    return unless on
+
+    supplied = level_ids.filter_map { |level_id| supplied_otherwise(level_id, ESPALIA, from: on, before:)&.then { [ level_id, *it ] } }
+    level_id, supplier, day = supplied.min_by(&:last)
+    raise "#{any_kind_name(level_id)} came from #{HrisConfig.provider_label(supplier)} on #{day}, so no unit here can change to it" if day
+  end
+
+  # The first day from `from` that a type came from anyone but `provider`, by
+  # its dated values: up to `before`, or through today when nil.
+  #
+  # @return [Array(String, String), nil] that provider and day
+  def supplied_otherwise(level_id, provider, from:, before: nil)
+    points = @kind_timelines.fetch(level_id, [])
+    held = points.select { it.first <= from }.last&.then { [ from, it.last ] }
+    later = points.select { it.first > from && (before.nil? || it.first < before) }
+    [ held, *later ].compact.each do |day, kind|
+      supplier = kind&.fetch(:provider, nil) || ESPALIA
+      return [ supplier, day ] unless supplier == provider
+    end
+    nil
   end
 
   # A unit retiring with others may still hold sub-units among them; those
@@ -1582,6 +2279,46 @@ class OrgGraph::StructureAggregate
     end
 
     unit
+  end
+
+  # A succession's successors carry on from the unit, so bringing it back
+  # would leave two units doing one job.
+  def reinstatable_unit!(unit_id, retirement_id)
+    unit = @units[require_id(unit_id, "Unit id")] or raise UnitUnavailable.new("Unit not found")
+    raise "#{unit.name} isn't retired" unless unit.retired
+    raise "This isn't #{unit.name}'s latest retirement" unless @retirements.dig(unit.unit_id, :event_id) == retirement_id
+    raise "#{unit.name} was retired through a succession, so it can't come back" if @retirements.dig(unit.unit_id, :succession_id)
+    raise supplied_elsewhere_refusal(unit) unless unit.provider == ESPALIA
+    if (refusal = supplied_since_retirement_refusal(unit.unit_id))
+      raise refusal
+    end
+    if !kind_home(unit.level_id) || kind_since_retirement(unit).any? { it.last.nil? }
+      raise "#{unit.name}'s unit type has been removed, so #{unit.name} can't come back"
+    end
+    if (parent = unit.parent_id && @units[unit.parent_id])&.retired
+      raise retired_parent_refusal(parent)
+    end
+
+    unit
+  end
+
+  # A retired parent comes back only the way it went.
+  def retired_parent_refusal(parent)
+    retirement = @retirements.fetch(parent.unit_id, {})
+    provider = retirement[:provider] || ESPALIA
+    if retirement[:succession_id]
+      "#{parent.name} was retired through a succession, so it can't come back"
+    elsif provider != ESPALIA
+      "#{HrisConfig.provider_label(provider)} retired #{parent.name}, so it can't come back"
+    else
+      "#{parent.name} is retired too, so change its retirement back first"
+    end
+  end
+
+  # The type's dated values from the one in force on the retirement date on.
+  def kind_since_retirement(unit)
+    points = @kind_timelines.fetch(unit.level_id, [])
+    points.drop(points.rindex { it.first <= unit.retired_on } || 0)
   end
 
   def handed_over(unit, provider, external_ref, effective_on, handed_over_by_id, field:, previous_field:)
@@ -1606,20 +2343,22 @@ class OrgGraph::StructureAggregate
 
         withdrawn_on = last
       end
-      apply(withdrawal(unit, conversion: {}, effective_on: withdrawn_on, withdrawn_by_id: retired_by_id))
+      withdrawn = withdrawal(unit, conversion: {}, effective_on: withdrawn_on, withdrawn_by_id: retired_by_id)
+      apply(withdrawn)
     end
-    apply(retirement(unit, effective_on:, retired_by_id:, **succession))
+    apply(retirement(unit, effective_on:, retired_by_id:, withdrawal_id: withdrawn&.event_id, **succession))
   end
 
-  def retirement(unit, effective_on:, retired_by_id:, succession_id: nil, successor_ids: nil)
+  def retirement(unit, effective_on:, retired_by_id:, withdrawal_id:, succession_id: nil, successor_ids: nil, changed_back_id: nil)
     OrgGraph::Events::UnitRetired.new(data: {
       unit_id: unit.unit_id,
       provider: unit.provider,
       effective_on: effective_on,
       retired_by_id: retired_by_id,
       succession_id: succession_id,
-      successor_ids: successor_ids
-    })
+      successor_ids: successor_ids,
+      withdrawal_id: withdrawal_id
+    }.merge(changed_back_id ? { changed_back_id: } : {}))
   end
 
   # Every unit the given ones carry on from, however far back.
@@ -1740,7 +2479,113 @@ class OrgGraph::StructureAggregate
   # so it can't be dated as retired while it still held one.
   def touch(unit_id, effective_on)
     unit = @units[unit_id]
-    unit.changed_on = [ unit.changed_on, effective_on ].max if unit
+    return unless unit
+
+    unit.changed_on = [ unit.changed_on, effective_on ].max
+    touches = @touches[unit_id] ||= [ unit.created_on, [] ]
+    if @applying
+      wrote(unit_id)
+      touches.last << [ @applying, effective_on ]
+    else
+      touches[0] = [ touches.first, effective_on ].max
+    end
+  end
+
+  # A move into or out of a structure dates its last change, so a withdrawn move's day leaves it with the move.
+  def structure_changed(unit_id, effective_on)
+    @structure_changed_on[unit_id] = [ @structure_changed_on[unit_id], effective_on ].compact.max
+    changes = @structure_changes[unit_id] ||= [ nil, [] ]
+    changes.last << [ @applying, effective_on ]
+    wrote(unit_id) if @applying
+  end
+
+  def write_parent(unit_id, effective_on, parent_id)
+    (@parent_writes[unit_id] ||= []) << [ @applying, effective_on, parent_id ]
+    wrote(unit_id) if @applying
+    (@parents[unit_id] ||= {})[effective_on] = parent_id
+    @units[unit_id].parent_id = @parents[unit_id].max_by(&:first).last
+  end
+
+  def write_kind(unit_id, effective_on, level_id)
+    (@kind_writes[unit_id] ||= []) << [ @applying, effective_on, level_id ]
+    wrote(unit_id) if @applying
+    (@unit_kinds[unit_id] ||= {})[effective_on] = level_id
+    @units[unit_id].level_id = @unit_kinds[unit_id].max_by(&:first).last
+  end
+
+  # Each change keeps its date, the change it changes back, whether it stands withdrawn and its place in the log. The
+  # changes traced to one change form its chain, indexed so a change back reworks only its own.
+  def log_change(event)
+    on, changed_back_id = event.data.values_at(:effective_on, :changed_back_id)
+    @changes[@applying] = [ on, changed_back_id, false, @changes.size ]
+    (@changed_back[changed_back_id] ||= []) << @applying if @changes.key?(changed_back_id)
+  end
+
+  def wrote(unit_id) = (@written[@applying] ||= Set.new) << unit_id
+
+  # Each change keeps its writes, and each unit they touched reads from the rest.
+  def withdraw_traced(id)
+    on, changed_back_id = @changes[id]
+    settle(chain_root(id)) if withdraws?(changed_back_id, on)
+  end
+
+  # Checks a change back that withdraws its changes against the structure as it reads with only those changes left of
+  # their chains, so its own day is the last one and it still has a value to change back. A refused change back, or one
+  # that writes nothing, leaves the marks as they were.
+  def as_withdrawn(changed_back_ids, on)
+    changed_back_ids = changed_back_ids.select { withdraws?(it, on) }
+    return yield if changed_back_ids.empty?
+
+    roots = changed_back_ids.map { chain_root(it) }.uniq
+    begin
+      roots.each { settle(it, pending: changed_back_ids.map { [ Object.new, on, it ] }, keep: changed_back_ids) }
+      yield
+    ensure
+      roots.each { settle(it) }
+    end
+  end
+
+  def settle(root, pending: [], keep: [])
+    ids = chain(root).sort_by { @changes.dig(it, 3) }
+    withdrawn = OrgGraph::Withdrawal.withdrawn(ids.map { [ it, *@changes[it].first(2) ] } + pending, keep:)
+    mark_withdrawn(ids.select { withdrawn.include?(it) != @changes.dig(it, 2) })
+  end
+
+  def mark_withdrawn(flipped)
+    return if flipped.empty?
+
+    flipped.each { @changes[it][2] = !@changes.dig(it, 2) }
+    units = flipped.flat_map { @written.fetch(it, []).to_a }.uniq
+    units.each { rewrite_unit(it) if @units.key?(it) }
+    units.each do |unit_id|
+      steady, moves = @structure_changes[unit_id]
+      next unless moves
+
+      @structure_changed_on[unit_id] = [ steady, *moves.reject { @changes.dig(it.first, 2) }.map(&:last) ].compact.max
+    end
+  end
+
+  def chain_root(id)
+    id = @changes.dig(id, 1) while @changes.key?(@changes.dig(id, 1))
+    id
+  end
+
+  def chain(id) = [ id, *@changed_back.fetch(id, []).flat_map { chain(it) } ]
+
+  def withdraws?(changed_back_id, on)
+    original = changed_back_id && @changes[changed_back_id]
+    original && OrgGraph::Withdrawal.withdraws?(on, original.first)
+  end
+
+  def rewrite_unit(unit_id)
+    unit = @units[unit_id]
+    standing = ->(log) { log.fetch(unit_id, []).reject { @changes.dig(it.first, 2) } }
+    @parents[unit_id] = standing.(@parent_writes).to_h { |_, on, parent_id| [ on, parent_id ] }
+    @unit_kinds[unit_id] = standing.(@kind_writes).to_h { |_, on, level_id| [ on, level_id ] }
+    unit.parent_id = @parents[unit_id].max_by(&:first)&.last
+    unit.level_id = @unit_kinds[unit_id].max_by(&:first)&.last || unit.level_id
+    steady, traced = @touches.fetch(unit_id, [ unit.created_on, [] ])
+    unit.changed_on = [ steady, *traced.reject { @changes.dig(it.first, 2) }.map(&:last) ].max
   end
 
   def dated_after_creation(unit, effective_on)

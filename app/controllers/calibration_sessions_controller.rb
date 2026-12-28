@@ -172,6 +172,7 @@ class CalibrationSessionsController < ApplicationController
       can_start: @session.draft? && policy(@session).start?,
       can_close: !@session.closed? && policy(@session).close?,
       session_log: session_log,
+      log_open: log_panel_open?(:session),
       can_note: @session.started? && policy(@session).flag_expectation?,
       can_rename: policy(@session).rename?,
       can_restore: @session.archived? && policy(@session).unarchive?,

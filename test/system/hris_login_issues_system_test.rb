@@ -20,7 +20,7 @@ class HrisLoginIssuesSystemTest < ApplicationSystemTestCase
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|
     should "list the person whose sign-in waits to be settled, at #{viewport}" do
-      page.driver.browser.manage.window.resize_to(*size)
+      resize_page_to(*size)
       sign_in_as(@admin_user)
 
       visit tenant_integration_path("hris")

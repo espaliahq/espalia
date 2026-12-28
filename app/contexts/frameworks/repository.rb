@@ -72,6 +72,19 @@ class Frameworks::Repository
     with_fresh_role_scopes { write_framework(framework_id, &block) }
   end
 
+  # Loads the framework aggregate to read, taking no write guard, so it
+  # serves while a rebuild holds the stream. Inside a {#batch} for the same
+  # framework it returns the batch's in-memory aggregate, as {#with_framework} would.
+  #
+  # @param framework_id [String] UUID of the framework
+  # @return [Frameworks::Aggregate]
+  def read_framework(framework_id)
+    batch = self.class.current_batch
+    return batch[:aggregate] if batch && batch[:framework_id] == framework_id
+
+    @repository.load(Frameworks::Aggregate.new, EventStreamNaming.framework_stream(framework_id))
+  end
+
   # Unit-of-work for bulk writes (seeding, imports): loads the aggregate
   # ONCE, lets every {#with_framework} call inside the block — from any
   # handler/repository instance on this thread — reuse it, then stores all

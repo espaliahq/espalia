@@ -46,6 +46,19 @@ class TenantUserTest < ActiveSupport::TestCase
     end
   end
 
+  context "destroying a membership" do
+    should "tell the admin left behind that they are the only one" do
+      ada, bo = ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant))
+        [ :admin, :admin ].map { create(:tenant_user, tenant: @tenant, role: it, person: create(:person, tenant: @tenant)) }
+      end
+
+      ActsAsTenant.with_tenant(@tenant) { bo.destroy! }
+
+      assert_equal ada.user_id, ActsAsTenant.with_tenant(@tenant) { HrisSyncIssue.find_by!(kind: "one_admin").user_id }
+    end
+  end
+
   context ".admitted" do
     # LEAVER_ADDRESS asks only whether a leaver holds a login's address. It
     # can skip asking whether someone admitted holds it too because this index
@@ -57,6 +70,32 @@ class TenantUserTest < ActiveSupport::TestCase
       assert index.unique, "TenantUser.admitted depends on that index being unique"
       assert_equal "tenant_id, lower((email)::text)", index.columns
       assert_nil index.where, "TenantUser.admitted depends on that index covering every person"
+    end
+
+    # PersonlessMemberships#end_refused! asks the same question of an address
+    # the login has already left, so the two must agree on every person.
+    should "judge each person as PersonlessMemberships::LEAVER_AT does for the login's address" do
+      other = create(:tenant)
+      people = {
+        "a leaver" => [ true, @tenant, { status: "inactive" } ],
+        "a leaver in another case" => [ true, @tenant, { status: "inactive", email: "PAT@EXAMPLE.COM" } ],
+        "someone admitted" => [ false, @tenant, { status: "active" } ],
+        "a leaver in another tenant" => [ false, other, { status: "inactive" } ],
+        "a leaver at another address" => [ false, @tenant, { status: "inactive", email: "someone@example.com" } ]
+      }
+      leaver_at = PersonlessMemberships.const_get(:LEAVER_AT)
+
+      people.each do |name, (refused, tenant, attributes)|
+        TenantUser.transaction do
+          login = create(:user, email: "pat@example.com")
+          membership = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: login, person: nil) }
+          ActsAsTenant.with_tenant(tenant) { create(:person, tenant:, **{ email: "pat@example.com" }.merge(attributes)) }
+          scope = TenantUser.unscoped.where(id: membership.id)
+
+          assert_equal [ refused, refused ], [ scope.where(TenantUser::LEAVER_ADDRESS).exists?, scope.where(leaver_at, login.email).exists? ], name
+          raise ActiveRecord::Rollback
+        end
+      end
     end
   end
 
@@ -204,15 +243,15 @@ class TenantUserTest < ActiveSupport::TestCase
 
       should "keep the link and report it when recording fails" do
         failing = Object.new
-        def failing.record_person(*, **) = raise("hibob supplies title; change it there")
+        def failing.record_person(*, **) = raise("HiBob supplies title; change it there")
         reported = []
 
-        Rails.error.stub(:report, ->(error, **) { reported << error.message }) do
+        Rails.error.stub(:report, ->(error, **) { reported << error.message unless error.is_a?(HrisSyncIssue::NoAdmin) }) do
           OrgGraph::CommandHandler.stub(:new, failing) { assert_equal @existing, @tenant_user.ensure_person! }
         end
 
         assert_equal @existing.id, @tenant_user.reload.person_id
-        assert_equal [ "hibob supplies title; change it there" ], reported
+        assert_equal [ "HiBob supplies title; change it there" ], reported
         assert_empty person_stream(@existing)
       end
 

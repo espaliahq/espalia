@@ -49,6 +49,30 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
     assert_equal @e6.level_id, held(@ada).level_id
   end
 
+  should "apply a level synced on the tenant's today while UTC is still on the day before" do
+    reconcile(@ada)
+    local_today = Date.current + 3
+    @tenant.update!(time_zone: "Pacific/Auckland")
+
+    travel_to(Time.utc(local_today.year, local_today.month, local_today.day) - 11.hours) do
+      as_tenant { @people.change_level(@ada.id, "6", provider: "hibob", effective_on: local_today) }
+
+      assert_equal %i[change_level], reconcile(@ada)
+    end
+  end
+
+  should "not apply a level dated after the tenant's today though UTC has reached it" do
+    reconcile(@ada)
+    local_today = Date.current + 3
+    @tenant.update!(time_zone: "Pacific/Honolulu")
+
+    travel_to(Time.utc(local_today.year, local_today.month, local_today.day) + 32.hours) do
+      as_tenant { @people.change_level(@ada.id, "6", provider: "hibob", effective_on: local_today + 1) }
+
+      assert_empty reconcile(@ada)
+    end
+  end
+
   should "read the level label as a decimal number" do
     as_tenant do
       create(:framework_level, role_id: @e_role.role_id, ordinal: 8, code: "E8", title: "Principal SWE")
@@ -111,6 +135,32 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
     as_tenant do
       assert_not PersonFrameworkAssignment.exists?(person_id: @ada.id)
       assert_not AssessmentCycleEnrollment.active.exists?(person_id: @ada.id)
+    end
+  end
+
+  should "enroll a returner again only in the open cycle of the framework they return to" do
+    reconcile(@ada)
+    as_tenant do
+      other = create(:framework_state)
+      other_role = create(:framework_role, code: "D", name: "Designer")
+      other_level = create(:framework_level, role_id: other_role.role_id, ordinal: 1, code: "D1", title: "Designer")
+      @development.assign_to_framework(@ada.id, other.framework_id, other_role.role_id, other_level.level_id)
+      cycles = AssessmentCycles::CommandHandler.new
+      @returned_to, @not_returned_to = [ @framework, other ].map do |framework|
+        SecureRandom.uuid_v7.tap do |cycle_id|
+          cycles.define_cycle(cycle_id, framework.framework_id, "Q1", "regular", 1)
+          cycles.enroll(cycle_id, @ada.id)
+        end
+      end
+      @people.leave(@ada.id, provider: "hibob", effective_on: "2026-06-30")
+    end
+    assert_equal %i[withdraw withdraw unassign unassign], reconcile(@ada)
+
+    as_tenant { @people.return_to_work(@ada.id, provider: "hibob", effective_on: "2026-09-01") }
+    assert_equal %i[assign], reconcile(@ada)
+    as_tenant do
+      assert_equal [ @returned_to ], AssessmentCycleEnrollment.active.where(person_id: @ada.id).pluck(:cycle_id)
+      assert AssessmentCycleEnrollment.withdrawn.exists?(person_id: @ada.id, cycle_id: @not_returned_to)
     end
   end
 
@@ -255,6 +305,17 @@ class OrgGraph::PersonDevelopmentFeedTest < ActiveSupport::TestCase
 
       assert_equal({ errors: 1 }, counts)
       as_tenant { assert_equal "6", OrgGraph::Repository.new.load_person(@ada.id).fact(:level) }
+    end
+
+    should "count an event whose tenant cannot be found" do
+      event = OrgGraph::Events::LevelChanged.new(data: { person_id: SecureRandom.uuid },
+                                                 metadata: { tenant_id: SecureRandom.uuid })
+
+      counts = OrgGraph::SyncHandlers::PersonDevelopmentFeed.tally do
+        OrgGraph::SyncHandlers::PersonDevelopmentFeed.new.call(event)
+      end
+
+      assert_equal({ errors: 1 }, counts)
     end
 
     should "bring a manager change made during a rebuild to the stream once the rebuild ends" do

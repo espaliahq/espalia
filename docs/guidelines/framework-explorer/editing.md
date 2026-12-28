@@ -434,7 +434,7 @@ Two more things fall out of the cluster rule itself:
   pencil — is marked **`standalone`** and stays visible instead: hiding it there
   would make it unreachable on touch rather than relocating it. The invariant
   (every `inline` control shares its cluster with a `kebab`) is pinned by
-  `explorer_menu_system_test.rb`, because `resize_to` cannot flip
+  `explorer_menu_system_test.rb`, because `resize_page_to` cannot flip
   `pointer: coarse` and no viewport test would catch a violation.
 - **A menu item that opens a modal names its focus-return target.** The item is
   destroyed with the menu, so the dialog has no surviving invoker to hand focus

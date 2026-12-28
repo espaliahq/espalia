@@ -459,4 +459,13 @@ class OrgGraph::AuthorizationTest < ActiveSupport::TestCase
     tenant_user = create(:tenant_user, tenant: @tenant, user:, person:, role:, org_graph_editor:)
     AuthorizationContext.new(user:, tenant_user:, person:)
   end
+
+  context ".structure_refusal" do
+    should "write the possessive of a unit's name the way it is spoken" do
+      payments, product = [ @payments_id, @product_id ].map { OrgUnit.find(it) }
+
+      assert_match "You can change Payments' structure if you own Payments", OrgGraph::Authorization.structure_refusal(payments)
+      assert_match "You can change Product's structure if you own Product", OrgGraph::Authorization.structure_refusal(product)
+    end
+  end
 end

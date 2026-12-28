@@ -112,7 +112,7 @@ class UserMenuSystemTest < ApplicationSystemTestCase
     setup { emulate_os_scheme("dark") }
     teardown do
       emulate_os_scheme("light")
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
     end
 
     should "paint the chosen scheme at once, keep it on reload, and follow the OS again on Auto" do
@@ -169,7 +169,7 @@ class UserMenuSystemTest < ApplicationSystemTestCase
       assert_checked_scheme "Dark"
       assert_saved_scheme "dark"
       assert_selector "#user-menu [role='group'][aria-labelledby='color-scheme-label']"
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       screenshot("mobile_open")
       assert_selector "#user-menu [role='menuitemradio']", count: 3, visible: true
       assert_equal "Appearance", evaluate_script("document.getElementById('color-scheme-label').textContent")

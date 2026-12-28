@@ -43,6 +43,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
         details
         owners
         members
+        sub_units
         structure
         reshape
       end
@@ -354,6 +355,16 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
         reshape_link("Give it its own structure", new_tenant_org_unit_structure_declaration_path(@unit, on: @effective_on, **compared),
                      label: "Give #{@unit.name} its own structure")
       end
+    end
+  end
+
+  def sub_units
+    return unless @rights.create_beneath?
+
+    section(aria: { labelledby: "org-unit-sub-units" }, class: "space-y-3 border-t border-default pt-4") do
+      h3(id: "org-unit-sub-units", class: "text-sm font-semibold text-default") { "Sub-units" }
+      reshape_link("Add a unit beneath",
+                   new_tenant_org_unit_creation_path(parent_id: @unit.id, on: @effective_on, **compared))
     end
   end
 

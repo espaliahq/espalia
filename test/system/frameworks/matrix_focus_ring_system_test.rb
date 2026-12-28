@@ -61,7 +61,7 @@ class Frameworks::MatrixFocusRingSystemTest < ApplicationSystemTestCase
   ].each do |viewport|
     context "the grid focus ring on #{viewport[:name]}" do
       setup do
-        page.driver.browser.manage.window.resize_to(*viewport[:size])
+        resize_page_to(*viewport[:size])
         visit edit_framework_path(@framework_id)
         assert_text "Edit mode"
       end
@@ -108,7 +108,7 @@ class Frameworks::MatrixFocusRingSystemTest < ApplicationSystemTestCase
   # that half of the URL — so without an explorer-side read the pane would show
   # a breadcrumb and a clear × for a focus the grid never marked.
   context "a focus deep link" do
-    setup { page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE) }
+    setup { resize_page_to(*DESKTOP_SIZE) }
 
     should "ring the capability it points at, and name it in the pane" do
       visit edit_framework_path(@framework_id, focus: "capability",
@@ -133,7 +133,7 @@ class Frameworks::MatrixFocusRingSystemTest < ApplicationSystemTestCase
   # than left to the deep-link cases, which only cover the initial hydration.
   context "after the matrix frame reloads" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
     end
@@ -154,7 +154,7 @@ class Frameworks::MatrixFocusRingSystemTest < ApplicationSystemTestCase
 
   context "the activity pane's focus breadcrumb" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
     end

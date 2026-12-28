@@ -7,12 +7,14 @@ class Tenant::OrgGraphSettings::LevelHandoversControllerTest < ActionDispatch::I
 
   FakeAdapter = Struct.new(:values, :fields) do
     def provider_name = "hibob"
+    include Hris::SelectableField
+
     def catalogue_id(field_id) = field_id
     def field_catalogue = fields
     def read_field(_field_id, kind:, alongside: nil) = values
   end
 
-  TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list,
+  TEAM = Hris::Field.new(id: "work.team", name: "Team", kind: :list, category: "work", field_type: "list",
                          values: [ Hris::Field::Value.new(id: "7", name: "Payments"), Hris::Field::Value.new(id: "8", name: "Search") ])
 
   setup do

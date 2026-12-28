@@ -59,7 +59,7 @@ class OrgGraph::ForgettingFactWriteLockingTest < ActiveSupport::TestCase
 
     assert_equal :committed, erase
     # The erase clears the HRIS id, so the HRIS no longer supplies the title.
-    assert_equal "espalia supplies title; change it there", title
+    assert_equal "Espalia supplies title; change it there", title
     assert Person.unscoped.find(@person.id).forgotten?
     assert_equal [ OrgGraph::Events::PersonForgotten ], stream_events.select { [ OrgGraph::Events::TitleChanged, OrgGraph::Events::PersonForgotten ].include?(it.class) }.map(&:class)
   end

@@ -76,6 +76,20 @@ class Operations::OrgGraph::AsOfTest < ActiveSupport::TestCase
     assert_equal 1, result[:people_count]
   end
 
+  should "hold a retired unit and its members up to its last day, and after it once the retirement is changed back" do
+    travel_to Time.zone.parse("2026-03-10 09:00")
+    as_tenant do
+      OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "retire-payments").retire_unit(@payments, effective_on: "2026-03-01")
+    end
+    members = ->(date) { call(date:)[:units].to_h { [ it[:name], it[:member_count] ] }["Payments"] }
+
+    assert_equal [ 1, 1, nil ], [ members.("2026-02-28"), members.("2026-03-01"), members.("2026-03-02") ]
+
+    as_tenant { OrgGraph::ChangeBackHandler.new(actor: @context).change_back_group("retire-payments") }
+
+    assert_equal [ 1, 1, 1 ], [ members.("2026-02-28"), members.("2026-03-01"), members.("2026-03-02") ]
+  end
+
   should "refuse a unit not live on the date, and a malformed date" do
     assert_raises(Operations::Base::ParameterError) { call(date: "2025-12-31", unit_id: @engineering) }
     assert_raises(Operations::Base::ParameterError) { call(date: "2026-02-30") }

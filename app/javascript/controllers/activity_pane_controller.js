@@ -79,8 +79,7 @@ export default class extends BaseController {
     fitViewport: { type: Boolean, default: false },
     // Set by `Kit::SidePanel`. Beside the page the pane adds no history
     // entries; below lg its overlay acts as a screen of its own: Back and
-    // Escape close it, and focus moves in. Off, each toggle pushes an entry,
-    // as the calibration log panes still expect until they move onto the Kit.
+    // Escape close it, and focus moves in. Off, each toggle pushes an entry.
     screen: { type: Boolean, default: false },
     // Below lg, start closed unless the URL or cookie chose, and follow the
     // width while neither has. A tap on a link or submit outside the overlay

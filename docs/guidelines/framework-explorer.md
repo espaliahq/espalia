@@ -469,9 +469,9 @@ The matrix uses a precise z-index hierarchy for sticky elements:
 
 | Element | Position | z-index | Purpose |
 |---------|----------|---------|---------|
-| Corner cell ("Capability") | `sticky top-0 left-0` | `z-20` | Always visible at intersection |
-| Column headers (levels) | `sticky top-0` | `z-10` | Visible when scrolling vertically |
-| Category headers | `sticky` + `.mx-cat-row` (`top: var(--matrix-header-h)`) | `z-[5]` | Below column headers, above data |
+| Corner cell ("Capability") | `sticky` + `.mx-head` (`top: 0`) `left-0` | `z-20` | Always visible at intersection, except on a [short page](#short-page-sticky) |
+| Column headers (levels) | `sticky` + `.mx-head` (`top: 0`) | `z-10` | Visible when scrolling vertically, except on a [short page](#short-page-sticky) |
+| Category headers | `sticky` + `.mx-cat-row` (`top: var(--matrix-header-h)`) | `z-[5]` | Below column headers, above data, except on a [short page](#short-page-sticky) |
 | Left column (capability name) | `sticky left-0` | `z-[2]` | Visible when scrolling horizontally |
 
 **Every sticky cell must be OPAQUE in both themes (NON-NEGOTIABLE).** A sticky cell is a mask — content scrolls underneath it — so a translucent background (`bg-…/NN`) or a missing one lets that content render straight through. This applies to hover and focus variants too, not just the base class. Where the design wants a tint, use the **opaque composite** (the literal hex of that tint over the surface behind it) rather than the translucent token, so the cell looks identical but actually masks; derive it by compositing in the browser, not by eye, and record the token + surface at the call site. The shared right-edge treatment and the full rationale live in [`concerns/sticky_column.rb`](../../app/views/frameworks/explorer/concerns/sticky_column.rb) — see Hard-Won Lesson 24.
@@ -509,6 +509,17 @@ controller is no worse than before. Two rules for anything added here:
   reports correctly.
 - **Re-observe on frame load.** Both measured elements live inside the matrix
   Turbo Frame, so every filter change replaces them.
+
+<a id="short-page-sticky"></a>
+**On a short page the header and band scroll away ([#849](https://github.com/espaliahq/espalia/issues/849)).** Below
+`(max-height: 40rem) and (max-width: 48rem)` (an upright phone once the browser
+takes its share) or `(max-height: 30rem)` at any width (a phone on its side, or
+any window that short), `.mx-head` and `.mx-cat-row` take `top: auto` and the
+row's `scroll-margin-top` drops to 8 px. There the stack would have left the
+grid under 200 px. The capability column keeps `left-0`, and a laptop window
+taller than 30rem keeps the whole stack. `#stickyStackBottom` needs no branch:
+the unstuck header and band sit above the row in normal flow, so the nudge the
+guard computes is zero or less and it leaves the row where it landed.
 
 **Single scroll container.** The only scroll container is `main_pane` in `show_view.rb` (`flex-1 overflow-auto`, tagged `data-matrix-target="scrollContainer"`). The `<table>` must be rendered as a direct child of the turbo-frame inside it — do NOT wrap it in `overflow-x-auto` (or any `overflow-*`) divs. CSS `position: sticky` anchors to the nearest scrolling ancestor, so a nested overflow wrapper silently captures the anchor and breaks vertical stickiness (see Hard-Won Lesson 11).
 

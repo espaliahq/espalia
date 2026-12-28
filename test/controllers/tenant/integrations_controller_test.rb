@@ -153,6 +153,194 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
       assert_select "#sync-issues", count: 0
     end
 
+    should "say what the absence brake held, beside the day the sync last ran, and never the people digest" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                           people_digest: "f" * 64, today: Date.new(2026, 12, 1))
+      end
+
+      get tenant_integration_path("hris")
+
+      assert_select "#leavings-held", text: /7 of 40 employed people would have left at once/
+      assert_select "#leavings-held", text: /keeps their access/
+      assert_select "dt", text: "Last synced"
+      assert_not_includes response.body, "f" * 64
+    end
+
+    should "show no held leavings while the brake holds nothing" do
+      get tenant_integration_path("hris")
+
+      assert_select "#leavings-held", count: 0
+    end
+
+    should "show no held leavings once the HRIS sync is off, as no sync will let them through" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, today: Date.new(2026, 12, 1))
+      end
+      @tenant.hris_config.sync_enabled = false
+      @tenant.save!
+
+      get tenant_integration_path("hris")
+
+      assert_select "#leavings-held", count: 0
+    end
+
+    context "GET /integrations/hris while leavings are held" do
+      setup do
+        @tenant.update!(org_graph_people_projected_at: Time.current, person_development_fed_at: Time.current)
+        @hold = ActsAsTenant.with_tenant(@tenant) do
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                             people_digest: "f" * 64, today: Date.new(2026, 12, 1))
+        end
+      end
+
+      should "offer a confirmation that spells out what marking them as left takes away, bound to the hold" do
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held button", text: "Let these leavings through"
+        assert_select "#confirm-leavings" do
+          assert_select "*", text: /7 people will be marked as left\./
+          assert_select "*", text: /They lose sign-in and MCP access, are withdrawn from cycles and unassigned from frameworks, and their team memberships end\./
+          assert_select "*", text: /If the HRIS later shows them employed, they come back without their teams\. They rejoin an open cycle only in the framework their job title maps to\./
+          assert_select "form[action='#{tenant_hris_leavings_confirmation_path}'][method=post]"
+          { hold_id: @hold.id, would_leave: 7, employed: 40, missing: 4, inactive: 3, first_seen_on: "2026-12-01",
+            held_version: @hold.held_version }.each do |key, value|
+            assert_select "input[type=hidden][name='hris_leavings_confirmation[#{key}]'][value='#{value}']"
+          end
+          assert_select "button[type=submit]", text: "Mark 7 people as left"
+        end
+      end
+
+      should "show who confirmed the hold and when, in place of the confirmation" do
+        ActsAsTenant.with_tenant(@tenant) do
+          ada = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, name: "Ada Admin"))
+          travel_to(Time.zone.parse("2026-12-02 10:00")) { HrisLeavingsConfirmation.confirm!(@hold, user_id: ada.user_id) }
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /Ada Admin confirmed these leavings on 2 Dec 2026\. The next sync marks the 7 people as left if HiBob still shows the same people\./
+        assert_select "#confirm-leavings", count: 0
+      end
+
+      should "offer the confirmation again, and not name the earlier one, once the hold reads different people" do
+        ActsAsTenant.with_tenant(@tenant) do
+          HrisLeavingsConfirmation.confirm!(@hold, user_id: create(:tenant_user, tenant: @tenant, role: :admin).user_id)
+          HrisSyncIssue.record_leavings_held(provider: "hibob", **@hold.counts.slice(*HrisSyncIssue::HELD_COUNTS).symbolize_keys,
+                                             people_digest: "e" * 64)
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /confirmed these leavings/, count: 0
+        assert_select "#leavings-held button", text: "Let these leavings through"
+      end
+
+      should "name a platform admin with no membership who confirmed the hold only as a platform admin" do
+        platform_admin = create(:user, global_admin: true, email: "pat.platform@example.com")
+        ActsAsTenant.with_tenant(@tenant) do
+          travel_to(Time.zone.parse("2026-12-02 10:00")) do
+            HrisLeavingsConfirmation.confirm!(@hold, user_id: platform_admin.id, as_platform_admin: true)
+          end
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /A platform admin confirmed these leavings on 2 Dec 2026\./
+        assert_not_includes response.body, platform_admin.email
+      end
+
+      should "say a confirmed sync marked only some of the people as left" do
+        ActsAsTenant.with_tenant(@tenant) do
+          ada = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant, name: "Ada Admin"))
+          confirmation, = HrisLeavingsConfirmation.confirm!(@hold, user_id: ada.user_id)
+          confirmation.record_attempt!(correlation_id: "run-1")
+          travel_to(Time.zone.parse("2026-12-03 10:00")) do
+            confirmation.fall_short!(correlation_id: "run-1", counts: @hold.counts.merge("would_leave" => 5, "missing" => 2))
+          end
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held p.font-semibold", text: "Some leavings are still held"
+        assert_select "#leavings-held", text: /Since \d+ \w+ \d{4}, HRIS syncs have held back leavings:/
+        assert_select "#leavings-held", text: /The sync on 3 Dec 2026 marked 5 of the 7 confirmed people as left\./
+        assert_select "#leavings-held", text: /Anyone who has really left keeps their access/, count: 0
+        assert_equal 1, response.body.scan("weighs the rest again").size
+        assert_select "#confirm-leavings", count: 0
+      end
+
+      should "offer the confirmation again, without the shortfall, once the next sync records the hold again" do
+        ActsAsTenant.with_tenant(@tenant) do
+          ada = create(:tenant_user, tenant: @tenant, role: :admin)
+          confirmation, = HrisLeavingsConfirmation.confirm!(@hold, user_id: ada.user_id)
+          confirmation.record_attempt!(correlation_id: "run-1")
+          confirmation.fall_short!(correlation_id: "run-1", counts: @hold.counts.merge("would_leave" => 5, "missing" => 2))
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 2, inactive: 4, employed: 40,
+                                             people_digest: "digest-b", today: Date.new(2026, 12, 4))
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held p.font-semibold", text: "Leavings are being held back"
+        assert_select "#leavings-held", text: /couldn't write all of them|confirmed (?:person|people) as left/, count: 0
+        assert_select "#confirm-leavings button[type=submit]", text: "Mark 6 people as left"
+      end
+
+      should "not say an earlier hold's sync fell short under a new hold" do
+        ActsAsTenant.with_tenant(@tenant) do
+          ada = create(:tenant_user, tenant: @tenant, role: :admin)
+          confirmation, = HrisLeavingsConfirmation.confirm!(@hold, user_id: ada.user_id)
+          confirmation.record_attempt!(correlation_id: "run-1")
+          confirmation.fall_short!(correlation_id: "run-1", counts: @hold.counts.merge("would_leave" => 5, "missing" => 2))
+          HrisSyncIssue.clear_leavings_held
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 9, missing: 9, inactive: 0, employed: 40,
+                                             people_digest: "digest-b")
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /couldn't write all of them|confirmed (?:person|people) as left/, count: 0
+      end
+
+      should "offer no confirmation for a hold recorded before it could be confirmed" do
+        ActsAsTenant.with_tenant(@tenant) do
+          HrisSyncIssue.clear_leavings_held
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                             today: Date.new(2026, 12, 1))
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /This hold was recorded before it could be confirmed\. The next sync records it again, and it can be confirmed then\./
+        assert_select "#confirm-leavings", count: 0
+      end
+
+      should "offer no confirmation when the HRIS returned nobody, and say to check the connection" do
+        ActsAsTenant.with_tenant(@tenant) do
+          HrisSyncIssue.clear_leavings_held
+          HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 40, missing: 40, inactive: 0, employed: 40,
+                                             returned_nobody: true, today: Date.new(2026, 12, 1))
+        end
+
+        get tenant_integration_path("hris")
+
+        assert_select "#leavings-held", text: /Check the HRIS connection; leavings from an empty response can't be let through\./
+        assert_select "#confirm-leavings", count: 0
+      end
+
+      should "offer no confirmation while the sync is refused, as confirming starts a sync" do
+        @tenant.update!(person_development_fed_at: nil)
+
+        get tenant_integration_path("hris")
+
+        assert_select "[data-sync-refused]"
+        assert_select "#leavings-held", text: /The HRIS sync is off, so nobody can let these leavings through yet\./
+        assert_select "#leavings-held", text: /an admin can let these leavings through once from the HRIS page/, count: 0
+        assert_select "#confirm-leavings", count: 0
+      end
+    end
+
     context "GET /integrations/unknown" do
       should "redirect to index with alert" do
         get tenant_integration_path("unknown")
@@ -252,6 +440,20 @@ class Tenant::IntegrationsControllerTest < ActionDispatch::IntegrationTest
     should "deny GET /integrations/hris" do
       get tenant_integration_path("hris")
       assert_redirected_to root_path
+    end
+
+    should "offer no confirmation of held leavings, as the HRIS page is refused" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
+                                           people_digest: "f" * 64, today: Date.new(2026, 12, 1))
+      end
+
+      get tenant_integration_path("hris")
+      assert_redirected_to root_path
+      follow_redirect!
+
+      assert_select "#leavings-held", count: 0
+      assert_select "#confirm-leavings", count: 0
     end
 
     should "deny POST /integrations/hris/sync and not enqueue the job" do

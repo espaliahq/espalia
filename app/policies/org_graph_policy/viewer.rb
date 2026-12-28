@@ -13,6 +13,7 @@ class OrgGraphPolicy::Viewer
     @admin = policy.tenant_admin?
     @settings = policy.edit_settings?
     @editor = policy.edit_structure?
+    @create_top = policy.create_unit?(nil)
   end
 
   # @return [Boolean] whether the view sits in the admin shell
@@ -23,6 +24,9 @@ class OrgGraphPolicy::Viewer
 
   # @return [Boolean] whether titles, allocations and the organisation's activity show
   def editor? = @editor
+
+  # @return [Boolean] whether the New unit button shows, for a unit at the top
+  def create_top? = @create_top
 
   # @param person [Person]
   # @return [Boolean] whether the person's name opens their drawer

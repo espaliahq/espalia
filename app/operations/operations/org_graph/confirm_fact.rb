@@ -24,6 +24,15 @@ class Operations::OrgGraph::ConfirmFact < Operations::Base
   requires_when :unit_id, if: :fact, equals: OrgGraph::FactConfirmation::MEMBERSHIP
   forbids_when :unit_id, if: :fact, in: OrgGraph::PersonAggregate.confirmable_facts.excluding(OrgGraph::FactConfirmation::MEMBERSHIP)
 
+  # A person fact reads no unit, so an admin or an editor confirms one during
+  # a structure rebuild too, without the Units view's gate.
+  def policy_check
+    return super if params[:fact] == ::OrgGraph::FactConfirmation::MEMBERSHIP
+    return authorize(:org_graph, :show?) if Pundit.policy!(context, :org_graph).edit_structure?
+
+    super
+  end
+
   # @return [Hash] `{ person_id, fact, unit_id, confirmed_on }`
   def perform
     fact = params[:fact]
@@ -35,7 +44,7 @@ class Operations::OrgGraph::ConfirmFact < Operations::Base
     end
     person = person!(:person_id)
 
-    confirmed_on = Date.current.iso8601
+    confirmed_on = ::Tenant.today.iso8601
     person_handler.confirm_fact(person.id, fact, unit_id:, effective_on: confirmed_on)
     { person_id: person.id, fact:, unit_id:, confirmed_on: }
   end

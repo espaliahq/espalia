@@ -91,7 +91,7 @@ class Frameworks::RoleTreeLayoutSystemTest < ApplicationSystemTestCase
 
   context "edit mode at 1400x1400" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
@@ -206,7 +206,7 @@ class Frameworks::RoleTreeLayoutSystemTest < ApplicationSystemTestCase
 
   context "view mode at 1400x1400" do
     setup do
-      page.driver.browser.manage.window.resize_to(*DESKTOP_SIZE)
+      resize_page_to(*DESKTOP_SIZE)
       sign_in_as(@admin_user)
       visit framework_path(@framework_id)
       assert_text ROLES.first
@@ -221,7 +221,7 @@ class Frameworks::RoleTreeLayoutSystemTest < ApplicationSystemTestCase
 
   context "the slide-over at 375x812" do
     setup do
-      page.driver.browser.manage.window.resize_to(*MOBILE_SIZE)
+      resize_page_to(*MOBILE_SIZE)
       sign_in_as(@admin_user)
       visit edit_framework_path(@framework_id)
       assert_text "Edit mode"
