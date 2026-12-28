@@ -37,9 +37,9 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "admin. hold_id names the hold, and held_version is an opaque token for the people it counts, " \
               "which names no one; integrations_confirm_hris_leavings takes both, and refuses a held_version " \
               "that no longer matches the hold. held_version is null when confirmable is false. " \
-              "unwritten_leavings counts the people whose leaving the last sync let through, as too few left " \
+              "unwritten_leavings counts the people whose leaving a sync let through, as too few left " \
               "for the brake to hold, and couldn't write, and names each by id and name, with the days a sync " \
-              "first and last couldn't write it; the hold stands until a sync writes them, and they clear with it. " \
+              "first and last couldn't write it; the hold stands until a sync writes them, and each clears once a sync does. " \
               "confirmable is false when the HRIS returned nobody, when the hold was recorded before it " \
               "could be confirmed, or when a confirmed sync let it through and couldn't write all its " \
               "leavings. No admin can let such a hold through; in the last two cases the next sync " \
