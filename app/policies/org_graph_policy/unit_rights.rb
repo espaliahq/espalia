@@ -150,6 +150,24 @@ class OrgGraphPolicy::UnitRights
     (@dated_parent_choices ||= {})[on] ||= past?(on) ? dated_parents(on) : []
   end
 
+  # The structure a move beneath the parent from that day holds across a
+  # withdrawal of, and the one above it, as the structure-move step reads
+  # them: both still live, and the held one either the structure beneath the
+  # parent today or one no longer declared.
+  #
+  # @param structure [OrgGraph::StructureAggregate]
+  # @param parent [OrgUnit]
+  # @param on [String] ISO date
+  # @return [Array(String, String), Array(String, nil), nil] nil when the
+  #   move holds across no withdrawal the step would describe
+  def held_structures(structure, parent, on)
+    held, above = structure.structures_held_across(@unit.id, parent.id, on)
+    return unless held && @overview.unit(held)
+    return if above && @overview.unit(above).nil?
+
+    [ held, above ] if held == @overview.structure_beneath(parent) || !@overview.declares_structure?(@overview.unit(held))
+  end
+
   # Whether the unit may move out of a unit's own structure to the top of the
   # organisation's, taking a type that may sit there ([#521](https://github.com/espaliahq/espalia/issues/521)).
   #
@@ -233,8 +251,8 @@ class OrgGraphPolicy::UnitRights
     @overview.in_tree_order.select do |parent|
       next false if offered.include?(parent)
 
-      held, above = held_across(structure, parent, on)
-      held && held != from && [ held, above ].compact.all? { @overview.unit(it) } && conversion_parent?(parent, held) &&
+      held, = held_across(structure, parent, on)
+      held && held != from && conversion_parent?(parent, held) &&
         fits_held?(structure, parent, on)
     end
   end
@@ -242,7 +260,7 @@ class OrgGraphPolicy::UnitRights
   # A history the aggregate can't read for this parent leaves it out, rather
   # than taking the drawer down.
   def held_across(structure, parent, on)
-    structure.structures_held_across(@unit.id, parent.id, on)
+    held_structures(structure, parent, on) || []
   rescue RuntimeError, ArgumentError
     []
   end

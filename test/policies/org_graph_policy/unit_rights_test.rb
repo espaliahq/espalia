@@ -249,6 +249,19 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       OrgGraph::StructureAggregate.remove_method :real_structures_held_across
     end
 
+    should "offer only a parent whose held structure the move step would describe" do
+      payments = @org[:payments]
+      OrgGraphPolicy::UnitRights.alias_method :real_held_structures, :held_structures
+      OrgGraphPolicy::UnitRights.define_method(:held_structures) do |structure, parent, on|
+        real_held_structures(structure, parent, on) unless parent.id == payments
+      end
+
+      assert_equal %w[Checkout], as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }
+    ensure
+      OrgGraphPolicy::UnitRights.alias_method :held_structures, :real_held_structures
+      OrgGraphPolicy::UnitRights.remove_method :real_held_structures
+    end
+
     should "offer nothing to someone who may put a unit there but not change Checkout's structure" do
       checkout = @org[:checkout]
       OrgGraphPolicy.alias_method :real_edit_structure_of?, :edit_structure_of?
