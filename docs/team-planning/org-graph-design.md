@@ -797,13 +797,25 @@ returning the person. It gives way to:
   leave on the sync's day, and a later date HiBob sends is recorded and written on its day
   like any other. A hire who never started keeps the leaving where the first sync put it,
   so a date before their start is never recorded;
-- a return, a marking or the person being forgotten, each of which clears it.
+- a return, a marking or the person being forgotten, each of which clears it;
+- disconnecting the HRIS or saving another account, after which
+  `OrgGraph::DropDisconnectedUpcomingLeavingsJob` drops every date that HRIS sent with
+  reason `disconnected`, keeping any the new account has sent since.
+
+A sync records no upcoming date once the HRIS settings it began with have changed: it
+asks, under the tenant's lock, inside the person's transaction. Each date it records carries
+the keyed digest of the HRIS account it ran under (`connection_digest`). On the date's day
+the job drops one another account sent, with reason `disconnected`, rather than write it;
+a date recorded before syncs carried the digest counts as the current account's.
 
 `OrgGraph::ApplyUpcomingLeavingsJob` runs hourly and writes each date on its tenant's own
 day (`Tenant#today`). It writes through `CommandHandler#apply_upcoming_leaving`, the same
 correction a sync makes, so every date check still runs, and the `PersonLeft` it writes
 carries `upcoming_since`, the day the date arrived. If the provider no longer supplies the
-person's status, the job drops the date with reason `refused` and reports it. It finds the
+person's status, the job drops the date with reason `refused` and reports it. For a tenant whose
+HRIS sync is off, or that has no HRIS connected, it writes nothing: its dates wait, and the
+first run once the sync is on again writes those due. It still drops a due date as `refused`
+there once the provider no longer supplies the person's status. It finds the
 dates due in `org_graph/upcoming_leavings`, so it skips a tenant while that projection or
 `org_graph/structure` rebuilds, or while its people cut-over runs, and writes their dates
 on the next run. Retention reads `OrgLeaver`, which an upcoming date doesn't touch, so a

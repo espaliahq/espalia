@@ -35,7 +35,7 @@ class OrgGraph::PersonAggregateMarshalTest < ActiveSupport::TestCase
       -> { person.return_to_work(**ESPALIA, effective_on: "2026-05-01") },
       -> { person.return_to_work(**ESPALIA, effective_on: "2026-05-02") },
       -> { person.leave(**ESPALIA, effective_on: "2026-05-31") },
-      -> { person.match_status("left", **ESPALIA, effective_on: "2026-06-01", left_on: "2026-06-30") },
+      -> { person.match_status("left", **ESPALIA, effective_on: "2026-06-01", left_on: "2026-06-30", connection_digest: "account-a") },
       -> { person.match_status("left", **ESPALIA, effective_on: "2026-06-01", left_on: "2026-05-31") },
       -> { person.forget(effective_on: "2026-06-01", reason: "retention") }
     ]
