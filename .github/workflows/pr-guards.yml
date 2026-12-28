@@ -98,7 +98,14 @@ jobs:
             exit 1
           fi
           # The live text, not the event's copy, so a queued PR edited since it joined is read as it is now.
-          gh api "repos/$REPO/pulls/$number" --jq '.title + "\n" + (.body // "")' > "$RUNNER_TEMP/text"
+          gh api "repos/$REPO/pulls/$number" --jq '.user.login + "\n" + .title + "\n" + (.body // "")' > "$RUNNER_TEMP/pr"
+          author=$(head -n 1 "$RUNNER_TEMP/pr")
+          # A Dependabot body quotes upstream release notes and commit subjects, which nobody here wrote.
+          if [ "$author" = "dependabot[bot]" ]; then
+            sed -n 2p "$RUNNER_TEMP/pr" > "$RUNNER_TEMP/text"
+          else
+            tail -n +2 "$RUNNER_TEMP/pr" > "$RUNNER_TEMP/text"
+          fi
           # Bots write their summaries into the body, and may quote the phrase; only people's words count.
           # A block is left out only from a marker alone on its line to its own closing marker; one that
           # never closes is kept.

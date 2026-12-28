@@ -174,7 +174,7 @@ class PrGuardsTest < ActiveSupport::TestCase
     end
 
     should "ask GitHub for the title and the body" do
-      assert_includes jobs.dig("do-not-merge", "steps").first["run"], %q(--jq '.title + "\n" + (.body // "")')
+      assert_includes jobs.dig("do-not-merge", "steps").first["run"], %q(--jq '.user.login + "\n" + .title + "\n" + (.body // "")')
     end
 
     should "ignore the phrase inside a bot's summary of the PR" do
@@ -196,6 +196,14 @@ class PrGuardsTest < ActiveSupport::TestCase
       ].each do |text|
         assert_not do_not_merge(text).last.success?, text
       end
+    end
+
+    should "read only the title of a Dependabot PR, whose body quotes upstream text" do
+      body = "Bump rack from 3.1 to 3.2\n<details><summary>Commits</summary>\nDo not merge the old API\n</details>\n"
+
+      log, status = do_not_merge(body, author: "dependabot[bot]")
+      assert status.success?, log
+      assert_not do_not_merge("[DO NOT MERGE] Bump rack\nBody.", author: "dependabot[bot]").last.success?
     end
 
     should "pass a PR whose body doesn't" do
@@ -224,9 +232,10 @@ class PrGuardsTest < ActiveSupport::TestCase
     end
   end
 
-  # `gh` answers with the text the step's jq would build, title then body; nil makes `gh` fail.
-  def do_not_merge(text, env = {})
-    run_step(jobs.dig("do-not-merge", "steps").first, { "EVENT" => "pull_request", "PR_NUMBER" => "7" }.merge(env), gh: text)
+  # `gh` answers with the text the step's jq would build: author, title, then body; nil makes `gh` fail.
+  def do_not_merge(text, env = {}, author: "someone")
+    run_step(jobs.dig("do-not-merge", "steps").first, { "EVENT" => "pull_request", "PR_NUMBER" => "7" }.merge(env),
+             gh: text && "#{author}\n#{text}")
   end
 
   # Runs a workflow step's script under bash as GitHub does, with `gh` printing `gh` (or failing on nil).
