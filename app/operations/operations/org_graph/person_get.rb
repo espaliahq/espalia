@@ -15,8 +15,9 @@ class Operations::OrgGraph::PersonGet < Operations::Base
               "at work on and the start date the Org Graph holds, each null for none or when you may not " \
               "correct it: send them back as current_returned_on and current_started_on to correct either, a null " \
               "as a blank string. upcoming_leaving gives a later leaving date the HRIS sent before its day: the date " \
-              "(left_on) and the day the sync sent it (upcoming_since), applied on that date unless a sync changes it " \
-              "first, or null for none. A forgotten person " \
+              "(left_on) and the day the sync sent it (upcoming_since), or null for none. It is pending, not a leaving: " \
+              "a later sync can change or drop it, and on its day it may be written late or dropped, so read " \
+              "employment for the leaving the Org Graph holds. A forgotten person " \
               "reads as \"Former member\". Admins and Org Graph editors only."
   category :read
   approval :none
