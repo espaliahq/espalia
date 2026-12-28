@@ -112,7 +112,12 @@ class Tenant::UsersController < ApplicationController
                          status: :see_other
     end
 
-    person = @tenant_user.ensure_person!
+    person, refusal = person_to_show
+    if refusal && new_role != "member"
+      return redirect_to tenant_user_path(@tenant_user), alert: "Link this account to a person here to make it an admin.",
+                                                         status: :see_other
+    end
+
     named = person ? { person_id: person.id } : { account_id: @tenant_user.id }
     Operations::Tenants::SetAccountRole.call(context: pundit_user, params: { **named, role: new_role })
     redirect_to tenant_user_path(@tenant_user), notice: "Tenant role updated.", status: :see_other
@@ -126,7 +131,7 @@ class Tenant::UsersController < ApplicationController
   private
 
   # The page still opens when the account's email can't link it, so an admin
-  # can link or remove it from here.
+  # can link, demote or remove it from here.
   def person_to_show
     [ @tenant_user.ensure_person!, nil ]
   rescue AccountGrants::Aggregate::LinkRefused => e

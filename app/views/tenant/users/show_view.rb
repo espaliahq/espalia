@@ -81,9 +81,7 @@ class Views::Tenant::Users::ShowView < Views::Base
             "This is the last tenant administrator. Promote another member before demoting."
           end
         end
-        if @refusal
-          p(class: "mt-3 text-xs text-muted") { "Link this account to a person here to change its role." }
-        elsif refused? && !@tenant_user.admin?
+        if (@refusal || refused?) && !@tenant_user.admin?
           p(class: "mt-3 text-xs text-muted") { "Link this account to a person here to make it an admin." }
         end
       end
@@ -104,7 +102,7 @@ class Views::Tenant::Users::ShowView < Views::Base
   def role_toggle_form
     target_role = @tenant_user.admin? ? "member" : "admin"
     label = @tenant_user.admin? ? "Demote to member" : "Promote to admin"
-    disabled = @refusal.present? || (@tenant_user.admin? ? @last_admin : refused?)
+    disabled = @tenant_user.admin? ? @last_admin : (refused? || @refusal.present?)
 
     form_with_url(tenant_user_path(@tenant_user), method: :patch) do
       input(type: "hidden", name: "tenant_user[role]", value: target_role)

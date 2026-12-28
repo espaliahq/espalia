@@ -87,10 +87,21 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_response :success
         assert_includes response.body, "signs in with has left, so it can&#39;t link to them"
         assert_select "button[disabled]", text: "Promote to admin"
-        assert_includes response.body, "Link this account to a person here to change its role."
+        assert_includes response.body, "Link this account to a person here to make it an admin."
         assert_select "button", text: "Remove account"
         assert_not_includes response.body, "Gone Already"
         assert_nil @member_tu.reload.person_id
+      end
+
+      should "keep Demote live for an admin account whose email names someone who has left" do
+        ActsAsTenant.with_tenant(@tenant) do
+          create(:person, tenant: @tenant, email: @member_user.email, status: "inactive")
+          @member_tu.update_columns(role: "admin")
+        end
+
+        get tenant_user_path(@member_tu)
+
+        assert_select "button:not([disabled])", text: "Demote to member"
       end
 
       should "offer only removal for an account tied for good" do
@@ -189,6 +200,33 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_equal "member", @member_tu.reload.role
       end
     end
+    context "PATCH /tenant/users/:id for an account whose email names someone who has left" do
+      setup do
+        ActsAsTenant.with_tenant(@tenant) do
+          create(:person, tenant: @tenant, email: @member_user.email, status: "inactive")
+        end
+      end
+
+      should "demote it, leaving it with no person" do
+        @member_tu.update_columns(role: "admin")
+
+        patch tenant_user_path(@member_tu), params: { tenant_user: { role: "member" } }
+
+        assert_redirected_to tenant_user_path(@member_tu)
+        assert_equal "Tenant role updated.", flash[:notice]
+        assert_predicate @member_tu.reload, :member?
+        assert_nil @member_tu.person_id
+      end
+
+      should "refuse to promote it" do
+        patch tenant_user_path(@member_tu), params: { tenant_user: { role: "admin" } }
+
+        assert_redirected_to tenant_user_path(@member_tu)
+        assert_equal "Link this account to a person here to make it an admin.", flash[:alert]
+        assert_predicate @member_tu.reload, :member?
+      end
+    end
+
     context "DELETE /tenant/users/:id" do
       should "remove an account with no person and say so" do
         personless = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, person: nil) }
