@@ -15,6 +15,8 @@
 class OrgGraph::ChangeBackHandler
   include OrgGraph::Authorization
 
+  TRACED_DETAILS = %w[UnitRenamed UnitOwnerAdded UnitOwnerRemoved].freeze
+  private_constant :TRACED_DETAILS
   ESPALIA = OrgGraph::StructureAggregate::ESPALIA
   WHOLE_STRUCTURE = "This came with a change to a unit's own structure, so change the whole change back"
   WHOLE_MOVE = "This came with a move between structures, so change the whole change back"
@@ -491,6 +493,7 @@ class OrgGraph::ChangeBackHandler
       case entry.event_type
       when "UnitMoved" then trial.move_unit(entry.unit_id, entry.before["parent_id"], **options)
       when "UnitKindChanged" then trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
+      when *TRACED_DETAILS then trial_detail_back(trial, entry, options)
       when "UnitCreated"
         trial.retire_unit(entry.unit_id, effective_on: (named_day || creation_retired_on(entry, entries, apart_from:)).to_s,
                                          changed_back_id: entry.event_id)
@@ -498,6 +501,16 @@ class OrgGraph::ChangeBackHandler
     end
   rescue *OrgGraph::StructureAggregate::REFUSALS => e
     raise e.message
+  end
+
+  # A rename or owner change undone on its own day withdraws it, so a trial retirement on the unit's first day
+  # reads the unit as the change back leaves it.
+  def trial_detail_back(trial, entry, options)
+    case entry.event_type
+    when "UnitRenamed" then trial.rename_unit(entry.unit_id, entry.before["name"], **options)
+    when "UnitOwnerAdded" then trial.remove_unit_owner(entry.unit_id, entry.person_id, **options)
+    when "UnitOwnerRemoved" then trial.add_unit_owner(entry.unit_id, entry.person_id, **options)
+    end
   end
 
   # A unit retired through a succession stays retired, as its successors carry on from it.
@@ -577,6 +590,9 @@ class OrgGraph::ChangeBackHandler
       trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
     end
     failing = nil
+    inverted(entries).select { TRACED_DETAILS.include?(it.event_type) }.each do |entry|
+      trial_detail_back(trial, entry, { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id })
+    end
     creations_last(alongside(entries, retirements).select { it.event_type == "UnitCreated" }).each do |creation|
       trial.retire_unit(creation.unit_id, effective_on: creation_retired_on(creation, entries, apart_from:).to_s, changed_back_id: creation.event_id)
     end

@@ -68,7 +68,10 @@ class OrgGraph::StructureAggregate
   HeldAcross = Data.define(:structure_unit_id, :above, :above_changed_on, :runs, :ending)
   private_constant :HeldAcross
 
-  WITHDRAWABLE = [ OrgGraph::Events::UnitMoved, OrgGraph::Events::UnitKindChanged ].freeze
+  WITHDRAWABLE = [
+    OrgGraph::Events::UnitMoved, OrgGraph::Events::UnitKindChanged, OrgGraph::Events::UnitRenamed,
+    OrgGraph::Events::UnitOwnerAdded, OrgGraph::Events::UnitOwnerRemoved
+  ].freeze
   private_constant :WITHDRAWABLE
 
   # A move or type change dated on the day of the change it changes back withdraws that change, so its checks read
@@ -113,6 +116,7 @@ class OrgGraph::StructureAggregate
     @kind_writes = {}
     @touches = {}
     @reinstated = Set.new
+    @unmade = {}
     @structure_changes = {}
   end
 
@@ -823,7 +827,7 @@ class OrgGraph::StructureAggregate
   # @param changed_back_id [String, nil] the creation this changes back
   def retire_unit(unit_id, effective_on:, provider: ESPALIA, retired_by_id: nil, changed_back_id: nil)
     effective_on = iso_date(effective_on)
-    unit = retirable_unit!(unit_id, provider, on: effective_on, unmade: changed_back_id && changed_back_id == @units[unit_id]&.creation_id)
+    unit = retirable_unit!(unit_id, provider, on: effective_on)
 
     retire(unit, effective_on:, retired_by_id:, provider:, changed_back_id:)
   end
@@ -1008,7 +1012,7 @@ class OrgGraph::StructureAggregate
     )
     write_parent(data[:unit_id], data[:effective_on], data[:parent_id])
     write_kind(data[:unit_id], data[:effective_on], data[:level_id])
-    touch(data[:parent_id], data[:effective_on])
+    touch(data[:parent_id], data[:effective_on], by: event.event_id)
   end
 
   on OrgGraph::Events::UnitKindChanged do |event|
@@ -1056,6 +1060,10 @@ class OrgGraph::StructureAggregate
     }
     unit.never_live = event.data[:changed_back_id] == unit.creation_id && event.data[:effective_on] == unit.created_on
     touch(unit.parent_id, event.data[:effective_on], by: event.event_id)
+    if unit.never_live
+      @unmade[unit.unit_id] = [ unit.creation_id, event.event_id ]
+      (parent = @units[unit.parent_id]) && parent.changed_on = standing_changed_on(parent)
+    end
   end
 
   # A reinstatement falls on its retirement's own day and withdraws it, so neither dates the parent's last change.
@@ -1064,6 +1072,7 @@ class OrgGraph::StructureAggregate
     unit.retired = false
     unit.retired_on = nil
     unit.never_live = false
+    @unmade.delete(unit.unit_id)
     @retirements.delete(unit.unit_id)
     @reinstated << event.data[:changed_back_id]
     (parent = @units[unit.parent_id]) && parent.changed_on = standing_changed_on(parent)
@@ -2300,13 +2309,10 @@ class OrgGraph::StructureAggregate
   end
 
   # A unit retiring with others may still hold sub-units among them; those
-  # retire before it. A creation changed back on its own day goes back with
-  # every later change the change back undid, which the handler checks came
-  # from the same request.
-  def retirable_unit!(unit_id, provider, on:, retiring: [], unmade: false)
+  # retire before it.
+  def retirable_unit!(unit_id, provider, on:, retiring: [])
     unit = editable_unit!(unit_id, provider)
-    unmade &&= on == unit.created_on
-    raise "A unit can't retire before its last change on #{unit.changed_on}" if on < unit.changed_on && !unmade
+    raise "A unit can't retire before its last change on #{unit.changed_on}" if on < unit.changed_on
     others = retiring.map(&:unit_id) - [ unit.unit_id ]
     if live_units.any? { |child| child.parent_id == unit.unit_id && !others.include?(child.unit_id) }
       raise "Move or retire its sub-units first"
@@ -2627,7 +2633,8 @@ class OrgGraph::StructureAggregate
 
   def standing_changed_on(unit)
     steady, traced = @touches.fetch(unit.unit_id, [ unit.created_on, [] ])
-    [ steady, *traced.reject { @changes.dig(it.first, 2) || @reinstated.include?(it.first) }.map(&:last) ].max
+    unmade = @unmade.values.flatten
+    [ steady, *traced.reject { @changes.dig(it.first, 2) || @reinstated.include?(it.first) || unmade.include?(it.first) }.map(&:last) ].max
   end
 
   def dated_after_creation(unit, effective_on)
