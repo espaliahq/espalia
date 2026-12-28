@@ -280,6 +280,14 @@ Rails.configuration.to_prepare do
     to: OrgGraph::SyncHandlers::LeaverMcpAccess.handled_events
   )
 
+  # UnwrittenLeavingClear takes a leaver off the HRIS notice in the leaving's
+  # own transaction. A rebuild must never clear a row a later sync recorded,
+  # so it MUST NOT be registered as a projection.
+  event_store.subscribe(
+    OrgGraph::SyncHandlers::UnwrittenLeavingClear.new,
+    to: OrgGraph::SyncHandlers::UnwrittenLeavingClear.handled_events
+  )
+
   # PersonDevelopmentFeed reconciles a fed tenant's Person Development
   # streams from the Org Graph. Dispatches Person Development and cycle
   # commands, so it MUST NOT be registered as a projection.

@@ -57,6 +57,32 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
   end
 
+  should "write nothing for a person reached after the sync is turned off mid-run" do
+    tenant, first = tenant_holding
+    second = ActsAsTenant.with_tenant(tenant) do
+      create(:person, tenant:).tap do |person|
+        handler.record_person(person.id, **ESPALIA, effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
+        handler.sync_person(person.id, **ESPALIA, effective_on: "2026-03-01", employment_status: "left", left_on: "2026-03-31")
+      end
+    end
+    build = OrgGraph::CommandHandler.method(:new)
+    switching = lambda do |**options|
+      build.call(**options).tap do |real|
+        real.define_singleton_method(:apply_upcoming_leaving) do |person_id, **options|
+          super(person_id, **options).tap { tenant.update!(hris_config: tenant.hris_config.tap { it.sync_enabled = false }) }
+        end
+      end
+    end
+
+    result = OrgGraph::CommandHandler.stub(:new, switching) { travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now } }
+
+    assert_equal({ applied: 1, refused: 0, disconnected: 0, failed: 0 }, result[tenant.id])
+    written, waiting = [ first, second ].partition { left_on(tenant, it) == Date.new(2026, 3, 31) }
+    assert_equal 1, written.size
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, waiting.first)
+    assert_equal [ waiting.first.id ], ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.pluck(:person_id) }
+  end
+
   should "write nothing for a tenant with no HRIS connected" do
     tenant, person = tenant_holding
     tenant.update!(hris_credentials: {})

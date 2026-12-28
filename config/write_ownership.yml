@@ -342,8 +342,10 @@ hris_sync_issues:
     sync that reads the field list and no longer refuses it removes it. A sync the absence brake holds
     adds a leavings_held one with its counts; the next sync that writes every leaving it lets through,
     or finds none to write, removes it, as do disconnecting, saving another HRIS account and turning
-    the sync off or on.
+    the sync off or on. A sync that lets leavings through and can't write some adds a leaving_unwritten
+    one per person; the Org Graph's own leaving handler removes it in the leaving's transaction.
   writers:
+    - app/contexts/org_graph/sync_handlers/unwritten_leaving_clear.rb
     - app/integrations/hris/level_handover.rb
     - app/models/concerns/login_follows_address.rb
     - app/models/hris_sync_issue.rb

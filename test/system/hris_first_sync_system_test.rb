@@ -43,6 +43,34 @@ class HrisFirstSyncSystemTest < ApplicationSystemTestCase
         assert_no_sideways_overflow
       end
 
+      should "say a first sync failed on an error, without the error, and how to try again" do
+        @tenant.note_hris_first_sync_stopped!("failed")
+
+        visit tenant_integration_path("hris")
+
+        within("#first-sync-stopped") do
+          assert_text "The first sync failed"
+          assert_text "stopped on an error before adding anyone from HiBob"
+          assert_text "Press Sync now to try again"
+          assert_selector "a[href$='#when-the-first-hris-sync-fails']", text: "Read the runbook"
+        end
+        assert_no_sideways_overflow
+      end
+
+      should "say a first sync's key was refused, and how to fix it" do
+        @tenant.note_hris_first_sync_stopped!("key_refused")
+
+        visit tenant_integration_path("hris")
+
+        within("#first-sync-stopped") do
+          assert_text "The first sync's key was refused"
+          assert_text "HiBob refused the service user id and API token"
+          assert_text "save them again below, then press Sync now"
+          assert_selector "a[href$='#when-the-first-hris-sync-fails']", text: "Read the runbook"
+        end
+        assert_no_sideways_overflow
+      end
+
       should "say the sync is off in plain words and disable Sync now while the tenant is not fed" do
         FactoryBot.create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-ada")
 

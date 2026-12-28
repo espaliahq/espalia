@@ -139,19 +139,20 @@ class Views::Integrations::HrisView < Views::Base
 
   RUNBOOK = "https://github.com/espaliahq/espalia/blob/main/docs/runbooks/org-graph-people-cutover.md"
 
+  FIRST_SYNC_STOP_ALERTS = {
+    "refused" => { tone: :danger, title: "The first sync wrote nothing", anchor: "when-the-first-hris-sync-refuses" },
+    "waited" => { tone: :warning, title: "The first sync stopped waiting", anchor: "when-the-first-hris-sync-waits" },
+    "key_refused" => { tone: :danger, title: "The first sync's key was refused", anchor: "when-the-first-hris-sync-fails" },
+    "failed" => { tone: :danger, title: "The first sync failed", anchor: "when-the-first-hris-sync-fails" }
+  }.freeze
+
   def first_sync_stopped_alert
     return unless @first_sync_stopped
 
-    refused = @first_sync_stopped == "refused"
-    render Components::Kit::Alert.new(
-      tone: refused ? :danger : :warning, id: "first-sync-stopped",
-      title: refused ? "The first sync wrote nothing" : "The first sync stopped waiting"
-    ) do |alert|
-      alert.action do
-        a(href: "#{RUNBOOK}##{refused ? 'when-the-first-hris-sync-refuses' : 'when-the-first-hris-sync-waits'}",
-          class: "underline") { "Read the runbook" }
-      end
-      plain refused ? first_sync_refused_text : first_sync_waited_text
+    stop = FIRST_SYNC_STOP_ALERTS.fetch(@first_sync_stopped)
+    render Components::Kit::Alert.new(tone: stop[:tone], id: "first-sync-stopped", title: stop[:title]) do |alert|
+      alert.action { a(href: "#{RUNBOOK}##{stop[:anchor]}", class: "underline") { "Read the runbook" } }
+      plain send(:"first_sync_#{@first_sync_stopped}_text")
     end
   end
 
@@ -185,8 +186,7 @@ class Views::Integrations::HrisView < Views::Base
   def unwritten_leavings_text
     count = @unwritten_leavings.size
     p(class: "mt-2") do
-      plain "A sync couldn't mark #{people_count(count)} as left, so this notice stays until a sync does. " \
-            "This list is apart from the leavings a confirmation lets through:"
+      plain "A sync couldn't mark #{people_count(count)} as left, so this notice stays until a sync does:"
     end
     ul(id: "unwritten-leavings", class: "mt-1 list-disc pl-5") do
       @unwritten_leavings.each { |row| li(data: { unwritten_leaving: row.person.id }) { row.person.name } }
@@ -251,6 +251,16 @@ class Views::Integrations::HrisView < Views::Base
   def first_sync_waited_text
     "On #{first_sync_stopped_on}, the first sync gave up after trying for about an hour. Another job was working on this " \
       "workspace's people, or the Org Graph was being rebuilt. Press Sync now to try again."
+  end
+
+  def first_sync_failed_text
+    "On #{first_sync_stopped_on}, the first sync stopped on an error before adding anyone from #{provider_label}. " \
+      "Press Sync now to try again. If it fails again, ask whoever runs Espalia to check the sync's logs."
+  end
+
+  def first_sync_key_refused_text
+    "On #{first_sync_stopped_on}, #{provider_label} refused the service user id and API token, so the first sync " \
+      "added no one. Check both, save them again below, then press Sync now."
   end
 
   def first_sync_stopped_on
