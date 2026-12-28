@@ -357,7 +357,10 @@ class Hris::BaseAdapter
   def leaving_written(person_id)
     return unless @leavings_to_write&.dig(1)&.include?(person_id)
 
-    @leavings_to_write[1].delete(person_id) if left_in_org_graph?(person_id)
+    return unless left_in_org_graph?(person_id)
+
+    @leavings_to_write[1].delete(person_id)
+    HrisSyncIssue.clear_leaving_unwritten(person_id)
   end
 
   def left_in_org_graph?(person_id) = OrgGraph::Repository.new.load_person(person_id).left?

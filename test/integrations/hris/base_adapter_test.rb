@@ -618,6 +618,19 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
+    should "stop naming someone an earlier sync couldn't mark as left once one under the brake does, before it ends" do
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: people("syn-8", "syn-9").map(&:id), as_seen: HrisSyncIssue.leavings_held_seen)
+      end
+      @adapter.instance_variable_set(:@leavings_to_write, [ @result, people("syn-8", "syn-9").map(&:id).to_set, nil ])
+
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_org_graph?, true) { @adapter.send(:leaving_written, people("syn-8").sole.id) }
+      end
+
+      assert_equal [ people("syn-9").sole.id ], unwritten_ids
+    end
+
     should "stop naming someone an earlier sync couldn't mark as left once this one does, before it settles" do
       left_out = people("syn-4").sole
       ActsAsTenant.with_tenant(@tenant) do
