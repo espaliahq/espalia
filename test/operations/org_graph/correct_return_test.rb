@@ -58,7 +58,7 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
 
   should "leave a start on or before the leaving where it is" do
     assert_nil correct("2026-06-10")[:started_on]
-    assert_equal Date.new(2025, 6, 1), aggregate.started_on
+    assert_equal Date.new(2025, 6, 1), aggregate.recorded_start
   end
 
   context "rehired by their HR system with a start after the leaving" do
@@ -79,7 +79,7 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
     should "move the start with the return, and say so" do
       assert_equal({ effective_on: "2026-06-05", changed: true, started_on: "2026-06-05" },
                    correct_rehire("2026-06-05").slice(:effective_on, :changed, :started_on))
-      assert_equal [ Date.new(2026, 6, 5), Date.new(2026, 6, 5) ], rehire_aggregate.then { [ it.returned_on, it.started_on ] }
+      assert_equal [ Date.new(2026, 6, 5), Date.new(2026, 6, 5) ], rehire_aggregate.then { [ it.returned_on, it.recorded_start ] }
     end
 
     should "hold the start History shows when their HR system sends one from before the leaving (#1098)" do
@@ -90,25 +90,25 @@ class Operations::OrgGraph::CorrectReturnTest < ActiveSupport::TestCase
                                                started_on: "2025-01-01")
         structure.set_fact_provider("employment_status", "espalia", effective_on: "2026-06-04")
       end
-      assert_equal Date.new(2026, 6, 1), rehire_aggregate.started_on
+      assert_equal Date.new(2026, 6, 1), rehire_aggregate.recorded_start
 
       assert_equal "2026-06-10", correct_rehire("2026-06-10")[:started_on]
-      assert_equal [ Date.new(2026, 6, 10), Date.new(2026, 6, 10) ], rehire_aggregate.then { [ it.returned_on, it.started_on ] }
+      assert_equal [ Date.new(2026, 6, 10), Date.new(2026, 6, 10) ], rehire_aggregate.then { [ it.returned_on, it.recorded_start ] }
       assert_equal [ Date.new(2026, 6, 10), "employed" ], dated_history.last
     end
 
     should "keep the first start when the corrected return cancels the leaving" do
       result = correct_rehire("2026-04-30")
       assert_equal "2026-05-01", result[:effective_on]
-      assert_equal rehire_aggregate.started_on&.iso8601, result[:started_on]
-      assert_equal Date.new(2025, 1, 1), rehire_aggregate.started_on
+      assert_equal rehire_aggregate.recorded_start&.iso8601, result[:started_on]
+      assert_equal Date.new(2025, 1, 1), rehire_aggregate.recorded_start
     end
 
     should "put the start and dated History back when the return goes back to its first date" do
       correct_rehire("2026-06-05")
       assert_equal "2026-06-01", correct_rehire("2026-06-01")[:started_on]
 
-      assert_equal Date.new(2026, 6, 1), rehire_aggregate.started_on
+      assert_equal Date.new(2026, 6, 1), rehire_aggregate.recorded_start
       assert_equal @before, dated_history
     end
   end

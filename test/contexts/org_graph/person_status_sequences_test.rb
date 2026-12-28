@@ -122,7 +122,7 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
         events = after.unpublished_events.to_a
         points = fold(after)
         spell = points.reverse.take_while { _2 == "employed" }.map(&:first)
-        started_on = after.started_on
+        started_on = after.recorded_start
         breaks[:pending_after_return] << sequence if events.grep(Events::PersonReturned).any? && points.last&.last == "pending"
         if settled && started_on && spell.any?
           breaks[:start_not_shown] << sequence unless points.any? { |from, status| status == "employed" && from == started_on }
@@ -132,6 +132,10 @@ class OrgGraph::PersonStatusSequencesTest < ActiveSupport::TestCase
         end
         if START_CHANGES.include?(sequence.last.first) && after.since_return? && started_on
           breaks[:start_after_return_not_shown] << sequence unless points.any? { |from, status| status == "employed" && from == started_on }
+        end
+        if START_CHANGES.include?(sequence.last.first) && after.left? && after.recorded_start
+          shown = points.reverse.drop_while { _2 != "employed" }.take_while { _2 == "employed" }.last&.first
+          breaks[:leaver_start_not_shown] << sequence unless after.shown_start == shown
         end
         next unless checked_at
 

@@ -30,7 +30,7 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
   # The dates the drawer reads back to the server, as it would show them now.
   def read_of(who)
     person = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(who.try(:id) || who) }
-    { current_returned_on: person.returned_on&.iso8601.to_s, current_started_on: person.started_on&.iso8601.to_s }
+    { current_returned_on: person.returned_on&.iso8601.to_s, current_started_on: person.recorded_start&.iso8601.to_s }
   end
 
   context "an admin" do
@@ -125,7 +125,7 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       patch tenant_org_person_start_date_path(@org[:brook]), params: { **read_of(@org[:brook]), started_on: "2025-03-03" }
       assert_response :see_other
       assert_equal "Changed Brook Tamsin's start date to 3 Mar 2025.", flash[:notice]
-      assert_equal Date.new(2025, 3, 3), held.started_on
+      assert_equal Date.new(2025, 3, 3), held.recorded_start
 
       patch tenant_org_person_start_date_path(@org[:brook]), params: { **read_of(@org[:brook]), started_on: "2025-03-03" }
       assert_equal "Brook Tamsin's start date was already 3 Mar 2025; nothing changed.", flash[:notice]
@@ -220,7 +220,7 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
       end
       assert_equal 1, responses.uniq.size, responses.inspect
       assert_equal "You are not authorized to perform this action.", responses.first.last
-      assert_nil held.started_on
+      assert_nil held.recorded_start
     end
   end
 end
