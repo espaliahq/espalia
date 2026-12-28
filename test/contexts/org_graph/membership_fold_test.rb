@@ -56,6 +56,28 @@ class OrgGraph::MembershipFoldTest < ActiveSupport::TestCase
     assert_equal "2026-03-01", fold.memberships.dig(@unit_id, :since)
   end
 
+  should "move the end an end move names by a withdrawal of a withdrawal, at any depth" do
+    added = event(OrgGraph::Events::MembershipSet, "2026-02-01")
+    taken = event(OrgGraph::Events::MembershipEnded, "2026-02-01", changed_back_id: added.event_id)
+    brought_back = event(OrgGraph::Events::MembershipSet, "2026-02-01", changed_back_id: taken.event_id)
+    taken_again = event(OrgGraph::Events::MembershipEnded, "2026-02-01", changed_back_id: brought_back.event_id)
+    brought_back_again = event(OrgGraph::Events::MembershipSet, "2026-02-01", changed_back_id: taken_again.event_id)
+    ended = event(OrgGraph::Events::MembershipEnded, "2026-03-01")
+
+    { [ added, taken, brought_back ] => brought_back, [ added, taken, brought_back, taken_again, brought_back_again ] => brought_back_again }
+      .each do |chain, named|
+      moved = event(OrgGraph::Events::MembershipEndMoved, "2026-03-15", was_on: "2026-03-01", period_entered_by: named.event_id)
+      fold = OrgGraph::MembershipFold.new
+
+      Rails.configuration.event_store.stub(:read, -> { raise "the fold read the event store" }) do
+        [ *chain, ended, moved ].each { fold.apply(it) }
+      end
+
+      assert_equal "2026-03-15", fold.ends[@unit_id], "#{chain.size} steps"
+      assert_equal "2026-03-15", fold.periods[@unit_id].last[:last], "#{chain.size} steps"
+    end
+  end
+
   private
 
   def event(type, effective_on, **data)

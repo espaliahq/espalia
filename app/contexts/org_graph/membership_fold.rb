@@ -81,7 +81,7 @@ class OrgGraph::MembershipFold
     data = event.data
     unit_periods = @periods.fetch(data[:unit_id], [])
     entered_by = period_name(event)
-    return unit_periods.find { it[:entered_by] == entered_by } if entered_by
+    return period_entered_by(unit_periods, entered_by) if entered_by
 
     unit_periods.find { it[:last] == data[:was_on].to_s } if data[:was_on].present?
   end
@@ -170,6 +170,20 @@ class OrgGraph::MembershipFold
       step(event)
     end
     self
+  end
+
+  # End moves written before the refold name a withdrawal of a withdrawal as the event that began its period, so
+  # such a name stands for the change it brought back.
+  def period_entered_by(periods, name)
+    while name
+      period = periods.find { it[:entered_by] == name }
+      return period if period
+
+      withdrawal = @applied.dig(name, :changed_back_id)
+      return unless withdrawn_by_id?(name) && withdrawn_by_id?(withdrawal)
+
+      name = @applied.dig(withdrawal, :changed_back_id)
+    end
   end
 
   def withdrawn_by_id?(id)
