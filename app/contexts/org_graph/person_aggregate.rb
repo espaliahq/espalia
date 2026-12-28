@@ -62,6 +62,8 @@ class OrgGraph::PersonAggregate
     @ends_to_return = {}
     @withdrawn_from = nil
     @started_on = nil
+    @starts = []
+    @hidden_spans = []
     @status_events = []
     @facts_in_spell = []
     @return_id = nil
@@ -1428,10 +1430,10 @@ class OrgGraph::PersonAggregate
   on OrgGraph::Events::PersonRecorded do |event|
     @person_id = event.data[:person_id]
     @employment_status = event.data[:employment_status]
-    @started_on = event.data[:started_on]
+    @status_events << event
+    note_start(event.data[:started_on])
     @left_on = event.data[:left_on]
     @left_from = "pending" if @employment_status == "left" && @left_on && @started_on && @left_on.to_date < @started_on.to_date
-    @status_events << event
     @fact_points = {}
     hold_facts(event.data, FACT_KEYS, recording: true)
     recorded = FACT_KEYS.find { !event.data[it].nil? }
@@ -1452,9 +1454,7 @@ class OrgGraph::PersonAggregate
       @left_on_before = (@left_on if @employment_status == "left") if event_class == OrgGraph::Events::PersonLeft
       @employment_status = status
       @last_status_change = [ event_class, event.data.values_at(:effective_on, :provider) ]
-      if event_class == OrgGraph::Events::PersonJoined
-        @started_on = event.data[:effective_on]
-      end
+      note_start(event.data[:effective_on]) if event_class == OrgGraph::Events::PersonJoined
       if event_class == OrgGraph::Events::PersonLeft
         @left_on = event.data[:effective_on]
         @leaving_ids << event.event_id
@@ -1464,11 +1464,12 @@ class OrgGraph::PersonAggregate
       end
       if event_class == OrgGraph::Events::PersonReturned
         @returns.pop if replaces_return
-        cleared = replaces_return ? @return_ends.pop : { ends: ends_as_they_stand, touched: Set.new, start_before: @started_on }
+        cleared = replaces_return ? @return_ends.pop : { ends: ends_as_they_stand, touched: Set.new, since: @status_events.size - 1 }
         # After a withdrawn return this follows the withdrawing leaving, later than History's, so refusals are only stricter.
         @returns << [ event.data[:effective_on], @left_on ]
         cleared[:at] = @status_events.size - 1
         @return_ends << cleared
+        @hidden_spans.concat(@withdrawn.map { it[1][:span] })
         @withdrawn.clear
         @withdrawn_from = nil
         @return_id = event.event_id
@@ -1490,10 +1491,11 @@ class OrgGraph::PersonAggregate
   end
 
   # A leaving dated before a return, or the day before it, withdraws that
-  # return, and the start recorded in its time back with it. The start
+  # return, and hides the starts recorded in its time back: those recorded
+  # after the return and before the leaving that closed it. The start
   # History showed for that time back stays with the withdrawn return, as
   # the floor of a leaving that would bring it back. A later leaving dated
-  # on or after a withdrawn return brings it back, with its start, the last
+  # on or after a withdrawn return brings it back, with its starts, the last
   # withdrawn first. A return since leaves it withdrawn. A
   # leaving dated before the one a withdrawn return followed corrects when
   # that absence began, so the return comes back following the latest one.
@@ -1504,9 +1506,8 @@ class OrgGraph::PersonAggregate
       closed_by = @status_events.size - 1
       going.sort_by { [ @returns[it].first.to_date, it ] }.reverse_each do
         cleared = @return_ends[it]
-        cleared.merge!(kept_start: @started_on, time_back_start: shown_spell_start(@status_events.first(closed_by)))
+        cleared.merge!(time_back_start: shown_spell_start(@status_events.first(closed_by)), span: time_back_span(cleared[:since]))
         closed_by = cleared[:at]
-        @started_on = cleared[:start_before]
         withdraw_return(@returns[it], cleared)
       end
       @returns, @return_ends = [ @returns, @return_ends ].map { |list| list.reject.with_index { |_, at| going.include?(at) } }
@@ -1514,6 +1515,24 @@ class OrgGraph::PersonAggregate
       restore_return(*@withdrawn.pop) while @withdrawn.last && @withdrawn.last.first.first.to_date <= left_on
     end
     @withdrawn_from = @withdrawn.last&.first&.last
+    show_latest_start
+  end
+
+  # The status-event positions after a return and before the leaving that closed its time back.
+  def time_back_span(since)
+    closed = (since + 1...@status_events.size).find { @status_events[it].is_a?(OrgGraph::Events::PersonLeft) }
+    (since + 1)...closed
+  end
+
+  def note_start(started_on)
+    @starts << [ started_on, @status_events.size - 1 ]
+    show_latest_start
+  end
+
+  # The latest start recorded outside a withdrawn time back.
+  def show_latest_start
+    hidden = [ *@hidden_spans, *@withdrawn.map { it[1][:span] } ]
+    @started_on = @starts.reverse.find { |_, at| hidden.none? { it.cover?(at) } }&.first
   end
 
   # The absence a leaving dates ends at the earliest return it withdrew.
@@ -1549,8 +1568,6 @@ class OrgGraph::PersonAggregate
   # retirement caps since still takes that way back, for a change back to use.
   def restore_return(pair, cleared, restored)
     corrected_on = cleared.delete(:corrected_on)
-    cleared[:start_before] = @started_on
-    @started_on = cleared.delete(:kept_start)
     @returns << (corrected_on ? [ pair.first, corrected_on ] : pair)
     @return_ends << cleared
     restored.each do |unit_id|
@@ -1577,7 +1594,7 @@ class OrgGraph::PersonAggregate
 
   on OrgGraph::Events::StartDateChanged do |event|
     @status_events << event
-    @started_on = event.data[:started_on]
+    note_start(event.data[:started_on])
   end
 
   OrgGraph::MembershipFold::EVENTS.each do |type|

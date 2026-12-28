@@ -157,6 +157,16 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 11, 15), person.left_on
     end
 
+    should "keep a start recorded after the time back's leaving when a later leaving withdraws the return" do
+      as_tenant do
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-10-01", **ESPALIA, today: "2026-12-01") }
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31")
+      end
+
+      assert_nil person.returned_on
+      assert_equal Date.new(2026, 10, 1), person.recorded_start
+    end
+
     context "once a leaving withdraws the return (#1196)" do
       setup { as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31") } }
 
@@ -183,6 +193,16 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
         end
 
         assert_nil person.returned_on
+        assert_equal Date.new(2027, 2, 1), person.recorded_start
+      end
+
+      should "keep a start recorded while the return is withdrawn once a leaving brings it back" do
+        as_tenant do
+          OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2027-02-01", **ESPALIA, today: "2026-12-01") }
+          @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-07-01")
+        end
+
+        assert_equal Date.new(2026, 6, 1), person.returned_on
         assert_equal Date.new(2027, 2, 1), person.recorded_start
       end
 
