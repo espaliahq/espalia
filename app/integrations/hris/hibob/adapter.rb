@@ -240,6 +240,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         note_writes_skipped(result)
         stamp_last_synced
         apply_confirmed_leavings(result)
+      ensure
         record_unrecorded_newcomers
       end
     end
@@ -671,7 +672,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
             end
           end
         end
-        note_unrecorded_newcomer(person) if written.nil? && @account_changed
+        note_unrecorded_newcomer(person, started_on: row[:started_on]) if written.nil? && @account_changed
         result[:org_graph_events] += written.to_i
       rescue => e
         # A person's error can quote their own dates or FTE, so it is reported without its message.

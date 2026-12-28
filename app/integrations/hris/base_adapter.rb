@@ -261,14 +261,16 @@ class Hris::BaseAdapter
   end
 
   # Newcomers this run saved whose Org Graph record it then skipped are
-  # recorded from their rows once the run ends, as nothing else would.
+  # recorded from their rows once the run ends, as nothing else would. The
+  # row keeps no start date, so the one the run read goes with them.
   #
   # @param person [Person] the row whose Org Graph write was just skipped
-  def note_unrecorded_newcomer(person)
+  # @param started_on [String, nil] the start date the run read, ISO 8601
+  def note_unrecorded_newcomer(person, started_on: nil)
     return unless @saved_this_run&.include?(person.id)
 
     @recorded_ids ||= OrgGraph::Projections::PeopleColumns.recorded_person_ids(tenant).to_set
-    (@unrecorded_newcomers ||= []) << person.id unless @recorded_ids.include?(person.id)
+    (@unrecorded_newcomers ||= {})[person.id] = started_on unless @recorded_ids.include?(person.id)
   end
 
   # @param result [Hash] running tally, which takes the count of writes skipped
@@ -285,14 +287,15 @@ class Hris::BaseAdapter
   end
 
   # Queued once every transaction the run is in has committed, so a rollback
-  # takes none with it. A failure to queue is reported and leaves the sync be.
+  # takes none with it, and even when a later pass raises. A failure to queue
+  # is reported and leaves the sync be.
   def record_unrecorded_newcomers
-    ids = @unrecorded_newcomers.to_a
-    return if ids.empty?
+    newcomers = @unrecorded_newcomers.to_h
+    return if newcomers.empty?
 
     ActiveRecord.after_all_transactions_commit do
-      ids.each do |person_id|
-        OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person_id)
+      newcomers.each do |person_id, started_on|
+        OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person_id, started_on:)
       rescue => e
         Rails.error.report(e, context: { tenant_id: tenant.id, person_id:, job: "OrgGraph::RecordSignedInPersonJob" })
       end

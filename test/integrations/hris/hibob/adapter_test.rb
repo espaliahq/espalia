@@ -95,6 +95,31 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal 3, result[:newcomers_recorded_from_rows]
     end
 
+    should "record a newcomer who starts later as pending from the start the run read" do
+      start = (@tenant.today + 30).iso8601
+      employees = @fixture["employees"].deep_dup.each { it["work"]["startDate"] = start if it["id"] == "bob-001" }
+
+      perform_enqueued_jobs(only: OrgGraph::RecordSignedInPersonJob) do
+        changing_account_in_pass_2b(employees, -> { Tenant.find(@tenant.id).disconnect_hris! })
+      end
+
+      starter = recorded(@newcomers.().first)
+      assert_equal [ "pending", start ], [ starter[:employment_status], starter[:started_on].to_s ]
+    end
+
+    should "queue each newcomer even when a later pass raises" do
+      adapter = build_adapter(@fixture["employees"])
+      change = @change_account
+      adapter.singleton_class.prepend(Module.new do
+        define_method(:record_org_graph_differences) { |*args| change.call.then { super(*args) } }
+        define_method(:apply_confirmed_leavings) { |*| raise "a later pass failed" }
+      end)
+
+      assert_raises(RuntimeError) { adapter.sync_people }
+
+      assert_enqueued_jobs 3, only: OrgGraph::RecordSignedInPersonJob
+    end
+
     should "save no more rows once the account changes in Pass 1" do
       adapter = build_adapter(@fixture["employees"])
       change = @change_account
