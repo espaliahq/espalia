@@ -243,6 +243,25 @@ class OrgGraph::Projections::UnitActivityTest < ActiveSupport::TestCase
       assert_equal before, snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
       assert_equal 2, before[:unit_activities].count { it["unit_id"].nil? }
     end
+
+    should "replay the same entries from another event store, in that store's order" do
+      as_tenant do
+        grants.add(:org_graph_editor, @account, added_by_id: @lead.id)
+        grants.remove(:org_graph_editor, tenant_user_id: @account.id, person_id: @ada.id)
+      end
+      entries = -> { snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)[:unit_activities].map { it.except("position") } }
+      before = entries.call
+      events = Rails.configuration.event_store.read.of_type(OrgGraph::Projections::UnitActivity.handled_events).to_a
+      elsewhere = RubyEventStore::Client.new(repository: RubyEventStore::InMemoryRepository.new)
+      elsewhere.append(events)
+      ids = events.map { ActiveRecord::Base.connection.quote(it.event_id) }.join(", ")
+      %w[event_store_events_in_streams event_store_events].each { ActiveRecord::Base.connection.delete("DELETE FROM #{it} WHERE event_id IN (#{ids})") }
+
+      OrgGraph::Projections::UnitActivity.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::UnitActivity, tenant: @tenant, event_store: elsewhere)
+
+      assert_equal before, entries.call
+    end
   end
 
   context "with someone marked as left in Espalia" do
