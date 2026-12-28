@@ -82,6 +82,19 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "same as on the branch it merges into"
     end
 
+    should "fail a duplicate bump made while renaming the projection" do
+      body = (1..8).map { |n| "  def column_#{n} = true\n" }.join
+      commit("grow", { PROJECTION => 4 }, body)
+      git("mv", PROJECTION, "app/contexts/x/projections/renamed.rb")
+      File.write("#{@repo}/app/contexts/x/projections/renamed.rb", "class Thing\n  CODE_VERSION = 5\n#{body}end\n")
+      git("commit", "-qam", "rename and bump")
+      moved = git("rev-parse", "HEAD")
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+      assert_not_includes log, "same as on the branch it merges into"
+    end
+
     should "fail a duplicate bump hidden among changes a merged branch undid" do
       bump = commit("bump", PROJECTION => 5)
       git("checkout", "-q", "-b", "other", @root)
