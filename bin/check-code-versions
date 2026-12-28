@@ -4,7 +4,7 @@
 # For every projection whose CODE_VERSION line one of COMMITs changes, the value at HEAD must
 # be above the value at BASE. COMMITs are the PR's own; comparing values, not diffs, catches
 # two PRs that both take 4 to 5, where the second one's merge leaves the line untouched. A file
-# the PR's own commits leave at the value they found has no net change and is skipped.
+# the PR's own commits leave at the value they found, or that is identical to BASE, is skipped.
 set -euo pipefail
 
 base=$(git rev-parse --verify "$1^{commit}")
@@ -48,6 +48,11 @@ status=0
 for file in $(printf '%s\n' "${files[@]}" | sort -u); do
   git cat-file -e "$base:$file" 2> /dev/null || continue
   git cat-file -e "$head:$file" 2> /dev/null || continue
+  # Merging a file identical to its base changes nothing, so it can need no rebuild.
+  if git diff --quiet "$base" "$head" -- "$file"; then
+    echo "$file: same as on the branch it merges into"
+    continue
+  fi
   was=$(version_at "$base" "$file")
   now=$(version_at "$head" "$file")
   if [ -z "$was" ] && [ -n "$now" ]; then

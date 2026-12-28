@@ -14,10 +14,10 @@ class PrGuardsTest < ActiveSupport::TestCase
 
   def git(*args) = Open3.capture2e("git", *args, chdir: @repo).then { |out, status| status.success? ? out.strip : flunk(out) }
 
-  def commit(message, files)
+  def commit(message, files, body = "")
     files.each do |path, version|
       FileUtils.mkdir_p(File.dirname("#{@repo}/#{path}"))
-      File.write("#{@repo}/#{path}", "class Thing\n  CODE_VERSION = #{version}\nend\n")
+      File.write("#{@repo}/#{path}", "class Thing\n  CODE_VERSION = #{version}\n#{body}end\n")
     end
     git("add", "-A")
     git("commit", "-q", "-m", message)
@@ -48,7 +48,7 @@ class PrGuardsTest < ActiveSupport::TestCase
     end
 
     should "fail a PR that takes the same number main took after it branched" do
-      bump = commit("bump", PROJECTION => 5)
+      bump = commit("bump", { PROJECTION => 5 }, "  def new_column = true\n")
       git("checkout", "-q", "-b", "other", @root)
       main = commit("someone else's bump", PROJECTION => 5)
 
@@ -60,8 +60,10 @@ class PrGuardsTest < ActiveSupport::TestCase
     should "pass a PR that bumps a CODE_VERSION and sets it back" do
       bump = commit("bump", PROJECTION => 5)
       revert = commit("set it back", PROJECTION => 4)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's change", { PROJECTION => 4 }, "  def other_column = true\n")
 
-      log, status = check(@root, revert, revert, bump)
+      log, status = check(main, revert, revert, bump)
       assert status.success?, log
       assert_includes log, "CODE_VERSION left where the PR found it"
     end
@@ -79,6 +81,29 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert status.success?, log
     end
 
+    should "pass a projection identical to the branch it merges into, whatever the PR's commits did to it" do
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => 3)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection, split out first", "app/contexts/x/projections/new.rb" => 3)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", main)
+      later = commit("bump it on the way", "app/contexts/x/projections/new.rb" => 4)
+      back = commit("match main", "app/contexts/x/projections/new.rb" => 3)
+
+      log, status = check(main, back, back, later, added)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
+    should "pass a PR that only adds a comment to a CODE_VERSION line" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4 # reads the new column\nend\n")
+      git("commit", "-qam", "explain the version")
+      noted = git("rev-parse", "HEAD")
+
+      log, status = check(@root, noted, noted)
+      assert status.success?, log
+    end
+
     should "pass a PR that only re-indents a CODE_VERSION line" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n    CODE_VERSION = 4\nend\n")
       git("commit", "-qam", "re-indent")
@@ -89,11 +114,11 @@ class PrGuardsTest < ActiveSupport::TestCase
     end
 
     should "fail a bump once the PR has merged a main that holds the same bump" do
-      bump = commit("bump", PROJECTION => 5)
+      bump = commit("bump", { PROJECTION => 5 }, "  def new_column = true\n")
       git("checkout", "-q", "-b", "other", @root)
       main = commit("someone else's bump", PROJECTION => 5)
       git("checkout", "-q", "-")
-      git("merge", "-q", "--no-edit", main)
+      git("merge", "-q", "--no-edit", "-X", "ours", main)
       merged = git("rev-parse", "HEAD")
 
       log, status = check(main, merged, bump)
