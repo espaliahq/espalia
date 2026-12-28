@@ -21,7 +21,7 @@ class HrisHeldReturnsSystemTest < ApplicationSystemTestCase
   end
 
   { "desktop" => [ DESKTOP_SIZE, true ], "mobile" => [ MOBILE_SIZE, false ] }.each do |viewport, (size, seen_shown)|
-    should "list the person with the HRIS's return and the leaving the Org Graph holds, #{seen_shown ? 'with' : 'without'} the days seen, at #{viewport}" do
+    should "list the person with the return held and the leaving the Org Graph holds, #{seen_shown ? 'with' : 'without'} the days seen, at #{viewport}" do
       resize_page_to(*size)
       sign_in_as(@admin_user)
 
@@ -30,7 +30,7 @@ class HrisHeldReturnsSystemTest < ApplicationSystemTestCase
       within("#held-returns") do
         assert_text "Returns held"
         assert_text "so the Org Graph keeps them left"
-        assert_text "Record their return or correct their leaving on their page."
+        assert_text "on the leaving date, unless the HRIS start date is earlier."
         within("tr[data-held-return='#{@person.id}']") do
           assert_text "Pat Example"
           assert_text "8 Nov 2026"
