@@ -64,8 +64,9 @@ only_bumps() {
 
 # A PR that changes a file already holding a CODE_VERSION may have moved that projection out of it,
 # by renaming the class, swapping it for another or deleting it, so nothing it adds counts as new.
-# A file the PR itself added moves nothing main holds; if main holds it too, from BASE or where the
-# PR forked, only a change that swaps CODE_VERSION lines one for one is let through.
+# Only a change that swaps CODE_VERSION lines one for one is let through, as a plain bump moves
+# nothing. A file the PR itself added that main doesn't hold, from BASE or where the PR forked,
+# moves nothing main holds, whatever the change.
 moved=""
 names=$(mktemp)
 blob=$(mktemp)
@@ -77,9 +78,7 @@ for commit in ${commits[@]+"${commits[@]}"}; do
     [ -n "$entry" ] || continue
     git cat-file blob "$commit^:$file" > "$blob"
     grep -q '^[[:space:]]*CODE_VERSION = ' "$blob" || continue
-    if ! grep -qxF "$file" <<< "$added"; then
-      moved=yes
-    elif has_path "$base" "$file" || { [ -n "$fork" ] && has_path "$fork" "$file"; }; then
+    if ! grep -qxF "$file" <<< "$added" || has_path "$base" "$file" || { [ -n "$fork" ] && has_path "$fork" "$file"; }; then
       only_bumps "$commit" "$file" || moved=yes
     fi
   done < "$names"
