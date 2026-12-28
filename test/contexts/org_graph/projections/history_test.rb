@@ -507,6 +507,24 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
+  context "a return after a leaving the person was recorded with" do
+    should "date the absence from a correction made while the return was withdrawn once a later leaving brings it back" do
+      as_tenant do
+        @handler.record_person(@ada.id, **ESPALIA, effective_on: "2026-05-01", employment_status: "left", started_on: "2025-06-01",
+                                        left_on: "2026-04-30")
+      end
+      [ [ :return_to_work, "2026-09-01" ], [ :leave, "2026-08-31" ], [ :leave, "2026-03-31" ], [ :leave, "2026-10-15" ] ].each do |command, on|
+        later
+        as_tenant { @handler.public_send(command, @ada.id, **ESPALIA, effective_on: on) }
+      end
+
+      assert_equal [ [ "2025-06-01", "2026-04-01", "employed" ], [ "2026-04-01", "2026-09-01", "left" ],
+                     [ "2026-09-01", "2026-10-16", "employed" ], [ "2026-10-16", nil, "left" ] ], statuses(@ada)
+      assert_equal [ [ Date.new(2026, 3, 31), Date.new(2026, 9, 1) ] ], as_tenant { OrgGraph::Repository.new.load_person(@ada.id) }.times_away
+      assert_folds_as_projected(@ada)
+    end
+  end
+
   context "a return a leaving withdrew" do
     setup do
       record(@ada, started_on: "2025-06-01")
