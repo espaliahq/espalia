@@ -635,14 +635,17 @@ class OrgGraph::PersonAggregate
   # @param left_on_refused [Boolean] whether the provider sent a leaving date
   #   the command handler ruled out, which drops an upcoming date as any other
   #   date the sync doesn't carry forward does
-  def match_status(employment_status, provider:, effective_on:, started_on: nil, left_on: nil, left_on_refused: false)
+  # @param records_upcoming [Boolean] false when the sync no longer runs under
+  #   the settings it began with, so it records no upcoming date
+  def match_status(employment_status, provider:, effective_on:, started_on: nil, left_on: nil, left_on_refused: false,
+                   records_upcoming: true)
     raise "This person has been forgotten" if forgotten?
 
     today = normalize_date(effective_on, :effective_on)
     left_on = normalize_date(left_on, :left_on)
 
     if left? && employment_status.in?([ "left", "pending" ])
-      settle_leaving_date(left_on, provider:, today:) if left_on && settles_from?(employment_status, left_on, started_on, today)
+      settle_leaving_date(left_on, provider:, today:, records_upcoming:) if left_on && settles_from?(employment_status, left_on, started_on, today)
       drop_upcoming_leaving(today, "superseded") if left_on_refused
     end
     return if employment_status == @employment_status
@@ -651,7 +654,7 @@ class OrgGraph::PersonAggregate
     when "pending" then nil
     when "left"
       leave_on_sync(left_on || today, provider:, today:)
-      settle_leaving_date(left_on, provider:, today:) if left? && left_on && left_on > today
+      settle_leaving_date(left_on, provider:, today:, records_upcoming:) if left? && left_on && left_on > today
     when "employed"
       if @employment_status == "pending"
         return if started_on.blank? && @started_on && @started_on > today
@@ -1000,9 +1003,10 @@ class OrgGraph::PersonAggregate
   # else the provider sends settles an upcoming date: a correction's `PersonLeft`
   # clears it, and a date the stream already holds, or one a floor ignores,
   # drops it. A sync that sends no date leaves the upcoming date standing.
-  def settle_leaving_date(left_on, provider:, today:)
+  def settle_leaving_date(left_on, provider:, today:, records_upcoming: true)
     floored = before_start?(left_on) || before_return?(left_on)
     if left_on > today && !floored
+      return unless records_upcoming
       return if @upcoming_leaving && @upcoming_leaving.values_at(:left_on, :provider) == [ left_on, provider ]
       return drop_upcoming_leaving(today, "superseded") if left_on == @left_on
 

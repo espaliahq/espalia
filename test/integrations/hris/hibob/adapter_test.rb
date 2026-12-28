@@ -1585,6 +1585,39 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         end
       end
 
+      context "when the HRIS connection changes during a sync that reads a later leaving date" do
+        setup do
+          @leaving_later = with_employee("bob-001") do |e|
+            e["isActive"] = false
+            e["internal"] = { "terminationDate" => (Date.current + 20).iso8601 }
+          end
+          @upcoming = -> { new_events.select { it.is_a?(OrgGraph::Events::UpcomingLeavingDateRecorded) } }
+        end
+
+        should "record no upcoming date read before another account was saved, though the leaving stands" do
+          adapter = build_adapter(@leaving_later)
+          Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+          adapter.sync_people
+
+          assert_empty @upcoming.()
+          assert_includes new_events.map(&:class), OrgGraph::Events::PersonLeft
+        end
+
+        should "record no upcoming date read before the HRIS was disconnected" do
+          adapter = build_adapter(@leaving_later)
+          Tenant.find(@tenant.id).disconnect_hris!
+          adapter.sync_people
+
+          assert_empty @upcoming.()
+        end
+
+        should "record the upcoming date while the connection stands" do
+          build_adapter(@leaving_later).sync_people
+
+          assert_equal [ (Date.current + 20).iso8601 ], @upcoming.().map { it.data[:left_on] }
+        end
+      end
+
       should "leave someone once, on their termination date, when it is the tenant's today but still yesterday in UTC" do
         local_today = Date.current + 3
         @tenant.update!(time_zone: "Pacific/Auckland")

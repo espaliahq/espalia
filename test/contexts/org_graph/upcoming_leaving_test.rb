@@ -38,6 +38,30 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_equal({ left_on: Date.new(2026, 3, 31), provider: "espalia", upcoming_since: Date.new(2026, 3, 5) }, person.upcoming_leaving)
   end
 
+  should "record no later date from a sync that no longer runs under the settings it began with" do
+    sync("2026-03-05", left_on: "2026-03-31", still_syncing: -> { false })
+
+    assert_nil person.upcoming_leaving
+    assert_empty events_of(OrgGraph::Events::UpcomingLeavingDateRecorded)
+  end
+
+  should "leave the upcoming date in place when such a sync sends another" do
+    sync("2026-03-05", left_on: "2026-03-31")
+    sync("2026-03-06", left_on: "2026-04-30", still_syncing: -> { false })
+
+    assert_equal Date.new(2026, 3, 31), person.upcoming_leaving[:left_on]
+  end
+
+  should "record no later date for someone first recorded by such a sync" do
+    as_tenant do
+      ana = create(:person, tenant: @tenant)
+      @handler.sync_person(ana.id, **ESPALIA, effective_on: "2026-03-05", employment_status: "left", started_on: "2025-06-01",
+                                              left_on: "2026-03-31", still_syncing: -> { false })
+
+      assert_nil OrgGraph::Repository.new.load_person(ana.id).upcoming_leaving
+    end
+  end
+
   should "write nothing when a sync sends the upcoming date again" do
     sync("2026-03-05", left_on: "2026-03-31")
 

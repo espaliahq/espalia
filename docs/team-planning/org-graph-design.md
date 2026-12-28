@@ -791,6 +791,9 @@ returning the person. It gives way to:
   so a date before their start is never recorded;
 - a return, a marking or the person being forgotten, each of which clears it.
 
+A sync records no upcoming date once the HRIS settings it began with have changed: it
+asks, under the tenant's lock, inside the person's transaction.
+
 `OrgGraph::ApplyUpcomingLeavingsJob` runs hourly and writes each date on its tenant's own
 day (`Tenant#today`). It writes through `CommandHandler#apply_upcoming_leaving`, the same
 correction a sync makes, so every date check still runs, and the `PersonLeft` it writes
