@@ -40,6 +40,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "unwritten_leavings counts the people whose leaving a sync let through, as too few left " \
               "for the brake to hold, and couldn't write, and names each by id and name, with the days a sync " \
               "first and last couldn't write it; the hold stands until a sync writes them, and each clears once a sync does. " \
+              "These people are apart from the leavings a confirmation lets through. " \
               "confirmable is false when the HRIS returned nobody, when the hold was recorded before it " \
               "could be confirmed, or when a confirmed sync let it through and couldn't write all its " \
               "leavings. No admin can let such a hold through; in the last two cases the next sync " \

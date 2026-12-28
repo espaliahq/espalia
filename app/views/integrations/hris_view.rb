@@ -185,7 +185,8 @@ class Views::Integrations::HrisView < Views::Base
   def unwritten_leavings_text
     count = @unwritten_leavings.size
     p(class: "mt-2") do
-      plain "A sync couldn't mark #{people_count(count)} as left, so this notice stays until a sync does:"
+      plain "A sync couldn't mark #{people_count(count)} as left, so this notice stays until a sync does. " \
+            "This list is apart from the leavings a confirmation lets through:"
     end
     ul(id: "unwritten-leavings", class: "mt-1 list-disc pl-5") do
       @unwritten_leavings.each { |row| li(data: { unwritten_leaving: row.person.id }) { row.person.name } }

@@ -31,7 +31,8 @@ class HrisUnwrittenLeavingsSystemTest < ApplicationSystemTestCase
       visit tenant_integration_path("hris")
 
       within("#leavings-held") do
-        assert_text "A sync couldn't mark 2 people as left, so this notice stays until a sync does:"
+        assert_text "A sync couldn't mark 2 people as left, so this notice stays until a sync does. " \
+                    "This list is apart from the leavings a confirmation lets through:"
         @people.each do |person|
           within("li[data-unwritten-leaving='#{person.id}']") { assert_text person.name }
         end
