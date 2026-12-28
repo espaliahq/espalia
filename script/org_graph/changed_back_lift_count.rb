@@ -40,12 +40,20 @@ module ChangedBackLiftCount
   def self.matches?(person)
     return false unless person.left?
 
-    statuses = person.instance_variable_get(:@status_events)
     ends = person.instance_variable_get(:@membership_ends)
+    periods = person.instance_variable_get(:@periods)
     person.changed_back_earlier_periods.any? do |unit_id, before|
-      corrected = statuses.each_cons(2).drop([ before - 1, 0 ].max).any? { |was, now| [ was, now ].all?(OrgGraph::Events::PersonLeft) }
-      corrected && ends[unit_id] && ends[unit_id] != person.left_on.to_date.iso8601
+      leaving_end = [ person.left_on.to_date.iso8601, periods.fetch(unit_id, []).last&.fetch(:changed_on, nil) ].compact.max
+      corrected?(person, before) && ends[unit_id] && ends[unit_id] != leaving_end
     end
+  end
+
+  # Whether a leaving made while already left comes after the lift.
+  def self.corrected?(person, before)
+    changes = person.instance_variable_get(:@status_events).each_with_index.select do |event, _|
+      [ OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned, OrgGraph::Events::PersonJoined ].any? { event.is_a?(it) }
+    end
+    changes.each_cons(2).any? { |(was, _), (now, at)| at >= before && [ was, now ].all?(OrgGraph::Events::PersonLeft) }
   end
 end
 
