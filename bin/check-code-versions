@@ -3,30 +3,146 @@
 #
 # For every projection whose CODE_VERSION line one of COMMITs changes, the value at HEAD must
 # be above the value at BASE. COMMITs are the PR's own; comparing values, not diffs, catches
-# two PRs that both take 4 to 5, where the second one's merge leaves the line untouched.
+# two PRs that both take 4 to 5, where the second one's merge leaves the line untouched. A file
+# identical to BASE at HEAD is skipped when the PR created it and moved no projection, or when
+# every change its commits made to a value it found is undone by another, as a bump and its revert are.
+# Not covered: a PR that created a file now on BASE and changes that projection's output from
+# other files.
 set -euo pipefail
+# Unquoted names and literal pathspecs, so every path reads the same in every command below.
+git() { command git --literal-pathspecs -c core.quotePath=false "$@"; }
 
 base=$(git rev-parse --verify "$1^{commit}")
 head=$(git rev-parse --verify "$2^{commit}")
 shift 2
 
+# Whether the path is in that commit's tree; a git error stops the check rather than reading as absent.
+has_path() {
+  local entry
+  entry=$(git ls-tree "$1" -- "$2") || exit 2
+  [ -n "$entry" ]
+}
+
 version_at() { git show "$1:$2" | sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' | head -n 1; }
 
-files=()
+# Every CODE_VERSION value in the file, joined; "?" when a line won't parse, empty when it has none.
+values_in() {
+  local content all parsed
+  has_path "$1" "$2" || return 0
+  content=$(git cat-file blob "$1:$2") || exit 2
+  all=$(grep -c '^[[:space:]]*CODE_VERSION = ' <<< "$content" || true)
+  parsed=$(sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' <<< "$content")
+  if [ "$all" -ne "$(grep -c . <<< "$parsed" || true)" ]; then echo "?"; else tr '\n' ',' <<< "$parsed"; fi
+}
+
+commits=()
 for commit in "$@"; do
   git rev-parse --quiet --verify "$commit^{commit}" > /dev/null || { echo "::error::Could not read commit $commit."; exit 1; }
   parents=$(git rev-list --parents -n 1 "$commit")
-  [ "$(wc -w <<< "$parents")" -eq 2 ] || continue
-  changed=$(git diff --name-only -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)
-  while IFS= read -r file; do [ -n "$file" ] && files+=("$file"); done <<< "$changed"
+  [ "$(wc -w <<< "$parents")" -eq 2 ] && commits+=("$commit")
 done
+
+added=""
+for commit in ${commits[@]+"${commits[@]}"}; do
+  names_added=$(git diff --name-only --no-renames --diff-filter=A "$commit^" "$commit")
+  added+="$names_added"$'\n'
+done
+fork=$(git merge-base "$base" "$head") || { status=$?; [ "$status" -eq 1 ] || exit "$status"; fork=""; }
+
+only_bumps() {
+  local diff
+  diff=$(git diff --no-color --no-ext-diff --no-textconv --text --no-renames -U0 "$1^" "$1" -- "$2") || exit 2
+  awk '
+    function done_hunk() { if (out != put || other > 0) bad = 1; out = 0; put = 0; other = 0 }
+    /^@@ / { done_hunk(); hunk = 1; next }
+    !hunk { next }
+    /^-[[:space:]]*CODE_VERSION = [0-9]+[[:space:]]*(#.*)?$/ { out++; next }
+    /^\+[[:space:]]*CODE_VERSION = [0-9]+[[:space:]]*(#.*)?$/ { put++; next }
+    /^[-+]/ { other++ }
+    END { done_hunk(); exit bad || !hunk }' <<< "$diff"
+}
+
+# A PR that changes a file already holding a CODE_VERSION may have moved that projection out of it,
+# by renaming the class, swapping it for another or deleting it, so nothing it adds counts as new.
+# A file the PR itself added moves nothing main holds; if main holds it too, from BASE or where the
+# PR forked, only a change that swaps CODE_VERSION lines one for one is let through.
+moved=""
+names=$(mktemp)
+blob=$(mktemp)
+trap 'rm -f "$names" "$blob"' EXIT
+for commit in ${commits[@]+"${commits[@]}"}; do
+  git diff -z --name-only --no-renames "$commit^" "$commit" > "$names"
+  while IFS= read -r -d '' file; do
+    entry=$(git ls-tree "$commit^" -- "$file")
+    [ -n "$entry" ] || continue
+    git cat-file blob "$commit^:$file" > "$blob"
+    grep -q '^[[:space:]]*CODE_VERSION = ' "$blob" || continue
+    if ! grep -qxF "$file" <<< "$added"; then
+      moved=yes
+    elif has_path "$base" "$file" || { [ -n "$fork" ] && has_path "$fork" "$file"; }; then
+      only_bumps "$commit" "$file" || moved=yes
+    fi
+  done < "$names"
+done
+
+files=()
+moves=()
+created=()
+for commit in ${commits[@]+"${commits[@]}"}; do
+  new_files=$(git diff --name-only --no-renames --diff-filter=A "$commit^" "$commit" -- app/contexts)
+  while IFS= read -r file; do
+    [ -n "$file" ] && created+=("$file")
+  done <<< "$new_files"
+done
+for commit in ${commits[@]+"${commits[@]}"}; do
+  changed=$(git diff --name-only --no-renames -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)
+  while IFS= read -r file; do
+    [ -n "$file" ] || continue
+    before=$(values_in "$commit^" "$file")
+    after=$(values_in "$commit" "$file")
+    # A commit that moves the line or adds a comment to it, keeping its value, changes nothing.
+    [ "$before" != "$after" ] || [ "$before" = "?" ] || continue
+    files+=("$file")
+    if has_path "$commit^" "$file"; then moves+=("$file ${before:--}>${after:--}"); fi
+  done <<< "$changed"
+done
+
+if [ -n "$moved" ]; then
+  for file in ${created[@]+"${created[@]}"}; do moves+=("$file ?>?"); done
+  created=()
+fi
 
 [ "${#files[@]}" -gt 0 ] || exit 0
 
+# True when the PR created the file, or when each change its commits made to a value it found is
+# matched by one that undoes it, so their order, and any branch the PR merged, don't matter.
+changes_cancel_out() {
+  local entry move forward="" backward=""
+  for entry in ${created[@]+"${created[@]}"}; do [ "$entry" != "$1" ] || return 0; done
+  for entry in ${moves[@]+"${moves[@]}"}; do
+    [ "${entry% *}" = "$1" ] || continue
+    move=${entry##* }
+    case "$move" in *"?"*) return 1 ;; esac
+    forward+="$move"$'\n'
+    backward+="${move#*>}>${move%>*}"$'\n'
+  done
+  [ "$(sort <<< "$forward")" = "$(sort <<< "$backward")" ]
+}
+
 status=0
-for file in $(printf '%s\n' "${files[@]}" | sort -u); do
-  git cat-file -e "$base:$file" 2> /dev/null || continue
-  git cat-file -e "$head:$file" 2> /dev/null || continue
+while IFS= read -r -d '' file; do
+  has_path "$base" "$file" || continue
+  has_path "$head" "$file" || continue
+  same=0
+  git diff --quiet "$base" "$head" -- "$file" || same=$?
+  [ "$same" -le 1 ] || exit "$same"
+  values=$(values_in "$head" "$file")
+  # A duplicate bump also leaves the file identical to its base, so only a net change of nothing passes,
+  # and only when every value in it can be read.
+  if [ "$same" -eq 0 ] && [ "$values" != "?" ] && changes_cancel_out "$file"; then
+    echo "$file: same as on the branch it merges into"
+    continue
+  fi
   was=$(version_at "$base" "$file")
   now=$(version_at "$head" "$file")
   if [ -z "$was" ] && [ -n "$now" ]; then
@@ -40,5 +156,5 @@ for file in $(printf '%s\n' "${files[@]}" | sort -u); do
   else
     echo "$file: CODE_VERSION $was -> $now"
   fi
-done
+done < <(printf '%s\0' "${files[@]}" | sort -zu)
 exit "$status"

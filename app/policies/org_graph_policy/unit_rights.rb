@@ -118,6 +118,21 @@ class OrgGraphPolicy::UnitRights
     end
   end
 
+  # Whether the unit may move beneath the parent into the structure named:
+  # the one in force beneath it today, or, for a move dated into a structure
+  # since withdrawn, that one ([#988](https://github.com/espaliahq/espalia/issues/988)). Each needs the right to change both structures.
+  #
+  # @param parent [OrgUnit]
+  # @param into [String, nil] the structure's unit; nil for the organisation's
+  # @return [Boolean]
+  def conversion_parent?(parent, into)
+    return conversion_parent_choices.include?(parent) if into == @overview.structure_beneath(parent)
+
+    from = @overview.structure_unit_of(@unit)
+    into != from && may_cross_from?(from) && [ @unit, *@overview.descendants_of(@unit) ].exclude?(parent) &&
+      @policy.create_unit?(parent) && may_edit_structure?(into)
+  end
+
   # Whether the unit may move out of a unit's own structure to the top of the
   # organisation's, taking a type that may sit there ([#521](https://github.com/espaliahq/espalia/issues/521)).
   #

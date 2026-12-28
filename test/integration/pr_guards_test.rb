@@ -14,10 +14,10 @@ class PrGuardsTest < ActiveSupport::TestCase
 
   def git(*args) = Open3.capture2e("git", *args, chdir: @repo).then { |out, status| status.success? ? out.strip : flunk(out) }
 
-  def commit(message, files)
+  def commit(message, files, body = "")
     files.each do |path, version|
       FileUtils.mkdir_p(File.dirname("#{@repo}/#{path}"))
-      File.write("#{@repo}/#{path}", "class Thing\n  CODE_VERSION = #{version}\nend\n")
+      File.write("#{@repo}/#{path}", "class Thing\n  CODE_VERSION = #{version}\n#{body}end\n")
     end
     git("add", "-A")
     git("commit", "-q", "-m", message)
@@ -48,11 +48,452 @@ class PrGuardsTest < ActiveSupport::TestCase
     end
 
     should "fail a PR that takes the same number main took after it branched" do
-      bump = commit("bump", PROJECTION => 5)
+      bump = commit("bump", { PROJECTION => 5 }, "  def new_column = true\n")
       git("checkout", "-q", "-b", "other", @root)
       main = commit("someone else's bump", PROJECTION => 5)
 
       log, status = check(main, bump, bump)
+      assert_not status.success?
+      assert_includes log, "it is 5 here and 5 on the branch it merges into"
+    end
+
+    should "fail a bump-only PR that takes the same number main took after it branched" do
+      bump = commit("bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", main)
+      merged = git("rev-parse", "HEAD")
+
+      [ [ main, bump ], [ main, merged ] ].each do |base, head|
+        log, status = check(base, head, bump)
+        assert_not status.success?, log
+        assert_includes log, "it is 5 here and 5 on the branch it merges into"
+      end
+    end
+
+    should "pass a projection the PR only created, now identical on the branch it merges into" do
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => 3)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection, landed first", "app/contexts/x/projections/new.rb" => 3)
+
+      log, status = check(main, added, added)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump made while renaming the projection" do
+      body = (1..8).map { |n| "  def column_#{n} = true\n" }.join
+      commit("grow", { PROJECTION => 4 }, body)
+      git("mv", PROJECTION, "app/contexts/x/projections/renamed.rb")
+      File.write("#{@repo}/app/contexts/x/projections/renamed.rb", "class Thing\n  CODE_VERSION = 5\n#{body}end\n")
+      git("commit", "-qam", "rename and bump")
+      moved = git("rev-parse", "HEAD")
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+      assert_not_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump made while moving in a projection git can't follow" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "an old home")
+      git("rm", "-q", "lib/thing.rb")
+      moved = commit("move it and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+      assert_not_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump in a projection the PR moved away in an earlier commit" do
+      git("mv", PROJECTION, "app/contexts/x/projections/kept.rb")
+      git("commit", "-qm", "move it aside")
+      aside = git("rev-parse", "HEAD")
+      back = commit("write it again, bumped", PROJECTION => 5)
+
+      log, status = check(back, back, back, aside)
+      assert_not status.success?, log
+      assert_not_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump in a projection moved in from one whose CODE_VERSION won't parse" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 1_0\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "an old home")
+      git("rm", "-q", "lib/thing.rb")
+      moved = commit("move it and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump in a projection moved in from one whose CODE_VERSION the PR removed first" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\nend\n")
+      git("commit", "-qam", "drop the version")
+      dropped = git("rev-parse", "HEAD")
+      git("rm", "-q", PROJECTION)
+      moved = commit("move it and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved, dropped)
+      assert_not status.success?, log
+      assert_not_includes log, "moved.rb: same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump in a projection moved out of a file that keeps another CODE_VERSION" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 2\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "two classes")
+      File.write("#{@repo}/lib/thing.rb", "class Other\n  CODE_VERSION = 2\nend\n")
+      git("add", "-A")
+      moved = commit("move one out and bump it", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
+    should "pass a projection the PR created and gave a CODE_VERSION later, now identical on the branch it merges into" do
+      FileUtils.mkdir_p("#{@repo}/app/contexts/x/projections")
+      File.write("#{@repo}/app/contexts/x/projections/new.rb", "class Thing\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "add a projection")
+      added = git("rev-parse", "HEAD")
+      versioned = commit("give it a version", "app/contexts/x/projections/new.rb" => 1)
+
+      log, status = check(versioned, versioned, versioned, added)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
+    should "pass a projection the PR created and renamed, now identical on the branch it merges into" do
+      body = (1..8).map { |n| "  def column_#{n} = true\n" }.join
+      added = commit("add a projection", { "app/contexts/x/projections/held.rb" => 1 }, body)
+      git("mv", "app/contexts/x/projections/held.rb", "app/contexts/x/projections/upcoming.rb")
+      git("commit", "-qm", "rename it")
+      renamed = git("rev-parse", "HEAD")
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection, landed first", { "app/contexts/x/projections/upcoming.rb" => 1 }, body)
+
+      log, status = check(main, renamed, renamed, added)
+      assert status.success?, log
+      assert_includes log, "upcoming.rb: same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump in a projection main renamed first, and the PR renamed the same way" do
+      body = (1..8).map { |n| "  def column_#{n} = true\n" }.join
+      start = commit("a projection", { "app/contexts/x/projections/old.rb" => 4 }, body)
+      git("mv", "app/contexts/x/projections/old.rb", "app/contexts/x/projections/new.rb")
+      File.write("#{@repo}/app/contexts/x/projections/new.rb", "class Thing\n  CODE_VERSION = 5\n#{body}end\n")
+      git("commit", "-qam", "rename and bump")
+      mine = git("rev-parse", "HEAD")
+      git("checkout", "-q", "-b", "other", start)
+      git("mv", "app/contexts/x/projections/old.rb", "app/contexts/x/projections/new.rb")
+      File.write("#{@repo}/app/contexts/x/projections/new.rb", "class Thing\n  CODE_VERSION = 5\n#{body}end\n")
+      git("commit", "-qam", "someone else's rename and bump")
+      main = git("rev-parse", "HEAD")
+      git("checkout", "-q", "main")
+      git("merge", "-q", "--no-edit", main)
+      merged = git("rev-parse", "HEAD")
+
+      [ mine, merged ].each do |head|
+        log, status = check(main, head, mine)
+        assert_not status.success?, log
+        assert_not_includes log, "new.rb: same as on the branch it merges into"
+      end
+    end
+
+    should "fail a duplicate bump in a projection moved out of a file that gains another CODE_VERSION" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      body = (1..6).map { |n| "  def column_#{n} = true\n" }.join
+      klass = ->(name, version) { "class #{name}\n  # Bump when reset! changes.\n  CODE_VERSION = #{version}\nend\n" }
+      File.write("#{@repo}/lib/thing.rb", "#{klass.("Thing", 4)}#{body}#{klass.("Other", 2)}")
+      git("add", "-A")
+      git("commit", "-qm", "two classes")
+      File.write("#{@repo}/lib/thing.rb", "#{klass.("Other", 2)}#{body}#{klass.("Third", 1)}")
+      git("add", "-A")
+      moved = commit("move one out, add another, bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump in a projection whose class a file swapped for another, value unchanged" do
+      File.write("#{@repo}/app/contexts/x/projections/kept.rb", "class Thing\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "a projection")
+      File.write("#{@repo}/app/contexts/x/projections/kept.rb", "class Other\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      moved = commit("swap the class out, bump it elsewhere", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump in a projection moved out of a file too large for one pipe read" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      filler = "  # #{'x' * 70}\n" * 2_000
+      File.write("#{@repo}/lib/big.rb", "class Thing\n  CODE_VERSION = 4\nend\n#{filler}")
+      git("add", "-A")
+      git("commit", "-qm", "a large file")
+      File.write("#{@repo}/lib/big.rb", filler)
+      git("add", "-A")
+      moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump in a projection moved out of a file with an unusual name" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      [ "lib/projeção.rb", ":legacy.rb" ].each do |path|
+        git("checkout", "-q", "-B", "case", @root)
+        File.write("#{@repo}/#{path}", "class Thing\n  CODE_VERSION = 4\nend\n")
+        git("add", "-A")
+        git("commit", "-qm", "a projection")
+        File.delete("#{@repo}/#{path}")
+        git("add", "-A")
+        moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+        log, status = check(moved, moved, moved)
+        assert_not status.success?, "#{path}: #{log}"
+      end
+    end
+
+    should "fail a duplicate bump moved out of a binary-looking file the PR re-added and main holds" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n# \0\n")
+      git("add", "-A")
+      git("commit", "-qm", "a projection")
+      git("checkout", "-q", "-b", "pr")
+      File.delete("#{@repo}/lib/thing.rb")
+      git("add", "-A")
+      git("commit", "-qm", "delete it")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\n  # \0\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "re-add it")
+      File.write("#{@repo}/lib/thing.rb", "# \0\n")
+      git("add", "-A")
+      moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+      commits = git("rev-list", "--no-merges", "main..pr").split
+
+      log, status = check(moved, moved, *commits)
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump moved out behind a CODE_VERSION line that carries code" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  # Bump when reset! changes.\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "a projection")
+      git("checkout", "-q", "-b", "pr")
+      File.delete("#{@repo}/lib/thing.rb")
+      git("add", "-A")
+      git("commit", "-qm", "delete it")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  # Bump when reset! changes.\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "re-add it")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  # Bump when reset! changes.\n  CODE_VERSION = 4; end; class Renamed\nend\n")
+      git("add", "-A")
+      moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+      commits = git("rev-list", "--no-merges", "main..pr").split
+
+      log, status = check(moved, moved, *commits.reject { |c| c == commits.last })
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump in a projection whose path has a space" do
+      start = commit("a projection", "app/contexts/x/projections/my thing.rb" => 4)
+      bump = commit("bump", "app/contexts/x/projections/my thing.rb" => 5)
+      git("checkout", "-q", "-b", "other", start)
+      main = commit("someone else's bump", "app/contexts/x/projections/my thing.rb" => 5)
+
+      log, status = check(main, bump, bump)
+      assert_not status.success?, log
+      assert_includes log, "it is 5 here and 5 on the branch it merges into"
+    end
+
+    should "fail a created projection identical to the branch it merges into when its value can't be read" do
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => "1_0")
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection", "app/contexts/x/projections/new.rb" => "1_0")
+
+      log, status = check(main, added, added)
+      assert_not status.success?, log
+    end
+
+    should "fail when it cannot read a PR commit's parent" do
+      parent = commit("bump", PROJECTION => 5)
+      bump = commit("bump again", PROJECTION => 6)
+      File.delete("#{@repo}/.git/objects/#{parent[0, 2]}/#{parent[2..]}")
+
+      _log, status = check(bump, bump, bump)
+      assert_not status.success?
+    end
+
+    should "fail when it cannot read a file a PR commit changed" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "a projection")
+      blob = git("rev-parse", "HEAD:lib/thing.rb")
+      File.delete("#{@repo}/lib/thing.rb")
+      git("add", "-A")
+      moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+      File.delete("#{@repo}/.git/objects/#{blob[0, 2]}/#{blob[2..]}")
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
+    should "fail a duplicate bump to a second CODE_VERSION in a file" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 7\nend\n")
+      git("commit", "-qam", "a second class")
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 8\nend\n")
+      git("commit", "-qam", "bump the second")
+      bump = git("rev-parse", "HEAD")
+
+      log, status = check(bump, bump, bump)
+      assert_not status.success?, log
+    end
+
+    should "pass a projection the PR created and bumped, now identical on the branch it merges into" do
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => 3)
+      bumped = commit("bump it", "app/contexts/x/projections/new.rb" => 4)
+
+      log, status = check(bumped, bumped, bumped, added)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail a duplicate bump hidden among changes a merged branch undid" do
+      bump = commit("bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "side")
+      up = commit("try 6", PROJECTION => 6)
+      down = commit("back to 5", PROJECTION => 5)
+      git("checkout", "-q", "main")
+      git("merge", "-q", "--no-edit", down)
+      merged = git("rev-parse", "HEAD")
+
+      log, status = check(main, merged, down, up, bump)
+      assert_not status.success?, log
+    end
+
+    should "pass a PR that bumps a CODE_VERSION and sets it back" do
+      bump = commit("bump", PROJECTION => 5)
+      revert = commit("set it back", PROJECTION => 4)
+
+      log, status = check(@root, revert, revert, bump)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
+    should "pass a PR that bumps and sets back a CODE_VERSION after merging a main that bumped it" do
+      bump = commit("bump", PROJECTION => 5)
+      revert = commit("set it back", PROJECTION => 4)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", "-X", "theirs", main)
+      merged = git("rev-parse", "HEAD")
+
+      log, status = check(main, merged, revert, bump)
+      assert status.success?, log
+    end
+
+    should "pass a projection identical to the branch it merges into, whatever the PR's commits did to it" do
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => 3)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection, split out first", "app/contexts/x/projections/new.rb" => 3)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", main)
+      later = commit("bump it on the way", "app/contexts/x/projections/new.rb" => 4)
+      back = commit("match main", "app/contexts/x/projections/new.rb" => 3)
+
+      log, status = check(main, back, back, later, added)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail a PR that sets back its bump after merging a main that took the same bump" do
+      bump = commit("bump", { PROJECTION => 5 }, "  def new_column = true\n")
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", "-X", "ours", main)
+      back = commit("set it back", { PROJECTION => 4 }, "  def new_column = true\n")
+
+      log, status = check(main, back, back, bump)
+      assert_not status.success?, log
+      assert_includes log, "it is 4 here and 5 on the branch it merges into"
+    end
+
+    should "fail a PR that bumps and sets back a CODE_VERSION in a file it changes otherwise" do
+      bump = commit("bump", { PROJECTION => 5 }, "  def new_column = true\n")
+      back = commit("set it back", { PROJECTION => 4 }, "  def new_column = true\n")
+
+      log, status = check(@root, back, back, bump)
+      assert_not status.success?, log
+      assert_includes log, "it is 4 here and 4 on the branch it merges into"
+    end
+
+    should "fail a CODE_VERSION line it cannot read on either side of a commit" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 1_0\nend\n")
+      git("commit", "-qam", "odd literal")
+      odd = git("rev-parse", "HEAD")
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 1_1\nend\n")
+      git("commit", "-qam", "odd bump")
+      bump = git("rev-parse", "HEAD")
+
+      log, status = check(odd, bump, bump)
+      assert_not status.success?, log
+      assert_includes log, "Could not read CODE_VERSION"
+    end
+
+    should "fail a duplicate change between CODE_VERSION values it cannot read" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 1_0\nend\n")
+      git("commit", "-qam", "odd literal")
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 1_1\nend\n")
+      git("commit", "-qam", "odd bump")
+      bump = git("rev-parse", "HEAD")
+
+      log, status = check(bump, bump, bump)
+      assert_not status.success?, log
+      assert_not_includes log, "same as on the branch it merges into"
+    end
+
+    should "pass a PR that only adds a comment to a CODE_VERSION line" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4 # reads the new column\nend\n")
+      git("commit", "-qam", "explain the version")
+      noted = git("rev-parse", "HEAD")
+
+      log, status = check(@root, noted, noted)
+      assert status.success?, log
+    end
+
+    should "pass a PR that only re-indents a CODE_VERSION line" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n    CODE_VERSION = 4\nend\n")
+      git("commit", "-qam", "re-indent")
+      moved = git("rev-parse", "HEAD")
+
+      log, status = check(@root, moved, moved)
+      assert status.success?, log
+    end
+
+    should "fail a bump once the PR has merged a main that holds the same bump" do
+      bump = commit("bump", { PROJECTION => 5 }, "  def new_column = true\n")
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", "-X", "ours", main)
+      merged = git("rev-parse", "HEAD")
+
+      log, status = check(main, merged, bump)
       assert_not status.success?
       assert_includes log, "it is 5 here and 5 on the branch it merges into"
     end
