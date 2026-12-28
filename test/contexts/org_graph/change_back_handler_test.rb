@@ -620,6 +620,9 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       [ "2026-01-15", "2026-02-15", "2026-03-01" ].each do |day|
         assert_raises(RuntimeError, match: refusal) { change_back(brought_back, effective_on: day) }
       end
+      assert_raises(RuntimeError, match: refusal) do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-02-15") }
+      end
       change_back(brought_back, effective_on: "2026-03-02")
       assert_equal as_tenant { OrgUnit.find(@payments).own_owners.ids.include?(@lead.id) }, owned_on_each_day(through: Date.new(2026, 3, 4)).fetch(Date.new(2026, 3, 4))
       assert_history_rebuilds_as_live

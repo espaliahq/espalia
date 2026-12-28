@@ -900,11 +900,12 @@ class OrgGraph::ChangeBackHandler
   end
 
   # A withdrawal of a withdrawal brings back the steps the withdrawal took, each on its own day, so a change
-  # back of it named on any other day before theirs would leave them standing.
+  # back of it, or of the change it stands on, named on any other day before theirs would leave them standing.
   def ensure_on_or_after_brought_back!(entries, effective_on)
     entries.each do |entry|
-      from = brought_back_from(entry)
-      next unless from && effective_on.to_date != entry.effective_on && effective_on.to_date < from
+      latest = entry.change_backs.last || entry
+      from = brought_back_from(latest)
+      next unless from && effective_on.to_date != latest.effective_on && effective_on.to_date < from
 
       raise "A change to #{unit_name(unit_for(entry.unit_id))} is in force again from #{from.iso8601}, so change this back on that day or later"
     end
