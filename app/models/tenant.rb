@@ -398,7 +398,8 @@ class Tenant < ApplicationRecord
   # overwritten. A save that changes the account the sync reads (provider,
   # service user or token) voids a pending leavings confirmation and clears
   # the hold, as {#disconnect_hris!} does, so a run in flight writes no more
-  # confirmed leavings. Turning the sync on or off clears the hold too, so a
+  # confirmed leavings, and drops the upcoming leaving dates the old account
+  # sent. Turning the sync on or off clears the hold too, so a
   # sync turned back on never shows an old one. Each of those saves moves
   # +hris_settings_generation+ on, so a run that began before it records no
   # hold ({#hris_syncs_as?}), even once the same account is back on.
@@ -432,6 +433,7 @@ class Tenant < ApplicationRecord
       ActsAsTenant.with_tenant(self) do
         if hris_account != account
           HrisSyncIssue.clear_held_by_hris
+          drop_upcoming_leavings_from(account.first)
         elsif hris_config.sync_enabled? != sync_was_enabled
           HrisSyncIssue.clear_leavings_held
         end
@@ -456,7 +458,8 @@ class Tenant < ApplicationRecord
     end
   end
 
-  # Sever the HRIS connection: credentials gone, sync off. The config —
+  # Sever the HRIS connection: credentials gone, sync off, and the upcoming
+  # leaving dates the HRIS sent dropped. The config —
   # provider, role mappings, level column — is months of accumulated work and
   # is kept intact for a reconnect.
   #
@@ -474,6 +477,7 @@ class Tenant < ApplicationRecord
         updated_at: Time.current
       )
       ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_held_by_hris }
+      drop_upcoming_leavings_from(hris_config.provider)
     end
     true
   end
@@ -645,6 +649,14 @@ class Tenant < ApplicationRecord
   end
 
   private
+
+  # The dates the old account sent, once the save commits; see
+  # {OrgGraph::DropDisconnectedUpcomingLeavingsJob}.
+  def drop_upcoming_leavings_from(provider)
+    return if provider.blank?
+
+    ActiveRecord.after_all_transactions_commit { OrgGraph::DropDisconnectedUpcomingLeavingsJob.perform_later(self, provider) }
+  end
 
   # The settings are saved by now, so a failed claim is reported rather than
   # raised; predeploy and the next save claim again.

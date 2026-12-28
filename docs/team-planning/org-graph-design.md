@@ -789,7 +789,10 @@ returning the person. It gives way to:
   leave on the sync's day, and a later date HiBob sends is recorded and written on its day
   like any other. A hire who never started keeps the leaving where the first sync put it,
   so a date before their start is never recorded;
-- a return, a marking or the person being forgotten, each of which clears it.
+- a return, a marking or the person being forgotten, each of which clears it;
+- disconnecting the HRIS or saving another account, after which
+  `OrgGraph::DropDisconnectedUpcomingLeavingsJob` drops every date that HRIS sent with
+  reason `disconnected`, keeping any the new account has sent since.
 
 A sync records no upcoming date once the HRIS settings it began with have changed: it
 asks, under the tenant's lock, inside the person's transaction. Each date it records carries

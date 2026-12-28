@@ -711,6 +711,20 @@ class OrgGraph::PersonAggregate
     :applied
   end
 
+  # Drops an upcoming date the given HRIS sent, unless the account the tenant
+  # has now sent it ({OrgGraph::DropDisconnectedUpcomingLeavingsJob}).
+  #
+  # @param provider [String]
+  # @param today [Date, String] the tenant's day
+  # @param connection_digest [String] the tenant's HRIS account now
+  # @return [Object, nil] nil when there was nothing to drop
+  def drop_disconnected_upcoming_leaving(provider:, today:, connection_digest:)
+    return unless @upcoming_leaving && @upcoming_leaving[:provider] == provider
+    return if @upcoming_leaving[:connection_digest] == connection_digest
+
+    drop_upcoming_leaving(normalize_date(today, :effective_on), "disconnected")
+  end
+
   # @return [Boolean] whether the person has left
   def left?
     @employment_status == "left"

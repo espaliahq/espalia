@@ -194,6 +194,26 @@ class OrgGraph::CommandHandler
     outcome
   end
 
+  # Drops a person's upcoming leaving date once the HRIS that sent it is
+  # disconnected or another account is saved. Only
+  # {OrgGraph::DropDisconnectedUpcomingLeavingsJob} calls this, as the system.
+  #
+  # @param person_id [String]
+  # @param provider [String] the HRIS whose date to drop
+  # @param today [Date] the tenant's day
+  # @param connection_digest [String] the tenant's HRIS account now, whose date stays
+  # @return [Boolean] whether it dropped one
+  # @raise [OrgGraph::Authorization::Refused] for any actor but the system
+  def drop_disconnected_upcoming_leaving(person_id, provider:, today:, connection_digest:)
+    raise Refused, "Only the disconnect job drops upcoming leaving dates" unless system?
+
+    dropped = false
+    with_person(person_id, nil) do |person|
+      dropped = person.drop_disconnected_upcoming_leaving(provider:, today:, connection_digest:).present?
+    end
+    dropped
+  end
+
   # Records that a leaver's identifiers were erased. Only {OrgGraph::Forgetting}
   # calls this, as the system, inside the transaction that erases them, once
   # it has checked {TenantPolicy#forget_person?} for whoever asked.
