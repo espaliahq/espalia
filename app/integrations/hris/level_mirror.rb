@@ -162,7 +162,7 @@ class Hris::LevelMirror
         unit_id = SecureRandom.uuid_v7
         placed, in_structure = outside_structures(unit_id, name, parent)
         created = create(level_plan, unit_id, ref, name, placed)
-        units[ref] = created if created
+        created ? units[ref] = created : in_structure = nil
       end
       @result[:units_in_structures] << in_structure if in_structure
     rescue => e
@@ -224,15 +224,14 @@ class Hris::LevelMirror
   end
 
   def create(level_plan, unit_id, ref, name, parent)
-    if parent == :split
-      parent = nil
-      @result[:split_units] << { unit_id:, name: }
-    end
+    split = parent == :split
+    parent = nil if split
     return unless written do
       structure.create_unit(unit_id, name, level_id: level_plan.level.id, parent_id: parent, provider: @provider,
                             external_ref: ref, effective_on: @today)
     end
 
+    @result[:split_units] << { unit_id:, name: } if split
     @parent_ids[unit_id] = parent
     counted
     OrgUnit.find(unit_id)

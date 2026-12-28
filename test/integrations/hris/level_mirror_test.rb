@@ -71,6 +71,23 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       assert_equal 1, result[:org_graph_events]
       assert_operator writes, :>, 2
     end
+
+    should "list no unit it skipped, as split or inside a structure" do
+      mirror(@staff[0] => { division: "d1" }, @staff[1] => { division: "d2" })
+      declare_lane(unit("work.division/d1").id)
+      writing = lambda do |&write|
+        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" })
+        @adapter.send(:writing_as_began, &write)
+      end
+      @adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
+
+      result = mirror_with({ @staff[0] => { division: "d1", team: "t1" }, @staff[1] => { division: "d2", team: "t2" },
+                             @staff[2] => { division: "d1", team: "t2" } }, writing:)
+
+      assert_empty result[:split_units]
+      assert_empty result[:units_in_structures]
+      assert_not HrisSyncIssue.exists?
+    end
   end
 
   context "units" do
