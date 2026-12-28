@@ -9,7 +9,8 @@
 # withdraws that change, as History does: the change and the change backs
 # traced to it drop out, the rest is
 # folded again, and the change-back counts only where it differs from the
-# terms left in effect on its own date.
+# terms left in effect on its own date. A change-back that withdraws such a
+# withdrawal brings back what that one took, its later-day restorations too.
 #
 class OrgGraph::MembershipFold
   EVENTS = [
@@ -99,7 +100,12 @@ class OrgGraph::MembershipFold
   def apply(event)
     @applied[event.event_id] = event.data.slice(:effective_on, :changed_back_id)
     @events << event
-    return refold if withdrawn_by(event)
+    withdrawn = withdrawn_by(event)
+    if withdrawn
+      @nested ||= withdrawn_by_id?(withdrawn)
+      return refold if @nested
+      return if withdraw(withdrawn, event)
+    end
 
     @log << event
     step(event)
@@ -115,6 +121,10 @@ class OrgGraph::MembershipFold
     original = id.present? && @applied[id]
     return self unless original && OrgGraph::Withdrawal.withdraws?(on, original[:effective_on])
 
+    unless @nested || withdrawn_by_id?(id)
+      return OrgGraph::MembershipFold.new.tap { |fold| @log.reject { traced_to?(it, id) }.each { fold.apply(it) } }
+    end
+
     OrgGraph::MembershipFold.new.tap { |fold| @events.each { fold.apply(it) } }.send(:refold, pending: [ nil, on.to_s, id ])
   end
 
@@ -127,7 +137,21 @@ class OrgGraph::MembershipFold
     id if original && OrgGraph::Withdrawal.withdraws?(event.data[:effective_on], original[:effective_on])
   end
 
-  # Folds again from every event applied, less those that stand withdrawn. A withdrawal counts only where it differed
+  # Drops the withdrawn change and the change backs traced to it, and folds the rest again. True when the
+  # withdrawal changed nothing, so it isn't logged.
+  def withdraw(id, event)
+    @log.reject! { traced_to?(it, id) }
+    [ @memberships, @ends, @periods, @moved_periods ].each(&:clear)
+    @log.each { step(it) }
+    @held[event.event_id] = holds?(event)
+  end
+
+  def traced_to?(event, withdrawn_id)
+    OrgGraph::Withdrawal.traced?(event.event_id, to: withdrawn_id) { @applied.dig(it, :changed_back_id) }
+  end
+
+  # Once a withdrawal has been withdrawn, a step can't bring back what the first one took, so the fold goes
+  # again from every event applied, less those that stand withdrawn. A withdrawal counts only where it differed
   # from the terms left in effect on its day when it applied, and one that withdraws a withdrawal brings back what
   # that one took, so it changes nothing itself. `pending` is a change back still to be written, as
   # [id, day, changed-back id].

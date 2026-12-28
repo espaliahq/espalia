@@ -36,11 +36,29 @@ module OrgGraph::Withdrawal
   # @return [Set<String>]
   def self.withdrawn(log, keep: [], itself: true)
     reverses = log.to_h { |id, on, changed_back_id| [ id, [ on, changed_back_id ] ] }
+    position = log.each_with_index.with_object({}) { |((id), index), first| first[id] ||= index }
+    backs = log.group_by(&:last).transform_values { it.map(&:first) }
     withdrawals = log.each_with_index.filter_map do |(id, on, changed_back_id), index|
       next unless reverses.key?(changed_back_id) && withdraws?(on, reverses.dig(changed_back_id, 0))
 
-      [ id, log.first(itself ? index + 1 : index).map(&:first).select { |other| traced?(other, to: changed_back_id) { reverses.dig(it, 1) } } - keep ]
+      [ id, traced_before(changed_back_id, itself ? index + 1 : index, position:, backs:) - keep ]
     end
     withdrawals.reverse.each_with_object(Set.new) { |(id, traced), withdrawn| withdrawn.merge(traced) unless withdrawn.include?(id) }
   end
+
+  # The change `root` and the change backs traced to it that come before `limit` in the log, walked down from
+  # `root` so a long log costs only the chain.
+  def self.traced_before(root, limit, position:, backs:)
+    found = Set.new
+    pending = [ root ]
+    until pending.empty?
+      id = pending.pop
+      next if id.nil? || found.include?(id) || position.fetch(id, limit) >= limit
+
+      found << id
+      pending.concat(backs.fetch(id, []))
+    end
+    found.to_a
+  end
+  private_class_method :traced_before
 end
