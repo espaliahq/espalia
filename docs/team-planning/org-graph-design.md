@@ -603,12 +603,15 @@ of the parts it undoes, or the day the caller names, which may not be earlier. T
 activity reads "Changed back the unit's creation", and the creation is marked changed back.
 Retired on its first day, the unit leaves history as if it had never been, so no day shows it
 created, renamed or moved; changing that retirement back brings its creation back.
+A request that also retired the unit changes back the same way: the retirement goes back on
+its own day first, then the unit retires on its first day, unless another part of the request
+changed the unit later. A retirement changed back on its own day no longer dates its parent's
+last change, and a unit retired on its first day counts no day live in the structure's checks.
 It needs the right to change the unit, read again under the lock.
 
 It is refused once anything outside the request has changed the unit: a rename, a member who
-joined or left, or a unit placed beneath it. It is also refused for a unit the request both
-created and retired, and beside a change to a unit's own structure or a move between
-structures. A creation changes back alone only when it was all its request did.
+joined or left, or a unit placed beneath it. It is also refused beside a change to a unit's own
+structure or a move between structures. A creation changes back alone only when it was all its request did.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those

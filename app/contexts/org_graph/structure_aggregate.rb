@@ -57,7 +57,7 @@ class OrgGraph::StructureAggregate
   MAPPABLE_FIELDS = { "cost_centre" => %w[cost_centre], "site" => %w[country] }.freeze
 
   Unit = Struct.new(:unit_id, :name, :parent_id, :level_id, :provider, :external_ref, :retired, :owner_ids,
-                    :created_on, :changed_on, :retired_on, keyword_init: true)
+                    :created_on, :changed_on, :retired_on, :creation_id, :never_live, keyword_init: true)
   Placement = Struct.new(:unit, :parent_id, :until_on, :level_id, :parent_level_id, keyword_init: true)
   # What {#withdrawn_rules_held_across} reads: the rules above on the first
   # withdrawn day, the types among them a unit may change to (no HRIS mirrors
@@ -111,6 +111,7 @@ class OrgGraph::StructureAggregate
     @parent_writes = {}
     @kind_writes = {}
     @touches = {}
+    @reinstated = Set.new
     @structure_changes = {}
   end
 
@@ -1002,7 +1003,7 @@ class OrgGraph::StructureAggregate
     @units[data[:unit_id]] = Unit.new(
       unit_id: data[:unit_id], name: data[:name], parent_id: data[:parent_id], level_id: data[:level_id],
       provider: data[:provider], external_ref: data[:external_ref], retired: false, owner_ids: Set.new,
-      created_on: data[:effective_on], changed_on: data[:effective_on]
+      created_on: data[:effective_on], changed_on: data[:effective_on], creation_id: event.event_id
     )
     write_parent(data[:unit_id], data[:effective_on], data[:parent_id])
     write_kind(data[:unit_id], data[:effective_on], data[:level_id])
@@ -1052,15 +1053,19 @@ class OrgGraph::StructureAggregate
       event_id: event.event_id, succession_id: event.data[:succession_id], provider: event.data[:provider],
       withdrawal: event.data.key?(:withdrawal_id) ? event.data[:withdrawal_id] : UNLINKED
     }
-    touch(unit.parent_id, event.data[:effective_on])
+    unit.never_live = event.data[:changed_back_id] == unit.creation_id && event.data[:effective_on] == unit.created_on
+    touch(unit.parent_id, event.data[:effective_on], by: event.event_id)
   end
 
+  # A reinstatement falls on its retirement's own day and withdraws it, so neither dates the parent's last change.
   on OrgGraph::Events::UnitReinstated do |event|
     unit = @units.fetch(event.data[:unit_id])
     unit.retired = false
     unit.retired_on = nil
+    unit.never_live = false
     @retirements.delete(unit.unit_id)
-    touch(unit.parent_id, event.data[:effective_on])
+    @reinstated << event.data[:changed_back_id]
+    (parent = @units[unit.parent_id]) && parent.changed_on = standing_changed_on(parent)
   end
 
   on OrgGraph::Events::UnitHandedOver do |event|
@@ -1456,7 +1461,7 @@ class OrgGraph::StructureAggregate
   # doesn't count.
   # @return [Array(String, Unit), nil] the day and the unit changed
   def last_change_after(on, units, retyped: nil, returning: [])
-    changes = units.flat_map do |child|
+    changes = units.reject(&:never_live).flat_map do |child|
       [ child.created_on, *@parents.fetch(child.unit_id, {}).keys, *@unit_kinds.fetch(child.unit_id, {}).keys ].map { [ it, child ] }
     end
     changes += @unit_kinds.fetch(retyped.unit_id, {}).keys.map { [ it, retyped ] } if retyped
@@ -2392,6 +2397,8 @@ class OrgGraph::StructureAggregate
   # The last day of each span a unit held a kind, nil for one it still holds.
   # A retired unit is still live on the day it retires.
   def held_spans(unit, level_id)
+    return [] if unit.never_live
+
     points = @unit_kinds.fetch(unit.unit_id, {}).sort
     ends = points.drop(1).map { (Date.iso8601(it.first) - 1).iso8601 } + [ unit.retired_on ]
     points.zip(ends).select { |(_, kind), _| kind == level_id }.map(&:last)
@@ -2442,7 +2449,7 @@ class OrgGraph::StructureAggregate
   # live on the day it retires. A placement still held is today's, which
   # ensure_units_still_fit! checks on its own.
   def placements_ended_after(day)
-    @units.values.flat_map do |unit|
+    @units.values.reject(&:never_live).flat_map do |unit|
       points = @parents.fetch(unit.unit_id, {}).sort
       ends = points.drop(1).map(&:first) + [ unit.retired_on && (Date.iso8601(unit.retired_on) + 1).iso8601 ]
       points.zip(ends).flat_map do |(from, parent_id), until_on|
@@ -2477,7 +2484,7 @@ class OrgGraph::StructureAggregate
 
   # A unit's latest change includes a sub-unit arriving beneath it or leaving,
   # so it can't be dated as retired while it still held one.
-  def touch(unit_id, effective_on)
+  def touch(unit_id, effective_on, by: nil)
     unit = @units[unit_id]
     return unless unit
 
@@ -2486,6 +2493,8 @@ class OrgGraph::StructureAggregate
     if @applying
       wrote(unit_id)
       touches.last << [ @applying, effective_on ]
+    elsif by
+      touches.last << [ by, effective_on ]
     else
       touches[0] = [ touches.first, effective_on ].max
     end
@@ -2584,8 +2593,12 @@ class OrgGraph::StructureAggregate
     @unit_kinds[unit_id] = standing.(@kind_writes).to_h { |_, on, level_id| [ on, level_id ] }
     unit.parent_id = @parents[unit_id].max_by(&:first)&.last
     unit.level_id = @unit_kinds[unit_id].max_by(&:first)&.last || unit.level_id
-    steady, traced = @touches.fetch(unit_id, [ unit.created_on, [] ])
-    unit.changed_on = [ steady, *traced.reject { @changes.dig(it.first, 2) }.map(&:last) ].max
+    unit.changed_on = standing_changed_on(unit)
+  end
+
+  def standing_changed_on(unit)
+    steady, traced = @touches.fetch(unit.unit_id, [ unit.created_on, [] ])
+    [ steady, *traced.reject { @changes.dig(it.first, 2) || @reinstated.include?(it.first) }.map(&:last) ].max
   end
 
   def dated_after_creation(unit, effective_on)
@@ -2675,7 +2688,7 @@ class OrgGraph::StructureAggregate
     @unit_kinds.fetch(unit_id, {}).select { |from, _| from <= day }.max_by(&:first)&.last || @units[unit_id]&.level_id
   end
 
-  def live_on?(unit, day) = unit.created_on <= day && (unit.retired_on.nil? || unit.retired_on >= day)
+  def live_on?(unit, day) = !unit.never_live && unit.created_on <= day && (unit.retired_on.nil? || unit.retired_on >= day)
 
   # A parent must be live and of a kind the unit's kind may sit beneath, and a
   # mirrored unit never hangs beneath one Espalia holds. A back-dated placement
