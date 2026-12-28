@@ -24,6 +24,12 @@ class PrGuardsTest < ActiveSupport::TestCase
     git("rev-parse", "HEAD")
   end
 
+  def classes(message, versions)
+    File.write("#{@repo}/#{PROJECTION}", versions.map { |name, version| "class #{name}\n  CODE_VERSION = #{version}\nend\n" }.join)
+    git("commit", "-qam", message)
+    git("rev-parse", "HEAD")
+  end
+
   def check(base, head, *commits)
     Open3.capture2e(SCRIPT, base, head, *commits, chdir: @repo)
   end
@@ -358,6 +364,67 @@ class PrGuardsTest < ActiveSupport::TestCase
 
       log, status = check(bump, bump, bump)
       assert_not status.success?, log
+    end
+
+    should "pass a bump to the second of two CODE_VERSIONs in a file" do
+      base = classes("two classes", "Thing" => 4, "Other" => 7)
+      bump = classes("bump the second", "Thing" => 4, "Other" => 8)
+
+      log, status = check(base, bump, bump)
+      assert status.success?, log
+      assert_includes log, "CODE_VERSION 2 of 2 7 -> 8"
+    end
+
+    should "fail the second of two CODE_VERSIONs taking the number main took after it branched" do
+      base = classes("two classes", "Thing" => 4, "Other" => 7)
+      bump = classes("bump the second", "Thing" => 4, "Other" => 8)
+      git("checkout", "-q", "-b", "other", base)
+      main = classes("someone else's bump", "Thing" => 4, "Other" => 8)
+
+      log, status = check(main, bump, bump)
+      assert_not status.success?, log
+      assert_includes log, "changes CODE_VERSION 2 of 2, but it is 8 here and 8 on the branch it merges into"
+    end
+
+    should "fail a PR that lowers the second of two CODE_VERSIONs" do
+      base = classes("two classes", "Thing" => 4, "Other" => 7)
+      lowered = classes("lower the second", "Thing" => 4, "Other" => 6)
+
+      log, status = check(base, lowered, lowered)
+      assert_not status.success?, log
+      assert_includes log, "it is 6 here and 7 on the branch it merges into"
+    end
+
+    should "count a swap of two CODE_VERSIONs as a change to both" do
+      base = classes("two classes", "Thing" => 4, "Other" => 7)
+      swapped = classes("swap them", "Thing" => 7, "Other" => 4)
+
+      log, status = check(base, swapped, swapped)
+      assert_not status.success?, log
+      assert_includes log, "CODE_VERSION 1 of 2 4 -> 7"
+      assert_includes log, "changes CODE_VERSION 2 of 2, but it is 4 here and 7 on the branch it merges into"
+    end
+
+    should "fail a PR that adds a second class with a CODE_VERSION to a projection file" do
+      added = classes("a second class", "Thing" => 4, "Other" => 1)
+
+      log, status = check(@root, added, added)
+      assert_not status.success?, log
+      assert_includes log, "holds 2 CODE_VERSION lines here and 1 on the branch it merges into"
+      assert_includes log, "its own file"
+    end
+
+    should "fail a bump whose position main shifted by adding a class above it" do
+      bump = commit("bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "other", @root)
+      main = classes("a class above", "Above" => 9, "Thing" => 4)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", main)
+      merged = git("rev-parse", "HEAD")
+
+      log, status = check(main, merged, bump)
+      assert_not status.success?, log
+      assert_includes log, "changes CODE_VERSION 1 of 2, but it is 9 here and 9 on the branch it merges into"
     end
 
     should "pass a projection the PR created and bumped, now identical on the branch it merges into" do
