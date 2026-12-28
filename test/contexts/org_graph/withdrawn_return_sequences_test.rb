@@ -70,6 +70,13 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal [ [ day(-95), day(-60) ] ], person.times_away
   end
 
+  should "hand the leaving an end whose retirement is changed back while the return is withdrawn" do
+    start_sequence
+    [ [ :leave, -90 ], [ :return, -60 ], [ :retire, -95 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-98).iso8601, ends[@unit]
+  end
+
   should "keep the ends a withdrawn return gave back, and its floor, as the return cleared them" do
     random = Random.new(SEED)
     breaks = Array.new(SEQUENCES) { walk(Array.new(LENGTH) { draw(random) }) }.flatten

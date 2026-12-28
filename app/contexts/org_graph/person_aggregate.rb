@@ -877,7 +877,25 @@ class OrgGraph::PersonAggregate
 
   def unmark_capped(cap_id) = return_ends_held.each { it[:capped]&.delete(cap_id) }
 
-  def capped?(cap_id) = cap_id.present? && return_ends_held.any? { it[:capped]&.key?(cap_id) }
+  # A change back of a retirement's cap. Where the return the cap marked had
+  # cleared the unit's end, and the end goes back to where it stood then, the
+  # mark goes, and a withdrawn return hands the end back to the leaving. Every
+  # other return's end has changed since it was cleared.
+  def lift_capped(unit_id, cap_id, lifted_on)
+    [ *@returns.zip(@return_ends), *@withdrawn ].each do |pair, cleared, restored|
+      held = cleared[:ends][unit_id]
+      next cleared[:touched] << unit_id unless cleared[:capped]&.key?(cap_id) && held && lifted_on == cleared_end_on(pair, held)
+
+      cleared[:capped].delete(cap_id)
+      next unless restored && marked_units(cleared).exclude?(unit_id)
+
+      @leaving_ends[unit_id] = held
+      @held_ends |= [ unit_id ]
+      restored << unit_id
+    end
+  end
+
+  def cleared_end_on(pair, held) = held[:cleared_on] || [ pair.last.to_s, held[:last_change] ].max
 
   def return_ends_held = [ *@return_ends, *@withdrawn.map { it[1] } ]
 
@@ -1388,18 +1406,18 @@ class OrgGraph::PersonAggregate
       # A retirement's cap, or its change back, isn't the leaving's to undo. A
       # leaving's own move a retirement holds back carries a cap too, but
       # never moves the end earlier, as a cap does. A change back that hands
-      # the end back to the leaving holding it, or to what a return cleared,
-      # leaves it so, and takes away the mark that retirement's cap made.
+      # the end back to the leaving holding it leaves it the leaving's, and
+      # takes away the mark that retirement's cap made; see {#lift_capped}.
       retirement_cap = event.data[:capped_by_id] && event.data[:effective_on].to_s < event.data[:was_on].to_s
       @leaving_cap_ids << event.event_id if event.data[:capped_by_id] && !retirement_cap
       changed_back = event.data[:changed_back_id]
-      lifts_to_leaving = @leaving_cap_ids.include?(changed_back) || @leaving_ends.key?(event.data[:unit_id]) || capped?(changed_back)
       if retirement_cap
         mark_capped(event.data[:unit_id], event.event_id)
-      elsif changed_back && !lifts_to_leaving
-        touch_return_ends(units)
+      elsif @leaving_cap_ids.include?(changed_back) || @leaving_ends.key?(event.data[:unit_id])
+        unmark_capped(changed_back)
+      elsif changed_back
+        lift_capped(event.data[:unit_id], changed_back, event.data[:effective_on].to_s)
       end
-      unmark_capped(changed_back) if changed_back && lifts_to_leaving
       return
     end
 
