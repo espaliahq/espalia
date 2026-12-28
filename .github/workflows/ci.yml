@@ -459,8 +459,17 @@ jobs:
         if: steps.commits.outputs.trusted == 'true'
         run: |
           # This job's GITHUB_TOKEN events may start no merge_group run, which would strand the PR in the queue.
-          if ! rules=$(gh api --paginate "repos/$REPO/rules/branches/main?per_page=100" --jq '.[] | select(.type == "merge_queue") | .type'); then
-            echo "::notice::Approved PR #$PR_NUMBER and left it for a person to merge: could not read main's rules to see whether it merges through a queue."
+          read_ok=false
+          for attempt in 1 2 3; do
+            if rules=$(gh api --paginate "repos/$REPO/rules/branches/main?per_page=100" --jq '.[] | select(.type == "merge_queue") | .type'); then
+              read_ok=true
+              break
+            fi
+            echo "Could not read main's rules (attempt $attempt)."
+            if [ "$attempt" -lt 3 ]; then sleep 10; fi
+          done
+          if [ "$read_ok" != true ]; then
+            echo "::warning::Approved PR #$PR_NUMBER and left it for a person to merge: could not read main's rules after 3 attempts to see whether it merges through a queue."
             exit 0
           fi
           if [ -n "$rules" ]; then
@@ -496,6 +505,7 @@ jobs:
               # Under a queue the rules didn't show, gh pr merge only queues the PR, and main doesn't have the bump yet.
               state=""
               # GitHub can take a while to show a merge, so give it about a minute before deciding.
+              # A failed read keeps the last good one: a PR once seen open gets a warning, never a run on main without the bump.
               for read in 1 2 3 4 5 6 7 8 9 10 11 12; do
                 if seen=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq .state); then
                   state=$seen
