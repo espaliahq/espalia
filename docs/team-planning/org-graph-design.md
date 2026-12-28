@@ -795,7 +795,9 @@ returning the person. It gives way to:
 day (`Tenant#today`). It writes through `CommandHandler#apply_upcoming_leaving`, the same
 correction a sync makes, so every date check still runs, and the `PersonLeft` it writes
 carries `upcoming_since`, the day the date arrived. If the provider no longer supplies the
-person's status, the job drops the date with reason `refused` and reports it. It finds the
+person's status, the job drops the date with reason `refused` and reports it. A tenant whose
+HRIS sync is off, or that has no HRIS connected, is skipped: its dates wait, and the first
+run once the sync is on again writes those due. It finds the
 dates due in `org_graph/upcoming_leavings`, so it skips a tenant while that projection or
 `org_graph/structure` rebuilds, or while its people cut-over runs, and writes their dates
 on the next run. Retention reads `OrgLeaver`, which an upcoming date doesn't touch, so a

@@ -13,7 +13,7 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
   def handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
   def tenant_holding(left_on: "2026-03-31", **tenant)
-    tenant = create(:tenant, **tenant)
+    tenant = create(:tenant, :with_hibob_config, **tenant)
     person = ActsAsTenant.with_tenant(tenant) do
       create(:person, tenant:).tap do |person|
         handler.record_person(person.id, **ESPALIA, effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
@@ -42,6 +42,28 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
     assert_equal [ later.id ], ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.pluck(:person_id) }
   end
 
+  should "keep a tenant's dates upcoming while its sync is off, and write them on the first run once it is on" do
+    tenant, person = tenant_holding
+    tenant.update!(hris_config: tenant.hris_config.tap { it.sync_enabled = false })
+
+    travel_to(DUE) { assert_equal({ tenant.id => :skipped_while_sync_off }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now) }
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+    assert_equal [ person.id ], ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.pluck(:person_id) }
+
+    tenant.update!(hris_config: tenant.hris_config.tap { it.sync_enabled = true })
+    travel_to(DUE + 1.day) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+
+    assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
+  end
+
+  should "write nothing for a tenant with no HRIS connected" do
+    tenant, person = tenant_holding
+    tenant.update!(hris_credentials: {})
+
+    travel_to(DUE) { assert_equal({ tenant.id => :skipped_while_sync_off }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now) }
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+  end
+
   should "write each tenant's dates on that tenant's own day" do
     behind, waiting = tenant_holding(time_zone: "America/Los_Angeles")
     ahead, due = tenant_holding(time_zone: "Pacific/Auckland")
@@ -53,7 +75,7 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
   end
 
   should "drop and report a date whose provider no longer supplies the person's status" do
-    tenant = create(:tenant)
+    tenant = create(:tenant, :with_hibob_config)
     person = ActsAsTenant.with_tenant(tenant) do
       OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
                                        .claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2025-01-01")

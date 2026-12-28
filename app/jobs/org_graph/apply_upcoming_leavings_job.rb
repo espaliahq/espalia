@@ -8,6 +8,9 @@
 # returning the person, or sends no date, no longer leaves the old date in
 # place ([#943](https://github.com/espaliahq/espalia/issues/943)).
 #
+# A tenant whose HRIS sync is off, or that has no HRIS connected, is skipped:
+# its dates wait, and the first run once the sync is on again writes those due.
+#
 # It finds the dates from `org_upcoming_leavings`, so a tenant is skipped while
 # that table, the structure or any projection a leaving writes is rebuilt, and
 # while its people cut-over runs. Each person is written under the cut-over's
@@ -27,7 +30,7 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
   limits_concurrency to: 1, key: "org_graph_apply_upcoming_leavings", duration: 6.hours
 
   # @return [Hash{String => Hash, Symbol}] tenant id to its counts, or
-  #   :skipped_during_cutover, :skipped_while_rebuilding or :failed
+  #   :skipped_while_sync_off, :skipped_during_cutover, :skipped_while_rebuilding or :failed
   def perform
     tenant_ids = ActsAsTenant.without_tenant { OrgUpcomingLeaving.distinct.pluck(:tenant_id) }
     AuditMetadata.with(acting_via: :system, correlation_id: job_id) do
@@ -41,6 +44,7 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
 
   # One tenant's failure must not stop the others.
   def apply_in(tenant)
+    return skipped(tenant, :skipped_while_sync_off) unless tenant.hris_config.configured?(tenant)
     return skipped(tenant, :skipped_during_cutover) unless OrgGraph::PeopleCutover.clear_to_hold?(tenant)
 
     ActsAsTenant.with_tenant(tenant) do
