@@ -61,6 +61,26 @@ class Hris::ConfirmedLeavingRaceTest < ActiveSupport::TestCase
     assert_equal [ one, one ], @confirmation.reload.attempts.pluck("written")
   end
 
+  should "let a held run void the confirmation and clear the rows while a confirmed leaving clears its row, without a deadlock" do
+    row = ActsAsTenant.with_tenant(@tenant) do
+      create(:hris_sync_issue, kind: "leaving_unwritten", unit_id: nil, person_id: @people.first)
+    end
+    left = OrgGraph::Events::PersonLeft.new(data: { person_id: @people.first }, metadata: { tenant_id: @tenant.id })
+    write = lambda do
+      writer.send(:write_confirmed_leaving, @people.first) do
+        TwoConnectionRace::Midway.reached!(:confirmation_locked)
+        OrgGraph::SyncHandlers::UnwrittenLeavingClear.new.call(left)
+        1
+      end
+    end
+    hold = -> { HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 3, missing: 3, inactive: 0, employed: 4, people_digest: "e") }
+
+    assert_equal %i[committed committed], race_midway(first: write, second: hold, at: :confirmation_locked)
+
+    assert_equal "attempted", @confirmation.reload.outcome
+    assert_not HrisSyncIssue.unscoped.exists?(row.id)
+  end
+
   private
 
   def writer(correlation_id = "run-1")
