@@ -42,6 +42,37 @@ class OrgGraph::RepositoryTest < ActiveSupport::TestCase
     end
   end
 
+  # A command reads its one time under the structure's lock, so History
+  # learns a member's write after the one before it only while every person
+  # write shares that lock.
+  context "every write to a person's stream" do
+    should "go through the command handler's shared lock, or through an erasure that takes it first" do
+      direct = /(@repository|Repository\.new)\.with_person\(|(publish|append)\(.*person_stream/
+      callers = Rails.root.glob("app/**/*.rb").flat_map do |file|
+        file.readlines.grep(direct).map { "#{file.relative_path_from(Rails.root)}: #{it.strip}" }
+      end
+
+      assert_equal [ "app/contexts/org_graph/command_handler.rb: @repository.with_person(person_id, cause_id: @cause_id) { |person| person.forget(**options) }",
+                     "app/contexts/org_graph/command_handler.rb: @repository.with_person(person_id, plan:, cause_id: @cause_id, share_structure: true, &block)" ],
+                   callers.sort
+      erasers = Rails.root.glob("app/**/*.rb").select { it.read.match?(/\.forget_person\(/) }
+      assert_equal [ "app/contexts/org_graph/forgetting.rb" ], erasers.map { it.relative_path_from(Rails.root).to_s }
+    end
+
+    should "share the structure's lock when the command handler writes it" do
+      ActsAsTenant.with_tenant(create(:tenant)) do
+        repository = OrgGraph::Repository.new
+        held = []
+        repository.define_singleton_method(:with_person) { |*args, **options, &block| super(*args, **options) { |person| held << holds_structure_lock?; block.call(person) } }
+        person = create(:person)
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, repository:)
+                                .record_person(person.id, provider: "espalia", effective_on: "2026-02-01", employment_status: "employed")
+
+        assert_equal [ true ], held
+      end
+    end
+  end
+
   context "#fact_providers" do
     should "read the structure stream, whatever the projection holds" do
       tenant = create(:tenant)
