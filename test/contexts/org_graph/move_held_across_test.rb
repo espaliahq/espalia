@@ -336,6 +336,23 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(inverse) } }.message
   end
 
+  should "refuse to change the move back to a type an HRIS supplied on a day that type's change covers, writing nothing" do
+    move(conversion: { @squad => @group, @pod => @stream })
+    as_tenant do
+      @system.hand_over_level(@tribe, "hibob", field: "work.tribe", matches: { @payments => "t-1", @core => "t-2" }, effective_on: @today + 5)
+      @system.hand_over_level(@squad, "hibob", field: "work.squad", matches: { @ledger => "s-1", @hub => "s-2" }, effective_on: @today + 5)
+      @system.hand_back_level(@squad, effective_on: @today + 6)
+      @system.hand_back_level(@tribe, effective_on: @today + 6)
+    end
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    refused = "Squad came from HiBob on #{@today + 5}, so no unit here can change to it"
+
+    assert_equal refused, as_tenant { handler.group_refusal(move_cause) }
+    written = event_store.read.count
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(move_cause) } }.message
+    assert_equal written, event_store.read.count
+  end
+
   should "refuse to change the move back once a unit it moved has left, naming it, writing nothing" do
     move(conversion: { @squad => @group, @pod => @stream })
     as_tenant { @admin.move_unit(@till, @core, effective_on: @today + 5) }
