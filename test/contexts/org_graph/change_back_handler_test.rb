@@ -614,6 +614,43 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_equal held, membership(@lead, @payments).slice(:member_since, :effective_on)
     end
 
+    should "fold a person freshly from their stream as event by event, through a withdrawn withdrawal and a change after it" do
+      withdraw_membership_withdrawal
+      as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@lead.id, @payments, **ESPALIA, effective_on: "2026-03-10", allocation: 0.5) }
+      events = as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@lead.id)).of_type(OrgGraph::MembershipFold::EVENTS).to_a }
+      stepped = OrgGraph::MembershipFold.new
+
+      assert_operator events.count { OrgGraph::MembershipFold.withdraws?(it) }, :>=, 3
+      events.each do |event|
+        stepped.apply(event)
+        fresh = as_tenant { OrgGraph::MembershipFold.through(event) }
+        assert_equal [ fresh.memberships, fresh.ends, fresh.periods ], [ stepped.memberships, stepped.ends, stepped.periods ], event.event_type
+      end
+      assert_in_delta 0.5, membership(@lead, @payments).allocation
+    end
+
+    should "rebuild History and Members once a person in a withdrawn withdrawal is forgotten" do
+      withdraw_membership_withdrawal
+      forget(@lead)
+
+      assert_nothing_raised do
+        as_tenant do
+          Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::History, tenant: @tenant)
+          Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::Members, tenant: @tenant)
+        end
+      end
+    end
+
+    should "rebuild History once an owner in a withdrawn withdrawal is forgotten" do
+      removal = owner_removal_in_request
+      change_back(removal)
+      change_back(inverse_of(removal), effective_on: "2026-03-01")
+      change_back_group(new_cause { change_back_group("request-1") })
+      forget(@lead)
+
+      assert_nothing_raised { as_tenant { Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::History, tenant: @tenant) } }
+    end
+
     should "change back a membership add restored on a later day with the rest of its request" do
       as_tenant do
         OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
@@ -852,6 +889,27 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     causes = as_tenant { OrgUnitActivity.distinct.pluck(:cause_id) }
     yield
     as_tenant { OrgUnitActivity.where.not(cause_id: causes).pick(:cause_id) }
+  end
+
+  def withdraw_membership_withdrawal
+    as_tenant do
+      OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
+      OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@platform, "Core", effective_on: "2026-02-01")
+    end
+    add = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+    change_back(add)
+    change_back(inverse_of(add), effective_on: "2026-03-01")
+    change_back_group(new_cause { change_back_group("request-1") })
+  end
+
+  def forget(person)
+    as_tenant do
+      @handler.leave(person.id, **ESPALIA, effective_on: "2026-03-20")
+      admin = create(:tenant_user, tenant: @tenant, role: :admin)
+      OrgGraph::Forgetting.new(@tenant, hris: nil)
+                          .forget(person.id, requested_by: AuthorizationContext.new(user: admin.user, tenant_user: admin, person: nil), before_due: true)
+    end
+    assert person.reload.forgotten?
   end
 
   # History rebuilt from the events writes the rows the live writes left, and the dated snapshot names the owners
