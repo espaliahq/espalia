@@ -664,21 +664,6 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert_equal [ people("syn-9").sole.id ], @adapter.instance_variable_get(:@leavings_to_write)[1].to_a
     end
 
-    should "lock the hold before the confirmation when it writes a confirmed leaving, as a voider does" do
-      absent(%w[syn-0 syn-1 syn-2 syn-3])
-      statements = []
-      ActsAsTenant.with_tenant(@tenant) do
-        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
-        @adapter.send(:write_confirmed_leaving, people("syn-4").sole.id) { 1 }
-        ActiveSupport::Notifications.unsubscribe(subscriber)
-      end
-
-      hold = statements.index { it.include?("\"hris_sync_issues\"") && it.include?("FOR UPDATE") }
-      confirmation = statements.index { it.include?("\"hris_leavings_confirmations\"") && it.include?("FOR NO KEY UPDATE") }
-      assert hold, "locks the hold"
-      assert_operator hold, :<, confirmation
-    end
-
     should "not name someone under the brake whose leaving the Org Graph commits after the run first checks" do
       late, still = people("syn-8", "syn-9").map(&:id)
       checks = Hash.new(0)
@@ -753,9 +738,10 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     should "not name someone the Org Graph records as left while it names whom it missed" do
       absent(%w[syn-0 syn-1 syn-2 syn-3])
       left_since = people("syn-5").sole.id
+      checks = Hash.new(0)
       ActsAsTenant.with_tenant(@tenant) do
         @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, people("syn-4").sole.id) { 1 } }
-        @adapter.stub(:left_in_org_graph?, ->(id) { id == left_since }) { @adapter.send(:apply_confirmed_leavings, @result) }
+        @adapter.stub(:left_in_org_graph?, ->(id) { id == left_since && (checks[id] += 1) > 1 }) { @adapter.send(:apply_confirmed_leavings, @result) }
       end
 
       assert_equal people("syn-6", "syn-7", "syn-8", "syn-9").map(&:id).sort, unwritten_ids

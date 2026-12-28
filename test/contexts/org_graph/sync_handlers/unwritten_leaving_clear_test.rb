@@ -24,18 +24,6 @@ class OrgGraph::SyncHandlers::UnwrittenLeavingClearTest < ActiveSupport::TestCas
     assert_equal [ @grace.id ], unwritten_ids
   end
 
-  should "lock the tenant's hold before it takes a person off, as a sync does before it records them" do
-    statements = []
-    subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
-    @handler.record_absence(@ada.id, provider: "hibob", effective_on: "2026-11-02")
-    ActiveSupport::Notifications.unsubscribe(subscriber)
-
-    lock = statements.index { it.include?("\"hris_sync_issues\"") && it.include?("FOR UPDATE") }
-    delete = statements.index { it.start_with?("DELETE FROM \"hris_sync_issues\"") }
-    assert lock, "locks the hold"
-    assert_operator lock, :<, delete
-  end
-
   should "take a person off when a sync no longer returns them" do
     @handler.record_absence(@ada.id, provider: "hibob", effective_on: "2026-11-02")
 

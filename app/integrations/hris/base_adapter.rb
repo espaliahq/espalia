@@ -320,9 +320,8 @@ class Hris::BaseAdapter
   # row too, or it won't stop a run that is writing.
   # The tenant row comes first, FOR KEY SHARE, because a disconnect, or a save
   # that changes the account, locks it FOR UPDATE before it voids; the person
-  # and structure streams come after. The hold comes before this row, as every
-  # voider takes them, because the Org Graph's leaving handler locks the hold
-  # inside this transaction ({OrgGraph::SyncHandlers::UnwrittenLeavingClear}).
+  # and structure streams come after. The hold is never taken here, so a voider
+  # that locks the hold and then this row can't wait on a writer waiting on it.
   # Once the confirmation no longer stands, the run writes no more confirmed
   # leavings. Anyone else is written as before.
   #
@@ -336,11 +335,7 @@ class Hris::BaseAdapter
     left = false
     written = Person.transaction(requires_new: true) do
       confirmation, counts, people = @confirmed_leavings
-      standing = syncing_as_began? && begin
-        HrisSyncIssue.where(kind: "leavings_held").lock.pluck(:id)
-        HrisLeavingsConfirmation.pending.where(id: confirmation.id).lock("FOR NO KEY UPDATE").pick(:id)
-      end
-      unless standing
+      unless syncing_as_began? && HrisLeavingsConfirmation.pending.where(id: confirmation.id).lock("FOR NO KEY UPDATE").pick(:id)
         @confirmation_withdrawn = true
         next 0
       end
@@ -428,8 +423,16 @@ class Hris::BaseAdapter
       unwritten = unwritten.reject { left_in_org_graph?(it) }
       next HrisSyncIssue.clear_leavings_held(as_seen: held) if unwritten.empty?
 
-      HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held) { !left_in_org_graph?(it) }
+      HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held)
     end
+    drop_unwritten_left_since(unwritten)
+  end
+
+  # The Org Graph's leaving handler can't delete a row this run hasn't yet
+  # committed, so a leaving that commits while the run records the rest would
+  # stay named. Once the rows commit, the run looks again.
+  def drop_unwritten_left_since(person_ids)
+    person_ids.select { left_in_org_graph?(it) }.each { HrisSyncIssue.clear_leaving_unwritten(it) }
   end
 
   # A run that falls short names whom it couldn't mark as left beside the
@@ -438,23 +441,28 @@ class Hris::BaseAdapter
   # @return [Boolean] false when the confirmation was settled meanwhile, or the run is stale
   def settle_confirmed_leavings(confirmation, counts, written)
     settled = false
+    recorded = []
     while_syncing_as_began do
       next settled = confirmation.apply!(correlation_id: sync_correlation_id, counts:) if written == counts
 
       settled = confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
-      record_confirmed_leavings_unwritten(confirmation) if settled
+      recorded = record_confirmed_leavings_unwritten(confirmation) if settled
     end
+    drop_unwritten_left_since(recorded)
     settled
   end
 
   # Only while the hold still reads as this shortfall left it: a sync that
   # records it again since speaks for it instead.
+  #
+  # @return [Array<String>] the people it recorded
   def record_confirmed_leavings_unwritten(confirmation)
     held = HrisSyncIssue.where(kind: "leavings_held").order(:id).to_a
-    return unless held.one? && held.first.shortfall_of == confirmation.id
+    return [] unless held.one? && held.first.shortfall_of == confirmation.id
 
-    unwritten = @confirmed_leavings.last.values.flatten.uniq.reject { leavings_written.include?(it) }
-    HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held.map { [ it.id, it.updated_at ] }) { !left_in_org_graph?(it) }
+    unwritten = @confirmed_leavings.last.values.flatten.uniq.reject { leavings_written.include?(it) || left_in_org_graph?(it) }
+    HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held.map { [ it.id, it.updated_at ] })
+    unwritten
   end
 
   def written_leavings(counts, people, written = leavings_written)

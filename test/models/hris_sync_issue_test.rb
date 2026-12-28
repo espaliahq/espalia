@@ -102,17 +102,6 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_not HrisSyncIssue.exists?(kind: "leaving_unwritten")
     end
 
-    should "leave out whom the sync's check finds left once it holds the hold" do
-      asked = []
-      HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ @person.id, @other.id ], as_seen: HrisSyncIssue.leavings_held_seen) do |id|
-        asked << [ id, HrisSyncIssue.where(kind: "leavings_held").lock.exists? ]
-        id == @other.id
-      end
-
-      assert_equal [ [ @person.id, true ], [ @other.id, true ] ], asked
-      assert_equal [ @other.id ], HrisSyncIssue.where(kind: "leaving_unwritten").pluck(:person_id)
-    end
-
     should "stay when a confirmed sync falls short on the hold, as it still hasn't written them" do
       unwritten(@person.id)
 
