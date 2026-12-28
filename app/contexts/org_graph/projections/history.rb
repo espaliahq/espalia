@@ -533,8 +533,8 @@ class OrgGraph::Projections::History
 
   # ── Withdrawing a withdrawal ──
 
+  # The events of the facts History folds again when a withdrawal is withdrawn.
   REFOLDED = (OrgGraph::MembershipFold::EVENTS + [ OrgGraph::Events::UnitOwnerAdded, OrgGraph::Events::UnitOwnerRemoved ]).freeze
-  private_constant :REFOLDED
 
   # Withdrawing a withdrawal brings back what it took, which the points left no longer hold, so each owner or
   # membership it touches is folded again from that fact's own events.
