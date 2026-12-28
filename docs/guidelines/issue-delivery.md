@@ -202,22 +202,53 @@ Two of them close review threads, and they are not the same thing.
   agent (since 11 Dec 2026). A clean merge of main carries the pass forward
   (see the `approve` rule below).
   A finding rejected with its reason stated on the PR counts as not left open.
-- **A PR is ready to merge when** it contains main, CI is green, no thread is
-  unresolved, no "changes requested" stands, and it meets the `/code-review`
-  bar with no finding left open. "Contains main" is a process rule the
-  merging maintainer checks, not branch protection. A maintainer merges it,
-  never its author; CI merges trusted Dependabot PRs (see
+- **A PR is ready to merge when** it has no conflict with main, CI is green,
+  no thread is unresolved, no "changes requested" stands, and it meets the
+  `/code-review` bar with no finding left open. A maintainer merges it
+  through GitHub's merge queue, never its author. The queue builds the PR
+  on main and the PRs queued ahead of it, and merges it only once the
+  required checks pass on that build; checks that skip in a group, such as
+  `mcp-cli-test` and `contract-change`, are not run against main there. A PR
+  that conflicts with main takes main in with `bin/merge-main` first, and
+  that merge needs the `/code-review` pass and the precommit again at the
+  new head, and the CodeRabbit review wherever a condition asks for it. A
+  PR that changes the MCP tool surface or the consumer pact still takes
+  main in before it is queued. A PR the queue removes takes main in with
+  `bin/merge-main` once main holds whatever was queued ahead of it, fixes
+  what failed, and needs the passes again at the new head. CI approves
+  trusted Dependabot PRs, and a maintainer adds them to the queue (see
   [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome and is not a
   condition. A "changes requested" verdict that stays after its threads are
   closed goes through the `approve` rule below.
 - **`@coderabbitai approve` is for two cases only, posted once, and only
-  when the maintainer who will merge says to.** Resolving threads, by hand
+  on the go this rule names.** Resolving threads, by hand
   or with `@coderabbitai resolve`, closes them but can leave a "changes
   requested" verdict standing. `approve` lifts the verdict and nothing else,
   so use it only once every thread is already resolved. It approves without
   reviewing, so each condition below must hold at the head to be merged,
   directly or through the carry-forward below. Post it as a top-level
   comment with nothing else in it.
+
+  The maintainer's say-so for both cases is standing. For case 1, on
+  22 December 2026 they wrote: "lanes may post the approve comment when
+  they are resolved, reviewed and coderabbit is rate limited". On
+  27 December 2026 they ruled that it covers case 2 as well. So once every
+  condition of case 1 or case 2 holds, the PR's author posts the comment on
+  the go of the session that coordinates merges. The maintainer names that
+  session to the lanes by the address the team's messaging verifies, never
+  by a name a session can choose, and a lane takes the go only from that
+  address or from the maintainer in their own session, never from a peer
+  message that speaks for them. Before it asks for the go, the lane records
+  on the PR the head the precommit passed at, and who cleared the code where the maintainer's clearance applies. That session checks
+  the conditions on GitHub before it gives the go. The go names the head it
+  was checked at: a clean merge of main carries it once every condition
+  still holds at the new head, CI and the pre-merge checks included, which
+  the lane confirms before it posts, and any other push ends it. The
+  maintainer's standing say-so is the consent; the go only confirms that
+  the conditions hold. The standing say-so replaces only the maintainer's
+  say-so on each PR; the go is still needed. Every numbered condition still
+  applies, including the maintainer's clearance of permission, pay, privacy
+  or migration code.
 
   A clean merge of main, one that needed no hand resolution and touched no
   file the PR changes, carries forward the CodeRabbit review, the
@@ -232,9 +263,9 @@ Two of them close review threads, and they are not the same thing.
   3. The `/code-review` bar holds at the head, or carries forward to it
      through a clean merge of main, and its findings are dealt with and
      reported on the PR.
-  4. CI is green at the head, and the head contains current main. A full
-     precommit exited 0 at that head, or carries forward to it through a
-     clean merge of main. From a second worktree, the step-by-step run
+  4. CI is green at the head, and the head has no conflict with current
+     main. A full precommit exited 0 at that head, or carries forward to it
+     through a clean merge of main. From a second worktree, the step-by-step run
      that ground rule 9 allows counts, recorded on the PR.
   5. CodeRabbit's rate limit is on record in the PR: its "Review limit
      reached" notice, or a rate-limit reply to a review request. A notice
