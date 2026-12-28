@@ -129,7 +129,7 @@ jobs:
           # Lines of one paragraph are joined, quote markers dropped, so the phrase wrapped across a line
           # break is caught; the title, a blank line, a list item, a heading and a rule each start afresh,
           # so words from two of them never join. Code in a fenced block is left out, as code asks nothing.
-          # This check's own name, in backticks or a path, is how a PR names the check, not a request to hold it.
+          # This check's own name in backticks, or a link, is how a PR names the check, not a request to hold it.
           awk '
             {
               line = $0
@@ -157,11 +157,11 @@ jobs:
               out = ""
               while (match($0, /`[^`]*`/)) {
                 span = substr($0, RSTART, RLENGTH)
-                out = out substr($0, 1, RSTART - 1) (span ~ /do[-_]not[-_]merge/ ? "" : span)
+                out = out substr($0, 1, RSTART - 1) (span ~ /^`do[-_]not[-_]merge(\([^`]*\))?`$/ ? "" : span)
                 $0 = substr($0, RSTART + RLENGTH)
               }
               line = out $0
-              gsub(/\/do[-_]not[-_]merge/, "", line)
+              gsub(/https?:\/\/[^[:space:]()<>]+/, "", line)
               print line
             }
           ' "$RUNNER_TEMP/joined" > "$RUNNER_TEMP/named"
