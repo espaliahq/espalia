@@ -175,7 +175,7 @@ class Views::Tenant::OrgGraph::UnitDrawer < Views::Base
     parents = @rights.dated_parent_choices(@effective_on)
     return if parents.empty?
 
-    optgroup(label: "On #{@effective_on}, into a structure since withdrawn") do
+    optgroup(label: "On #{Date.iso8601(@effective_on).strftime('%-d %b %Y')}, into a structure since withdrawn") do
       parents.each { |unit| unit_option(unit, selected: unit.id == chosen) }
     end
   end

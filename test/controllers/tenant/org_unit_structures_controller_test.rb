@@ -772,7 +772,7 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes parent_options, "Checkout"
 
     frame_get(@org[:platform], on:)
-    assert_equal "On #{on}, into a structure since withdrawn", dated_group["label"]
+    assert_equal "On #{Date.iso8601(on).strftime('%-d %b %Y')}, into a structure since withdrawn", dated_group["label"]
     assert_equal %w[Checkout Payments], names(dated_group.css("option"))
     assert_equal [ @org[:checkout], @org[:payments] ], dated_group.css("option").map { it["value"] }
 
