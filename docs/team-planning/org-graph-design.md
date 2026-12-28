@@ -784,9 +784,10 @@ returning the person. It gives way to:
   which a sync corrects to as before and which drops the upcoming date
   (`UpcomingLeavingDateDropped`, reason `superseded`);
 - a later date that a floor on the leaving rules out, which is never recorded and drops
-  any upcoming date. A start still ahead is no floor: someone who leaves before it leaves
-  on the sync's day, and a later date HiBob sends is recorded and written on its day like
-  any other;
+  any upcoming date. For someone who has started, a start still ahead is no floor: they
+  leave on the sync's day, and a later date HiBob sends is recorded and written on its day
+  like any other. A hire who never started keeps the leaving where the first sync put it,
+  so a date before their start is never recorded;
 - a return, a marking or the person being forgotten, each of which clears it.
 
 `OrgGraph::ApplyUpcomingLeavingsJob` runs hourly and writes each date on its tenant's own
