@@ -213,12 +213,15 @@ Two of them close review threads, and they are not the same thing.
   `/code-review` pass and the precommit again at the new head, and the
   CodeRabbit review wherever a condition asks for it. A PR that changes the
   consumer pact or anything `mcp-cli-test` exercises is queued on its own:
-  only once the queue is empty, after taking in main as it then stands, and
-  nothing else is queued until it lands or leaves the queue. What
-  `mcp-cli-test` exercises includes `app/operations/`, `app/services/mcp/`,
-  `app/models/mcp/`, `app/controllers/mcp/`, `app/controllers/oauth/`, the MCP
-  and Doorkeeper routes in `config/routes.rb`,
-  `config/initializers/doorkeeper.rb`,
+  only once the queue is empty and its head holds main's current tip (if main
+  moved since it took main in, it takes main in again), and nothing else is
+  queued until it lands or leaves the queue. A Dependabot PR never takes main
+  in with `bin/merge-main`, since a commit Dependabot didn't sign stops CI
+  approving it; ask `@dependabot rebase` instead, and its MCP parity run is
+  the one on main after it merges. What `mcp-cli-test` exercises includes
+  `app/operations/`, `app/services/mcp/`, `app/models/mcp/`,
+  `app/controllers/mcp/`, `app/controllers/oauth/`, the MCP and Doorkeeper
+  routes in `config/routes.rb`, `config/initializers/doorkeeper.rb`,
   `test/integration/mcp_claude_cli_test.rb`,
   `test/support/mcp_cli_helpers.rb`, and a `Gemfile.lock` change to an MCP or
   Doorkeeper gem; when unsure, count it. For a pact PR, the peer's harness has
