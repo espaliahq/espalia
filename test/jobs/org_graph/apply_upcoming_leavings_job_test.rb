@@ -1,0 +1,188 @@
+# frozen_string_literal: true
+
+require "test_helper"
+require "fugit"
+require_relative "../../support/rebuild_lock"
+
+class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
+  include RebuildLock
+
+  ESPALIA = { provider: "espalia" }.freeze
+  DUE = Time.utc(2026, 3, 31, 12)
+
+  def handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+
+  def tenant_holding(left_on: "2026-03-31", **tenant)
+    tenant = create(:tenant, **tenant)
+    person = ActsAsTenant.with_tenant(tenant) do
+      create(:person, tenant:).tap do |person|
+        handler.record_person(person.id, **ESPALIA, effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
+        handler.sync_person(person.id, **ESPALIA, effective_on: "2026-03-01", employment_status: "left", left_on:)
+      end
+    end
+    [ tenant, person ]
+  end
+
+  def left_on(tenant, person) = ActsAsTenant.with_tenant(tenant) { OrgGraph::Repository.new.load_person(person.id).left_on }
+
+  should "write each date due, and leave the rest upcoming" do
+    tenant, due = tenant_holding
+    later = ActsAsTenant.with_tenant(tenant) do
+      create(:person, tenant:).tap do |person|
+        handler.record_person(person.id, **ESPALIA, effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
+        handler.sync_person(person.id, **ESPALIA, effective_on: "2026-03-01", employment_status: "left", left_on: "2026-04-30")
+      end
+    end
+
+    result = travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+
+    assert_equal({ tenant.id => { applied: 1, refused: 0, failed: 0 } }, result)
+    assert_equal Date.new(2026, 3, 31), left_on(tenant, due)
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, later)
+    assert_equal [ later.id ], ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.pluck(:person_id) }
+  end
+
+  should "write each tenant's dates on that tenant's own day" do
+    behind, waiting = tenant_holding(time_zone: "America/Los_Angeles")
+    ahead, due = tenant_holding(time_zone: "Pacific/Auckland")
+
+    travel_to(Time.utc(2026, 3, 30, 12)) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+
+    assert_equal Date.new(2026, 3, 1), left_on(behind, waiting)
+    assert_equal Date.new(2026, 3, 31), left_on(ahead, due)
+  end
+
+  should "drop and report a date whose provider no longer supplies the person's status" do
+    tenant = create(:tenant)
+    person = ActsAsTenant.with_tenant(tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2025-01-01")
+      create(:person, tenant:, hris_source: "hibob", external_id: "hb-1").tap do |person|
+        hibob = { provider: "hibob", employment_status: "left" }
+        handler.sync_person(person.id, provider: "hibob", effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
+        handler.sync_person(person.id, **hibob, effective_on: "2026-03-01", left_on: "2026-03-31")
+      end
+    end
+    person.update_columns(external_id: nil)
+    reported = []
+
+    result = Rails.error.stub(:report, ->(error, **) { reported << error.class }) do
+      travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+    end
+
+    assert_equal({ applied: 0, refused: 1, failed: 0 }, result[tenant.id])
+    assert_equal [ OrgGraph::ApplyUpcomingLeavingsJob::Refused ], reported
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+    assert_empty ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.all }
+  end
+
+  should "report a person who fails, keep their date upcoming and go on with the others" do
+    failing, stuck = tenant_holding
+    other, due = tenant_holding
+    build = OrgGraph::CommandHandler.method(:new)
+    flaky = lambda do |**options|
+      build.call(**options).tap do |real|
+        real.define_singleton_method(:apply_upcoming_leaving) do |person_id, today:|
+          raise ActiveRecord::Deadlocked, "deadlock" if person_id == stuck.id
+
+          super(person_id, today:)
+        end
+      end
+    end
+    reported = []
+
+    result = Rails.error.stub(:report, ->(error, **) { reported << error.class }) do
+      OrgGraph::CommandHandler.stub(:new, flaky) { travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now } }
+    end
+
+    assert_equal({ applied: 0, refused: 0, failed: 1 }, result[failing.id])
+    assert_equal({ applied: 1, refused: 0, failed: 0 }, result[other.id])
+    assert_equal [ ActiveRecord::Deadlocked ], reported
+    assert_equal Date.new(2026, 3, 1), left_on(failing, stuck)
+    assert_equal Date.new(2026, 3, 31), left_on(other, due)
+  end
+
+  should "skip a tenant while its structure rebuilds, and write its dates on the next run" do
+    tenant, person = tenant_holding
+
+    travel_to(DUE) do
+      while_rebuilding(tenant, OrgGraph::Projections::Structure) do
+        assert_equal({ tenant.id => :skipped_while_rebuilding }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now)
+      end
+      assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+
+      assert_equal({ tenant.id => { applied: 1, refused: 0, failed: 0 } }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now)
+    end
+    assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
+  end
+
+  should "skip a tenant while a projection the leaving writes rebuilds, reporting nothing" do
+    tenant, person = tenant_holding
+    reported = []
+
+    travel_to(DUE) do
+      Rails.error.stub(:report, ->(error, **) { reported << error }) do
+        while_rebuilding(tenant, OrgGraph::Projections::History) do
+          assert_equal({ tenant.id => :skipped_while_rebuilding }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now)
+        end
+      end
+    end
+    assert_empty reported
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+  end
+
+  should "stamp the leaving it writes as the system's, under the job's id" do
+    tenant, person = tenant_holding
+    job = OrgGraph::ApplyUpcomingLeavingsJob.new
+
+    travel_to(DUE) { job.perform_now }
+    left = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id, tenant:))
+                .of_type(OrgGraph::Events::PersonLeft).to_a.last
+
+    assert_equal "system", left.metadata[:acting_via].to_s
+    assert_equal job.job_id, left.metadata[:correlation_id]
+  end
+
+  should "write each person under the cut-over's lock" do
+    tenant, = tenant_holding
+    held = []
+    hold_off = OrgGraph::PeopleCutover.method(:hold_off)
+
+    OrgGraph::PeopleCutover.stub(:hold_off, ->(t, &block) { held << t.id; hold_off.call(t, &block) }) do
+      travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+    end
+    assert_equal [ tenant.id ], held
+  end
+
+  should "write nothing while the upcoming dates rebuild, and write them on the next run" do
+    tenant, person = tenant_holding
+
+    travel_to(DUE) do
+      while_rebuilding(tenant, OrgGraph::Projections::UpcomingLeavings) do
+        assert_empty OrgGraph::ApplyUpcomingLeavingsJob.perform_now
+        assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+      end
+      replay(tenant, OrgGraph::Projections::UpcomingLeavings)
+
+      assert_equal({ tenant.id => { applied: 1, refused: 0, failed: 0 } }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now)
+    end
+  end
+
+  should "run every hour in production, so each tenant's day is met within the hour" do
+    entry = YAML.load_file(Rails.root.join("config/recurring.yml")).dig("production", "org_graph_apply_upcoming_leavings")
+
+    assert_equal "OrgGraph::ApplyUpcomingLeavingsJob", entry["class"]
+    assert_equal "47 * * * *", Fugit.parse(entry["schedule"]).to_cron_s
+  end
+
+  should "skip a tenant while its people cut-over runs" do
+    tenant, person = tenant_holding
+    cutover = PG.connect(ActiveRecord::Base.connection.raw_connection.conninfo_hash.slice(:host, :port, :user, :password, :dbname).compact)
+    cutover.exec_params("SELECT pg_advisory_lock($1)", [ OrgGraph::PeopleCutover.lock_key(tenant) ])
+
+    travel_to(DUE) { assert_equal({ tenant.id => :skipped_during_cutover }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now) }
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+  ensure
+    cutover&.close
+  end
+end

@@ -1,9 +1,8 @@
 # frozen_string_literal: true
 
 # A provider sent a leaver a leaving date after the sync's day. The stream
-# keeps the date it holds until that day comes, when it is written as a
-# `PersonLeft`. This release folds and projects it but writes none: its
-# writers ship one release later, so a rollback still reads every stream.
+# keeps the date it holds until that day comes, when
+# {OrgGraph::ApplyUpcomingLeavingsJob} writes the upcoming date as a `PersonLeft`.
 # A later one replaces it. A return, a marking, a leaving on another date,
 # or forgetting the person settles it, and so does a
 # {OrgGraph::Events::UpcomingLeavingDateDropped}.
