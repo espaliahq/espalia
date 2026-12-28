@@ -212,12 +212,17 @@ Two of them close review threads, and they are not the same thing.
   main takes main in with `bin/merge-main` first, and that merge needs the
   `/code-review` pass and the precommit again at the new head, and the
   CodeRabbit review wherever a condition asks for it. A PR that changes the
-  MCP tool surface (anything under `app/operations/`, `app/services/mcp/`,
-  `app/models/mcp/`, `app/controllers/mcp/` or `app/controllers/oauth/`, or
-  `config/initializers/doorkeeper.rb`) or the consumer pact is queued on its
-  own: only once the queue is empty, after taking in main as it then stands,
-  and nothing else is queued until it lands. For a pact PR, the peer's harness
-  has passed on the pact file at the head being queued, linked on the PR,
+  consumer pact or anything `mcp-cli-test` exercises is queued on its own:
+  only once the queue is empty, after taking in main as it then stands, and
+  nothing else is queued until it lands or leaves the queue. What
+  `mcp-cli-test` exercises includes `app/operations/`, `app/services/mcp/`,
+  `app/models/mcp/`, `app/controllers/mcp/`, `app/controllers/oauth/`, the MCP
+  and Doorkeeper routes in `config/routes.rb`,
+  `config/initializers/doorkeeper.rb`,
+  `test/integration/mcp_claude_cli_test.rb`,
+  `test/support/mcp_cli_helpers.rb`, and a `Gemfile.lock` change to an MCP or
+  Doorkeeper gem; when unsure, count it. For a pact PR, the peer's harness has
+  passed on the pact file at the head being queued, linked on the PR,
   whichever commit last changed that file. A PR the queue removes takes main
   in with `bin/merge-main` once every PR queued ahead of it has merged or left
   the queue, fixes what failed, and needs the passes again at the new head. CI
