@@ -899,29 +899,26 @@ class OrgGraph::ChangeBackHandler
           "#{counted_again_from(restored).iso8601}, so change this back on that day or later"
   end
 
-  # A withdrawal of a withdrawal brings back the steps the withdrawal took, each on its own day, so a change
-  # back of it, or of the change it stands on, named on any other day before theirs would leave them standing.
+  # Dated history brings back what a withdrawal took once that withdrawal is itself withdrawn, at any depth, so
+  # once such a chain exists a change back named on any day but its latest step's own can leave a step standing.
   def ensure_on_or_after_brought_back!(entries, effective_on)
     entries.each do |entry|
       latest = entry.change_backs.last || entry
-      from = brought_back_from(latest)
-      next unless from && effective_on.to_date != latest.effective_on && effective_on.to_date < from
+      next if effective_on.to_date == latest.effective_on || !withdrawal_withdrawn_in_chain?(entry)
 
-      raise "A change to #{unit_name(unit_for(entry.unit_id))} is in force again from #{from.iso8601}, so change this back on that day or later"
+      raise "A change to #{unit_name(unit_for(entry.unit_id))} had a change back withdrawn and brought back, so change " \
+            "this back on #{latest.effective_on.iso8601} or name no day"
     end
   end
 
-  # The last day dated history puts a step this entry brought back, when it withdrew a withdrawal.
-  def brought_back_from(entry)
-    withdrawal = entry.changes_back_id && OrgUnitActivity.find_by(event_id: entry.changes_back_id)
-    return unless withdrawal&.effective_on == entry.effective_on
-
-    withdrawn = withdrawal.changes_back_id && OrgUnitActivity.find_by(event_id: withdrawal.changes_back_id)
-    return unless withdrawn&.effective_on == withdrawal.effective_on
-
-    ids = OrgUnitActivity.change_backs_of([ withdrawn.event_id ]) - [ withdrawal.event_id, *OrgUnitActivity.change_backs_of([ withdrawal.event_id ]) ]
-    OrgUnitActivity.where(event_id: ids).select { same_fact?(it, entry) }
-                   .map { OrgUnitActivity::DATED_NEXT_DAY.include?(it.event_type) ? it.effective_on + 1 : it.effective_on }.max
+  def withdrawal_withdrawn_in_chain?(entry)
+    root = entry
+    while root.changes_back_id && (target = OrgUnitActivity.find_by(event_id: root.changes_back_id))
+      root = target
+    end
+    rows = OrgUnitActivity.where(event_id: [ root.event_id, *OrgUnitActivity.change_backs_of([ root.event_id ]) ]).index_by(&:event_id)
+    withdraws = ->(row) { (target = row && rows[row.changes_back_id]) && target.effective_on == row.effective_on }
+    rows.each_value.any? { withdraws.(it) && withdraws.(rows[it.changes_back_id]) }
   end
 
   # Dated history counts an ending or a removal restored on a later day from the day after its restoration.
