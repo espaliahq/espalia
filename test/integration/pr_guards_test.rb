@@ -198,6 +198,12 @@ class PrGuardsTest < ActiveSupport::TestCase
       end
     end
 
+    should "fail the phrase in its common spellings, and wrapped across a line" do
+      [ "DO-NOT-MERGE: spike", "Spike\ndo_not_merge", "Spike\nDo  not   merge yet", "Spike\nPlease do\nnot merge" ].each do |text|
+        assert_not do_not_merge(text).last.success?, text
+      end
+    end
+
     should "read only the title of a Dependabot PR, whose body quotes upstream text" do
       body = "Bump rack from 3.1 to 3.2\n<details><summary>Commits</summary>\nDo not merge the old API\n</details>\n"
 
