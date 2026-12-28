@@ -177,18 +177,19 @@ class OrgGraph::CommandHandler
   #
   # @param person_id [String]
   # @param today [Date] the tenant's day
-  # @param connection_digest [String, nil] the tenant's HRIS account now; see
+  # @param connected_as [#call, nil] returns the tenant's HRIS account digest
+  #   now, asked once the person's stream is locked; see
   #   {OrgGraph::PersonAggregate#apply_upcoming_leaving}
   # @return [Symbol, nil] :applied, :refused, :disconnected, or nil when no upcoming date was due
   # @raise [OrgGraph::Authorization::Refused] for any actor but the system
-  def apply_upcoming_leaving(person_id, today:, connection_digest: nil)
+  def apply_upcoming_leaving(person_id, today:, connected_as: nil)
     raise Refused, "Only the hourly job applies upcoming leaving dates" unless system?
 
     outcome = nil
     with_person(person_id, nil) do |person|
       upcoming = person.upcoming_leaving or next
 
-      outcome = person.apply_upcoming_leaving(today:, connection_digest:,
+      outcome = person.apply_upcoming_leaving(today:, connection_digest: connected_as&.call,
                                               provider_holds: provides?(person_id, upcoming[:provider], :employment_status))
     end
     outcome
@@ -201,15 +202,16 @@ class OrgGraph::CommandHandler
   # @param person_id [String]
   # @param provider [String] the HRIS whose date to drop
   # @param today [Date] the tenant's day
-  # @param connection_digest [String] the tenant's HRIS account now, whose date stays
+  # @param connected_as [#call] returns the tenant's HRIS account digest now,
+  #   whose date stays, asked once the person's stream is locked
   # @return [Boolean] whether it dropped one
   # @raise [OrgGraph::Authorization::Refused] for any actor but the system
-  def drop_disconnected_upcoming_leaving(person_id, provider:, today:, connection_digest:)
+  def drop_disconnected_upcoming_leaving(person_id, provider:, today:, connected_as:)
     raise Refused, "Only the disconnect job drops upcoming leaving dates" unless system?
 
     dropped = false
     with_person(person_id, nil) do |person|
-      dropped = person.drop_disconnected_upcoming_leaving(provider:, today:, connection_digest:).present?
+      dropped = person.drop_disconnected_upcoming_leaving(provider:, today:, connection_digest: connected_as.call).present?
     end
     dropped
   end

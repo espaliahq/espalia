@@ -71,8 +71,8 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
   end
 
   def apply_one(people, tenant, person_id, today)
-    connection_digest = tenant.hris_connection_digest
-    outcome = OrgGraph::PeopleCutover.hold_off(tenant) { people.apply_upcoming_leaving(person_id, today:, connection_digest:) }
+    connected_as = -> { tenant.saved_hris_connection_digest }
+    outcome = OrgGraph::PeopleCutover.hold_off(tenant) { people.apply_upcoming_leaving(person_id, today:, connected_as:) }
     if outcome == :refused
       Rails.error.report(Refused.new, handled: true, severity: :warning,
                          context: { tenant_id: tenant.id, person_id:, job: self.class.name })

@@ -640,6 +640,12 @@ class Tenant < ApplicationRecord
     OpenSSL::HMAC.hexdigest("SHA256", key, [ id, *account_of.hris_account ].map(&:to_s).join("\0"))
   end
 
+  # {#hris_connection_digest} as saved now, read under the lock a settings
+  # save takes, so a save still in flight is waited for.
+  #
+  # @return [String]
+  def saved_hris_connection_digest = Tenant.where(id:).lock("FOR KEY SHARE").first.hris_connection_digest
+
   protected
 
   # @return [Array<String, nil>] what names the account the HRIS sync reads

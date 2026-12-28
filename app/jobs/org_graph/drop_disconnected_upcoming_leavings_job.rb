@@ -42,15 +42,15 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJob < ApplicationJob
 
   def drop_all(tenant, provider)
     people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-    connection_digest = tenant.hris_connection_digest
+    connected_as = -> { tenant.saved_hris_connection_digest }
     OrgUpcomingLeaving.where(provider:).order(:person_id).pluck(:person_id).count do |person_id|
-      drop_one(people, tenant, person_id, provider:, connection_digest:)
+      drop_one(people, tenant, person_id, provider:, connected_as:)
     end
   end
 
-  def drop_one(people, tenant, person_id, provider:, connection_digest:)
+  def drop_one(people, tenant, person_id, provider:, connected_as:)
     OrgGraph::PeopleCutover.hold_off(tenant) do
-      people.drop_disconnected_upcoming_leaving(person_id, provider:, today: tenant.today, connection_digest:)
+      people.drop_disconnected_upcoming_leaving(person_id, provider:, today: tenant.today, connected_as:)
     end
   rescue ProjectionVersion::Rebuilding
     raise

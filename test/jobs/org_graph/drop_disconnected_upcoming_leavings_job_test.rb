@@ -99,6 +99,16 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
     assert_equal [ failing ], upcoming
   end
 
+  should "judge each date against the account saved when it reaches that person, not when the job began" do
+    began = Tenant.find(@tenant.id)
+    Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+    fresh = leaver
+
+    as_tenant { OrgGraph::DropDisconnectedUpcomingLeavingsJob.new.perform(began, "hibob") }
+
+    assert_equal [ fresh.id ], upcoming
+  end
+
   should "keep another provider's upcoming dates" do
     ana = leaver(provider: "espalia", syncing_as: nil)
 
