@@ -1392,6 +1392,28 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "flag an error an element call hands back out of an unnamed merge, and pass it to describe" do
+      source = %(def run(failures, key, e)\n  failures.update(key => e)\n  READ\nend\n)
+      %w[sort_by(&:class).first min max shuffle.first rotate.last find_all(&:retryable?).last take_while(&:retryable?).first
+         drop_while(&:retryable?).first].each do |call|
+        assert_equal 1, offenses_for(source.sub("READ", "Rails.logger.warn(failures.values.#{call}.to_s)")).size, call
+        assert_empty offenses_for(source.sub("READ", "Rails.logger.warn(ErrorReportLog.describe(failures.values.#{call}))")), call
+      end
+      %w[errors.sort_by(&:class).first.to_s errors.max.to_s].each do |read|
+        assert_equal 1, offenses_for(%(def run(e)\n  errors = [ e ]\n  Rails.logger.warn(#{read})\nend\n)).size, read
+      end
+      assert_empty offenses_for(%(def run(e)\n  errors = [ e ]\n  Rails.logger.warn(errors.sort_by(&:class).first.class.name)\nend\n))
+    end
+
+    should "read a key and a value off the pairs a sort or select hands on" do
+      source = %(def run(rows, e)\n  failures = {}\n  rows.each { |row| failures[row.id] = e }\n  CHAIN.each { |id, err| LOG }\nend\n)
+      [ "failures.sort_by { |id, _| id }", "failures.select { |id, _| id }", "failures.to_a", "failures.sort.first(3)" ].each do |chain|
+        with_chain = source.sub("CHAIN", chain)
+        assert_empty offenses_for(with_chain.sub("LOG", %(Rails.logger.info("id=\#{id}")))), chain
+        assert_equal 1, offenses_for(with_chain.sub("LOG", %(Rails.logger.info(err.message)))).size, chain
+      end
+    end
+
     should "flag a message held in a local and handed to describe" do
       assert_equal 1, offenses_for(%(def run(e)\n  msg = e.message\n  Rails.logger.warn("x \#{ErrorReportLog.describe(msg)}")\nend\n)).size
     end

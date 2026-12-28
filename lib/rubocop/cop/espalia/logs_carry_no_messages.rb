@@ -82,10 +82,13 @@ module RuboCop
         # Calls that hand on a collection's elements, so a block over their
         # result still sees what it holds.
         KEEPS = %i[first last take drop sort uniq compact reverse select filter reject flatten to_a lazy find detect
-                   sample min_by max_by].freeze
+                   sample min_by max_by sort_by min max find_all take_while drop_while shuffle rotate].freeze
         # Calls that return the same objects a collection holds, so a change
         # to what they return changes the collection.
-        ELEMENTS = %i[first last find detect sample min_by max_by].freeze
+        ELEMENTS = %i[first last find detect sample min_by max_by min max].freeze
+        # Calls that hand on a hash's pairs as a collection of pairs.
+        PAIR_KEEPS = %i[select filter reject find_all sort sort_by to_a take drop take_while drop_while reverse uniq
+                        compact shuffle rotate lazy].freeze
         # Calls whose block's first parameter is an element of the collection.
         ITERATES = %i[each each_with_index each_with_object reverse_each each_entry map collect map! collect! flat_map filter_map
                       select filter find_all reject find detect each_slice sort_by min_by max_by sum].freeze
@@ -1113,16 +1116,27 @@ module RuboCop
 
           carries = held(call.receiver, carried_at(block), named: false)
           names = block.block_type? ? block.argument_list.reject(&:shadowarg_type?).map(&:name) : params(block)
-          pairs = names.size > 1 && PAIRS.include?(call.method_name) && (key = variable(call.receiver)) &&
-                  hash_followed?(call.receiver, key)
+          hash = pair_source(call.receiver)
+          pairs = names.size > 1 && PAIRS.include?(call.method_name) && (key = variable(hash)) && hash_followed?(hash, key)
           targets = pairs ? [ names[1] ] : unpacked(block)
-          targets.unshift(names.first) if pairs && keys_carry?(call.receiver)
+          targets.unshift(names.first) if pairs && keys_carry?(hash)
           return unless carries
 
           targets.compact.each do |name|
             events << { key: [ :lvar, name ], at: block.source_range.begin_pos, kind: carries, node: block, inside: block }
           end
         end
+
+        # The hash whose pairs a chain of calls such as `sort_by` or `select`
+        # hands on, so a block over the chain still takes a key and a value.
+        def pair_source(node)
+          node = node.receiver while node&.call_type? && keeps_pairs?(node) && node.receiver
+          node = pair_source(node.send_node.receiver) if node && BLOCKS.include?(node.type) && keeps_pairs?(node.send_node)
+          node
+        end
+
+        # `first(3)` hands on pairs, where `first` hands on one.
+        def keeps_pairs?(call) = PAIR_KEEPS.include?(call.method_name) || (ELEMENTS.include?(call.method_name) && call.arguments?)
 
         # The parameters that take each element: every one of a tuple the
         # block unpacks, as the cop cannot tell which item holds the message,
