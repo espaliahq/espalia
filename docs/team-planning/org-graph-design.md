@@ -99,7 +99,7 @@ Two rules hold for the status events:
 Dates for the status events and the start date:
 
 - **`PersonJoined` is the move from pending to employed, effective on the start date** when the HRIS holds one, else the sync's date. A hire the HRIS shows before their start date stays pending and joins on the first sync on or after it.
-- **`PersonLeft` is effective on the HRIS termination date** when it holds one, else the sync's date. A leaver whose termination date arrives later, or changes, gets a second `PersonLeft` on that date. A termination date before the start date contradicts it, so the sync drops it and dates the leaving by the sync.
+- **`PersonLeft` is effective on the HRIS termination date** when it holds one, else the sync's date. A leaver whose termination date arrives later, or changes, gets a second `PersonLeft` on that date. A termination date before the start date contradicts it, so the sync drops it and dates the leaving by the sync. A rehire's start still ahead doesn't count here: the floor is the start of the spell the leaving closes, as History shows it, so the first sync and every repeat of the row end on the same date.
 - **`PersonReturned` is effective on the start date when it falls after the leaving**, else the sync's date, since an HRIS may still hold a returner's first start. A leaver whose rehire has not started yet stays left, and their facts are not compared until they return. Their row may still carry the old termination date, or name the new contract's end, so only a date still to come and before the reported start counts, waiting as an upcoming date. Any other date on it, or any date on a row with no start, changes nothing.
 - **`StartDateChanged` supplies or corrects the start date of someone recorded and not left**, effective on that date. `PersonRecorded` carries the start date when the HRIS sends one.
 - **The history projection reads employment as beginning on the start date** when one is held, not on the day the sync first saw the person.
@@ -626,6 +626,8 @@ day, which withdraws it. Then the unit retires on its first day, however late th
 it, as nothing outside the request changed it. A part changed back on its own day before then leaves
 no later day either, however its chain went back and forth, and an owner change restored on a later
 day goes with it. A part back in force from a later day keeps the unit live until that day.
+When a sub-unit or such a part keeps the unit past its first day, the unit retires on the latest
+day they hold: a later change that goes back on its own day adds no day.
 A retirement changed back on its own day no longer dates its parent's
 last change, and a unit retired on its first day counts no day live in the structure's checks.
 It needs the right to change the unit, read again under the lock.

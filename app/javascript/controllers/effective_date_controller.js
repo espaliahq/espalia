@@ -11,14 +11,22 @@
 // A link that opens a dated step carries the date in its `on` param instead.
 // A frame marked data-effective-date-target="frame" loads again from its
 // data-url for the new date, as some choices depend on the day, keeping the
-// choice made in its select when the new day still offers it.
+// choice made in its select when the new day still offers it. It waits for
+// typing to pause, so a year typed digit by digit loads it once.
 // With no date field drawn, or on a form marked data-effective-date-skip,
 // which carries its own date, the form goes with the date it already holds.
 
 import BaseController from "controllers/base_controller"
+import { useDebounce } from "stimulus-use"
 
 export default class extends BaseController {
   static targets = ["date", "frame"]
+  static debounces = ["reframe"]
+
+  connect() {
+    super.connect()
+    useDebounce(this, { wait: 250 })
+  }
 
   // The date field sits outside every form, so no form checks it on submit.
   stamp(event) {

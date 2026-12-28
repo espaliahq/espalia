@@ -758,6 +758,24 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
       page.at_css("form[action='#{tenant_org_unit_structure_move_path(unit)}'] select[name^='conversion[']").present?
   end
 
+  # Whether the move command takes the move on that day with some type on
+  # each side, writing nothing.
+  def command_takes?(unit, parent_id, on)
+    ActsAsTenant.with_tenant(@tenant) do
+      declared = OrgGraph::Repository.new.load_structure.declared_rules_held_across(unit, parent_id, on)&.fitting_kind_ids || []
+      handler = OrgGraph::StructureCommandHandler.new(actor: pundit_context)
+      declared.product([ @org[:team], @org[:squad] ]).any? do |into, back|
+        ActiveRecord::Base.transaction(requires_new: true) do
+          handler.move_unit(unit, parent_id, effective_on: on, conversion: { @org[:team] => into }, withdrawn_conversion: { @org[:team] => back })
+          raise ActiveRecord::Rollback
+        end
+        true
+      rescue RuntimeError, ArgumentError
+        false
+      end
+    end
+  end
+
   def frame_get(unit, on: nil, chosen: nil)
     get edit_tenant_org_unit_path(unit, **{ on:, chosen: }.compact),
         headers: { "Turbo-Frame" => Views::Tenant::OrgGraph::UnitDrawer::MOVE_FRAME_ID }
@@ -772,9 +790,9 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_not_includes parent_options, "Checkout"
 
     frame_get(@org[:platform], on:)
-    assert_equal "On #{on}, into a structure since withdrawn", dated_group["label"]
-    assert_equal %w[Checkout Payments], names(dated_group.css("option"))
-    assert_equal [ @org[:checkout], @org[:payments] ], dated_group.css("option").map { it["value"] }
+    assert_equal "On #{Date.iso8601(on).strftime('%-d %b %Y')}, into a structure since withdrawn", dated_group["label"]
+    assert_equal %w[Checkout], names(dated_group.css("option")), "no type of Platform may sit under Payments on the withdrawn days"
+    assert_equal [ @org[:checkout] ], dated_group.css("option").map { it["value"] }
 
     patch tenant_org_unit_path(@org[:platform]), params: { effective_on: on, org_unit: { parent_id: @org[:checkout] } }
     assert_redirected_to new_tenant_org_unit_structure_move_path(@org[:platform], parent_id: @org[:checkout], on:)
@@ -831,7 +849,7 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     assert_nil dated_group
 
     frame_get(@org[:platform], on: (Date.current - 5).iso8601)
-    assert_equal %w[Checkout Payments], names(dated_group.css("option"))
+    assert_equal %w[Checkout], names(dated_group.css("option"))
   end
 
   should "offer on each date exactly the parents whose move step takes the move (#1165)" do
@@ -851,10 +869,12 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
       on = (Date.current - days_ago).iso8601
       frame_get(@org[:platform], on:)
       offered = dated_group ? names(dated_group.css("option")) : []
-      taken = %i[checkout payments].select { step_takes_move?(@org[:platform], @org[it], on) }.map { it.to_s.capitalize }
+      taken = %i[checkout payments].select { step_takes_move?(@org[:platform], @org[it], on) && command_takes?(@org[:platform], @org[it], on) }
+                                   .map { it.to_s.capitalize }
 
       assert_equal taken, offered, "on #{on}"
     end
+    assert_equal @org[:engineering], overview.unit(@org[:platform]).parent_id
   end
 
   context "as Platform's owner, with no right to Checkout's structure" do

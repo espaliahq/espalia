@@ -118,7 +118,7 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
             field.value = arguments[0]
             field.dispatchEvent(new Event("change", { bubbles: true }))
           JS
-          assert_selector "#org-unit-parent optgroup[label='On #{day}, into a structure since withdrawn']"
+          assert_selector "#org-unit-parent optgroup[label='On #{Date.iso8601(day).strftime('%-d %b %Y')}, into a structure since withdrawn']"
         end
         date_to.call((Date.current - 9).iso8601)
         assert_no_sideways_overflow
@@ -127,6 +127,18 @@ class Tenant::OrgUnitStructureSystemTest < ApplicationSystemTestCase
         select "None (at the top)", from: "org-unit-parent"
         date_to.call((Date.current - 7).iso8601)
         assert_equal "None (at the top)", find_by_id("org-unit-parent").find("option:checked").text
+
+        page.execute_script(<<~JS, (Date.current - 9).iso8601)
+          window.parentLoads = 0
+          document.addEventListener("turbo:before-fetch-request", () => window.parentLoads++)
+          const field = document.getElementById("org-unit-effective-on")
+          for (const typed of ["0002-12-19", "0020-12-19", "0202-12-19", arguments[0]]) {
+            field.value = typed
+            field.dispatchEvent(new Event("change", { bubbles: true }))
+          }
+        JS
+        assert_selector "#org-unit-parent optgroup[label='On #{(Date.current - 9).strftime('%-d %b %Y')}, into a structure since withdrawn']"
+        assert_equal 1, page.evaluate_script("window.parentLoads"), "a year typed digit by digit loads the parents once"
 
         select "Checkout", from: "org-unit-parent"
         date_to.call(on)
