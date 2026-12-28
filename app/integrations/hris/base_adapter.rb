@@ -235,6 +235,73 @@ class Hris::BaseAdapter
 
   def syncing_as_began? = Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_syncs_as?(@began_as)
 
+  # Every write a run makes to the Org Graph goes through here, so a run that
+  # began under another HRIS account, or before a disconnect, writes nothing
+  # once that save commits. The next run, under the account saved, writes what
+  # it reports. Switching the sync off mid-run doesn't stop it. The tenant is
+  # taken FOR KEY SHARE in the transaction that writes, before the person and
+  # structure streams, as saving or disconnecting the HRIS takes it FOR UPDATE.
+  #
+  # @param skipped_as [Symbol] :org_graph, or :people for a row Pass 1 saves
+  # @return [Object, nil] what the block returned, or nil once the account changed
+  def writing_as_began(skipped_as: :org_graph)
+    return skip_write(skipped_as) if @account_changed
+
+    Person.transaction(requires_new: true) do
+      next skip_write(skipped_as, account_changed: true) unless Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_account_as?(@began_as)
+
+      yield
+    end
+  end
+
+  def skip_write(kind, account_changed: false)
+    @account_changed ||= account_changed
+    (@writes_skipped ||= Hash.new(0))[kind] += 1
+    nil
+  end
+
+  # Newcomers this run saved whose Org Graph record it then skipped are
+  # recorded from their rows once the run ends, as nothing else would. The
+  # row keeps no start date, so the one the run read goes with them.
+  #
+  # @param person [Person] the row whose Org Graph write was just skipped
+  # @param started_on [String, nil] the start date the run read, ISO 8601
+  def note_unrecorded_newcomer(person, started_on: nil)
+    return unless @saved_this_run&.include?(person.id)
+
+    @recorded_ids ||= OrgGraph::Projections::PeopleColumns.recorded_person_ids(tenant).to_set
+    (@unrecorded_newcomers ||= {})[person.id] = started_on unless @recorded_ids.include?(person.id)
+  end
+
+  # @param result [Hash] running tally, which takes the count of writes skipped
+  def note_writes_skipped(result)
+    skipped = @writes_skipped || Hash.new(0)
+    result[:org_graph_skipped_after_account_change] = skipped[:org_graph]
+    result[:people_skipped_after_account_change] = skipped[:people]
+    result[:newcomers_recorded_from_rows] = @unrecorded_newcomers.to_a.size
+    return if skipped.values.sum.zero?
+
+    Rails.logger.info("[Hris] Sync #{sync_correlation_id} for tenant #{tenant.id} skipped #{skipped[:org_graph]} Org Graph writes " \
+                      "and #{skipped[:people]} people once the HRIS account changed, " \
+                      "and records #{result[:newcomers_recorded_from_rows]} newcomers from their rows")
+  end
+
+  # Queued once every transaction the run is in has committed, so a rollback
+  # takes none with it, and even when a later pass raises. A failure to queue
+  # is reported and leaves the sync be.
+  def record_unrecorded_newcomers
+    newcomers = @unrecorded_newcomers.to_h
+    return if newcomers.empty?
+
+    ActiveRecord.after_all_transactions_commit do
+      newcomers.each do |person_id, started_on|
+        OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person_id, started_on:)
+      rescue => e
+        Rails.error.report(e, context: { tenant_id: tenant.id, person_id:, job: "OrgGraph::RecordSignedInPersonJob" })
+      end
+    end
+  end
+
   # @return [String, false] the account this run reads, for an upcoming
   #   leaving date to carry, or false once the settings it began with changed
   def syncing_as_digest = syncing_as_began? && tenant.hris_connection_digest(account_of: @began_as)
@@ -403,7 +470,8 @@ class Hris::BaseAdapter
     return if !confirmed_leavings_withdrawn? && settle_confirmed_leavings(confirmation, counts, written)
 
     confirmation.record_written!(correlation_id: sync_correlation_id, counts: written)
-    message = "The confirmation was withdrawn during this sync, so #{written['would_leave']} of " \
+    cause = Tenant.find(tenant.id).hris_account_as?(@began_as) ? "The confirmation was withdrawn" : "The HRIS account changed"
+    message = "#{cause} during this sync, so #{written['would_leave']} of " \
       "#{counts['would_leave']} confirmed leavings were written."
     Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
     result[:errors] << { error: message }

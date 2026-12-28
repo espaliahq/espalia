@@ -71,8 +71,11 @@ class Hris::LevelMirror
   #   writes; by default each change is its own
   # @param brake [Boolean] false for a handover, whose admin has confirmed
   #   what it ends
+  # @param writing [#call] runs each Org Graph command, proposal and issue in
+  #   its block and returns nil when the write was skipped, as
+  #   {Hris::BaseAdapter#writing_as_began} does
   def initialize(provider:, catalogue:, readings:, result:, levels: self.class.levels(provider), today: Tenant.today,
-                 cause_id: nil, brake: true)
+                 cause_id: nil, brake: true, writing: ->(**, &write) { write.call })
     @provider = provider
     @levels = levels
     @fields = catalogue.index_by(&:id)
@@ -81,6 +84,7 @@ class Hris::LevelMirror
     @today = today
     @cause_id = cause_id
     @brake = brake
+    @writing = writing
     @units = {}
   end
 
@@ -158,7 +162,8 @@ class Hris::LevelMirror
       else
         unit_id = SecureRandom.uuid_v7
         placed, in_structure = outside_structures(unit_id, name, parent)
-        units[ref] = create(level_plan, unit_id, ref, name, placed)
+        created = create(level_plan, unit_id, ref, name, placed)
+        created ? units[ref] = created : in_structure = nil
       end
       @result[:units_in_structures] << in_structure if in_structure
     rescue => e
@@ -210,8 +215,10 @@ class Hris::LevelMirror
   end
 
   def record_structure_issues(plans)
-    HrisSyncIssue.replace_in_structure(provider: @provider, unit_ids: OrgUnit.where(level_id: plans.map { it.level.id }).ids,
-                                       reported: @result[:units_in_structures], today: @today)
+    writing_row do
+      HrisSyncIssue.replace_in_structure(provider: @provider, unit_ids: OrgUnit.where(level_id: plans.map { it.level.id }).ids,
+                                         reported: @result[:units_in_structures], today: @today)
+    end
   end
 
   def structure_beneath(unit_id)
@@ -220,12 +227,14 @@ class Hris::LevelMirror
   end
 
   def create(level_plan, unit_id, ref, name, parent)
-    if parent == :split
-      parent = nil
-      @result[:split_units] << { unit_id:, name: }
+    split = parent == :split
+    parent = nil if split
+    return unless written do
+      structure.create_unit(unit_id, name, level_id: level_plan.level.id, parent_id: parent, provider: @provider,
+                            external_ref: ref, effective_on: @today)
     end
-    structure.create_unit(unit_id, name, level_id: level_plan.level.id, parent_id: parent, provider: @provider,
-                          external_ref: ref, effective_on: @today)
+
+    @result[:split_units] << { unit_id:, name: } if split
     @parent_ids[unit_id] = parent
     counted
     OrgUnit.find(unit_id)
@@ -234,34 +243,38 @@ class Hris::LevelMirror
   def rename(unit, name)
     return if unit.name == name
 
-    structure.rename_unit(unit.id, name, provider: @provider, effective_on: @today)
-    counted
+    written { structure.rename_unit(unit.id, name, provider: @provider, effective_on: @today) } and counted
   end
 
   def reparent(unit, parent)
     @read_parents << unit.id
     proposal = @proposals[unit.id]
-    if parent.nil?
-      proposal&.destroy!
+    if parent.nil? || parent == unit.parent_id
+      writing_row { proposal.destroy! } if proposal
     elsif parent == :split
-      proposal&.destroy!
-      @result[:split_units] << { unit_id: unit.id, name: unit.name }
-    elsif parent == unit.parent_id
-      proposal&.destroy!
+      writing_row do
+        proposal&.destroy!
+        @result[:split_units] << { unit_id: unit.id, name: unit.name }
+      end
     elsif proposal&.parent_id == parent
-      structure.move_unit(unit.id, parent, provider: @provider, effective_on: @today)
+      # A save of another account since this run loaded its proposals forgot them, even once the account is back.
+      forgotten = false
+      return unless written { (forgotten = !HrisUnitParentProposal.exists?(id: proposal.id)) || structure.move_unit(unit.id, parent, provider: @provider, effective_on: @today) }
+      return if forgotten
+
       @parent_ids[unit.id] = parent
       proposal.destroy!
       counted
     else
-      (proposal || HrisUnitParentProposal.new(unit_id: unit.id)).update!(parent_id: parent, first_seen_on: @today)
+      writing_row { (proposal || HrisUnitParentProposal.new(unit_id: unit.id)).update!(parent_id: parent, first_seen_on: @today) }
     end
   end
 
   # A proposal waits for the very next sync's reading; a sync that read no
   # parent for its unit, or skipped its level, breaks the run of two.
   def forget_unread_parents
-    @proposals.reject { |unit_id, _| @read_parents.include?(unit_id) }.each_key { |unit_id| @proposals.delete(unit_id).destroy! }
+    unread = @proposals.keys.reject { @read_parents.include?(it) }
+    writing_row { unread.each { @proposals.delete(it).destroy! } } if unread.any?
   end
 
   # A retiring unit's remaining members are ended with it, so they count
@@ -306,11 +319,14 @@ class Hris::LevelMirror
   def write_membership(change)
     people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: cause_id)
     person_id = change[:person].id
-    case change[:action]
-    when :set then people.set_membership(person_id, change[:to], provider: @provider, effective_on: @today)
-    when :move then people.move_membership(person_id, change[:from], change[:to], effective_on: @today)
-    when :end then people.end_membership(person_id, change[:from], provider: @provider, effective_on: @today)
+    return false unless written do
+      case change[:action]
+      when :set then people.set_membership(person_id, change[:to], provider: @provider, effective_on: @today)
+      when :move then people.move_membership(person_id, change[:from], change[:to], effective_on: @today)
+      when :end then people.end_membership(person_id, change[:from], provider: @provider, effective_on: @today)
+      end
     end
+
     counted
     true
   rescue => e
@@ -333,8 +349,7 @@ class Hris::LevelMirror
     return if braked?(retiring.size, live, "mirrored units would retire", "no unit was retired")
 
     retiring.each do |unit|
-      structure.retire_unit(unit.id, provider: @provider, effective_on: @today)
-      counted
+      written { structure.retire_unit(unit.id, provider: @provider, effective_on: @today) } and counted
     rescue => e
       report(e, unit_id: unit.id)
       @result[:errors] << { unit_id: unit.id, error: e.message }
@@ -373,4 +388,11 @@ class Hris::LevelMirror
   def cause_id = @cause_id || SecureRandom.uuid_v7
 
   def counted = @result[:org_graph_events] += 1
+
+  # @return [Boolean] false when the sync skipped the write
+  def written(&write) = !@writing.call { write.call; true }.nil?
+
+  # A proposal or issue the mirror keeps, which a sync whose account changed
+  # writes no more of either.
+  def writing_row(&write) = @writing.call(skipped_as: :mirror_rows, &write)
 end

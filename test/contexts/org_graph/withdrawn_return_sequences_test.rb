@@ -79,6 +79,73 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal day(-98).iso8601, ends[@unit]
   end
 
+  should "hand the leaving the end of a unit's later period once a retirement capping both periods is changed back" do
+    start_sequence
+    [ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :return, -20 ], [ :retire, -80 ], [ :change_back ], [ :leave, -21 ],
+      [ :leave, -35 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-35).iso8601, ends[@unit]
+  end
+
+  should "move a unit's later end with the leaving's correction after a retirement before both periods is changed back" do
+    start_sequence
+    [ [ :move, -75 ], [ :move, -45 ], [ :leave, -40 ], [ :return, -20 ], [ :retire, -97 ], [ :change_back ], [ :leave, -21 ],
+      [ :leave, -35 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-35).iso8601, ends[@unit]
+  end
+
+  should "hand the leaving a unit's end whichever period's lift the fold meets last" do
+    start_sequence
+    [ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :return, -20 ], [ :retire, -80 ], [ :leave, -21 ], [ :change_back ] ].each { assert attempt(it), it.inspect }
+    # The events the aggregate wrote, with its two lifts of the unit's caps folded in the other order.
+    events = Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id, tenant: @tenant)).to_a
+    lifts = events.each_index.select { events[it].is_a?(OrgGraph::Events::MembershipEndMoved) && events[it].data[:changed_back_id] }
+
+    assert_equal 2, lifts.size
+    events[lifts.first], events[lifts.last] = events[lifts.last], events[lifts.first]
+    swapped = OrgGraph::PersonAggregate.new.tap { |aggregate| events.each { aggregate.apply(it) } }
+
+    [ person, swapped ].each do |aggregate|
+      assert_includes aggregate.instance_variable_get(:@leaving_ends).keys, @unit
+      assert_nil aggregate.send(:withdrawn_floor)
+    end
+  end
+
+  context "the count of people whose streams hold an earlier period's lift" do
+    should "count apart a person who returned after a correction that left the unit's end behind" do
+      EarlierLiftAsBefore.on = true
+      run_steps([ [ :move, -75 ], [ :move, -45 ], [ :leave, -40 ], [ :return, -20 ], [ :retire, -97 ], [ :change_back ], [ :leave, -21 ], [ :leave, -35 ], [ :return, -10 ] ])
+
+      assert_equal({ left: 0, returned: 1 }, ChangedBackLiftCount.counts(@tenant))
+    end
+
+    setup do
+      require Rails.root.join("script/org_graph/changed_back_lift_count").to_s
+      OrgGraph::PersonAggregate.prepend(EarlierLiftAsBefore) unless OrgGraph::PersonAggregate <= EarlierLiftAsBefore
+    end
+
+    teardown { EarlierLiftAsBefore.on = false }
+
+    should "count a correction that left the unit's end behind, and no stream written since" do
+      tails = [ [ [ :leave, -31 ], [ :retire, -80 ] ], [ [ :leave, -40 ], [ :retire, -97 ] ] ]
+      sequence = ->((leave, retire)) { [ [ :move, -75 ], [ :move, -45 ], leave, [ :return, -20 ], retire, [ :change_back ], [ :leave, -21 ] ] }
+      EarlierLiftAsBefore.on = true
+      tails.each { run_steps(sequence.(it)) }
+      attempt([ :leave, -35 ])
+      withdrawn_first = [ [ :move, -75 ], [ :move, -45 ], [ :leave, -40 ], [ :return, -20 ], [ :retire, -97 ], [ :leave, -21 ], [ :change_back ], [ :leave, -35 ] ]
+      run_steps(withdrawn_first)
+
+      assert_equal({ left: 2, returned: 0 }, ChangedBackLiftCount.counts(@tenant))
+
+      EarlierLiftAsBefore.on = false
+      tails.each { run_steps([ *sequence.(it), [ :leave, -35 ] ]) }
+      run_steps(withdrawn_first)
+
+      assert_equal({ left: 2, returned: 0 }, ChangedBackLiftCount.counts(@tenant))
+    end
+  end
+
   should "keep the ends a withdrawn return gave back, and its floor, as the return cleared them" do
     random = Random.new(SEED)
     breaks = Array.new(SEQUENCES) { walk(Array.new(LENGTH) { draw(random) }) }.flatten
@@ -174,6 +241,22 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   rescue RuntimeError => e
     warn "refused #{name}: #{e.message}" if ENV["ORG_GRAPH_SEQUENCE_REFUSALS"]
     false
+  end
+
+  # Writes as the aggregate did before an earlier period's lift was told apart,
+  # so a test can hold streams written then.
+  module EarlierLiftAsBefore
+    mattr_accessor :on, default: false
+
+    private
+
+    def lift_capped(unit_id, cap_id, lifted_on, lifted) = super(unit_id, cap_id, lifted_on, (lifted unless EarlierLiftAsBefore.on))
+  end
+
+  # Runs each step, every one of which must be accepted, in a fresh sequence.
+  def run_steps(steps)
+    start_sequence
+    steps.each { assert attempt(it), it.inspect }
   end
 
   def structure_events = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream(tenant: @tenant))

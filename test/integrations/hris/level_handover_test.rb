@@ -251,6 +251,34 @@ class Hris::LevelHandoverTest < ActiveSupport::TestCase
     end
   end
 
+  context "with the clock moving before each person write" do
+    setup do
+      tick = -> { travel 2.seconds }
+      @hook = Module.new { define_method(:with_person) { |*args, **kwargs, &block| tick.call.then { super(*args, **kwargs, &block) } } }
+      OrgGraph::Repository.prepend(@hook)
+    end
+
+    teardown { @hook.send(:define_method, :with_person) { |*args, **kwargs, &block| super(*args, **kwargs, &block) } }
+
+    should "learn a hand-over at one moment, its retirements and members' writes with it" do
+      hand_over!
+
+      written = written_since(@before)
+      assert(written.any? { it.class.name.demodulize.start_with?("Membership") })
+      assert_equal 1, written.map(&:timestamp).uniq.size
+    end
+
+    should "learn a hand-back at one moment, with the members it gives back to Espalia" do
+      hand_over!
+      before = Rails.configuration.event_store.read.backward.limit(1).first.event_id
+      handover.hand_back!(fingerprint: handover.compare_handback.fingerprint, actor: @actor)
+
+      written = written_since(before)
+      assert(written.any? { it.class.name.demodulize.start_with?("Membership") })
+      assert_equal 1, written.map(&:timestamp).uniq.size
+    end
+  end
+
   context "#hand_back!" do
     setup { hand_over! }
 

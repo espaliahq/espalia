@@ -81,7 +81,7 @@ class Hris::LevelHandover
       confirm_counts!(comparison, confirm) if comparison.over_brake?
 
       cause_id = SecureRandom.uuid_v7
-      ActiveRecord::Base.transaction do
+      OrgGraph::StructureCommandHandler.new(actor:, cause_id:).at_one_moment do
         resolve(comparison, matches.to_h.stringify_keys, resolutions.to_h.stringify_keys, actor, cause_id)
         OrgGraph::StructureCommandHandler.new(actor:, cause_id:).hand_over_level(
           @level.id, provider, field: comparison.field.id, effective_on: @today,
@@ -116,7 +116,7 @@ class Hris::LevelHandover
       raise Refused, "The level has changed since that comparison: compare again" unless handback.fingerprint == fingerprint
 
       cause_id = SecureRandom.uuid_v7
-      ActiveRecord::Base.transaction do
+      OrgGraph::StructureCommandHandler.new(actor:, cause_id:).at_one_moment do
         OrgGraph::StructureCommandHandler.new(actor:, cause_id:).hand_back_level(@level.id, effective_on: @today)
         people = OrgGraph::CommandHandler.new(actor:, cause_id:)
         people.checking_once do

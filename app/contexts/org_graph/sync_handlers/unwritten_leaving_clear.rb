@@ -9,7 +9,8 @@
 # It only deletes, so a row already gone is no error, and it reads nothing
 # that a rebuild could be holding. It takes no lock of its own: a sync that
 # records the person while the leaving commits looks again once its rows
-# commit ({Hris::BaseAdapter}).
+# commit ({Hris::BaseAdapter}). A confirmed leaving runs it while holding the
+# pending confirmation, the order {HrisSyncIssue.record_leavings_held} takes too.
 #
 # NEVER replayed on projection rebuild: the notice speaks for the syncs since,
 # not for a leaving long past. It is subscribed, not registered in

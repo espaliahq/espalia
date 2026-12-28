@@ -49,6 +49,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
   #   :person_development, :errors, :forgotten_skipped, :levels_skipped_while_rebuilding,
   #   :people_skipped_while_rebuilding,
   #   :leavings_held_while_rebuilding (the people the brake held back during a rebuild, whom no other key counts),
+  #   :org_graph_skipped_after_account_change (the Org Graph writes skipped once another HRIS account was saved or the HRIS disconnected),
+  #   :people_skipped_after_account_change (the rows Pass 1 left unsaved from then on),
+  #   :newcomers_recorded_from_rows (the people this run saved whose record it skipped, queued to be recorded from their rows),
   #   :split_units (mirrored units whose people sit under different parents),
   #   :units_in_structures (mirrored units whose parent lies inside a unit's own structure)
   # @raise [Hris::SyncRefused] when a first sync's cut-over refuses, or the Org Graph does not hold the tenant's people or feed their Person Development
@@ -234,8 +237,11 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         # Pass 4: Auto-link TenantUsers to Person records by email
         auto_link_tenant_users
 
+        note_writes_skipped(result)
         stamp_last_synced
         apply_confirmed_leavings(result)
+      ensure
+        record_unrecorded_newcomers
       end
     end
   end
@@ -370,9 +376,13 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
   # `config` was read when the sync started; saving it would write back the
   # role mappings as they stood then, reverting any an admin changed while
-  # the sync ran. Stamp a freshly locked copy instead.
+  # the sync ran. Stamp a freshly locked copy instead, and only while the
+  # account is the one the run began under: one saved or disconnected since
+  # has not been synced.
   def stamp_last_synced
     tenant.with_lock do
+      next unless tenant.hris_account_as?(@began_as)
+
       tenant.hris_config.last_synced_at = Time.current
       tenant.hris_config.first_sync_stopped = nil
       tenant.hris_config.first_sync_stopped_at = nil
@@ -532,6 +542,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       levels_skipped_while_rebuilding: 0,
       people_skipped_while_rebuilding: 0,
       leavings_held_while_rebuilding: 0,
+      org_graph_skipped_after_account_change: 0, people_skipped_after_account_change: 0,
+      newcomers_recorded_from_rows: 0,
       errors: [],
       split_units: [],
       units_in_structures: []
@@ -596,6 +608,10 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       saved = person.errors.empty? && (write ? save_person(person, forgotten) : person.valid?)
       if saved
         is_new ? result[:created] += 1 : result[:updated] += 1
+        (@saved_this_run ||= Set.new) << person.id if write
+      elsif write && @account_changed
+        person.restore_attributes if person.persisted?
+        return nil
       else
         result[:errors] << {
           external_id: attrs[:external_id],
@@ -615,7 +631,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
 
   # A person back at work takes the forgotten row's digest in the same transaction.
   def save_person(person, forgotten)
-    Person.transaction do
+    writing_as_began(skipped_as: :people) do
       forgotten&.update_columns(forgotten_external_id_digest: nil)
       person.save || raise(ActiveRecord::Rollback)
     end
@@ -646,14 +662,18 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
         facts = row.slice(:title, :level, :cost_centre, :site, :country, :fte, :employment_type)
         facts.merge!(manager_fact(row, person, managers))
 
-        result[:org_graph_events] += write_confirmed_leaving(person.id) do
-          handler.sync_person(person.id, provider: provider_name, effective_on: today,
-            employment_status: org_graph_status(row[:status], row[:started_on], today),
-            started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts,
-            syncing_as: -> { syncing_as_digest }, **facts) do |held_left_on|
-            note_leaving_date_held(person, row, held_left_on)
+        written = writing_as_began do
+          write_confirmed_leaving(person.id) do
+            handler.sync_person(person.id, provider: provider_name, effective_on: today,
+              employment_status: org_graph_status(row[:status], row[:started_on], today),
+              started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts,
+              syncing_as: -> { syncing_as_digest }, **facts) do |held_left_on|
+              note_leaving_date_held(person, row, held_left_on)
+            end
           end
         end
+        note_unrecorded_newcomer(person, started_on: row[:started_on]) if written.nil? && @account_changed
+        result[:org_graph_events] += written.to_i
       rescue => e
         # A person's error can quote their own dates or FTE, so it is reported without its message.
         report(e.exception(""), person_id: person.id)
@@ -711,7 +731,8 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     return if checked_levels.empty?
 
     with_hris_event_context do
-      Hris::LevelMirror.new(provider: provider_name, catalogue: field_check.catalogue, readings:, result:, levels: checked_levels).call
+      Hris::LevelMirror.new(provider: provider_name, catalogue: field_check.catalogue, readings:, result:, levels: checked_levels,
+                            writing: method(:writing_as_began)).call
     end
   rescue ProjectionVersion::Rebuilding
     Hris::LevelMirror.forget_every_parent_reading
@@ -731,9 +752,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       today = tenant.today
 
       absent.find_each do |person|
-        result[:org_graph_events] += write_confirmed_leaving(person.id) do
-          handler.record_absence(person.id, provider: provider_name, effective_on: today)
-        end
+        result[:org_graph_events] += writing_as_began do
+          write_confirmed_leaving(person.id) { handler.record_absence(person.id, provider: provider_name, effective_on: today) }
+        end.to_i
       rescue => e
         # A person's error can quote their own dates or FTE, so it is reported without its message.
         report(e.exception(""), person_id: person.id)
@@ -825,7 +846,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
       handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
       recorded = OrgGraph::Projections::PeopleColumns.recorded_person_ids(tenant).to_set
       stale_people.find_each do |person|
-        result[:org_graph_events] += write_confirmed_leaving(person.id) { record_as_left(handler, person) } unless recorded.include?(person.id)
+        unless recorded.include?(person.id)
+          result[:org_graph_events] += writing_as_began { write_confirmed_leaving(person.id) { record_as_left(handler, person) } }.to_i
+        end
         result[:deactivated] += 1 if person.reload.status == "inactive"
       rescue => e
         # A person's error can quote their own dates or FTE, so it is reported without its message.
