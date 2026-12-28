@@ -341,6 +341,23 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_change_back_refused(cause_id, supplied_since("Solo"))
   end
 
+  should "check under the locks against the structure as it stands, when the handler read it before (#1116)" do
+    solo = create_unit("Solo", @department)
+    retire(solo)
+    cause_id = latest_cause(solo)
+    change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+    assert_nil as_tenant { change_back.group_refusal(cause_id) }
+    as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @retired_on + 1, field: "department") }
+    standing = as_tenant { OrgGraph::Repository.new.load_structure.version }
+
+    # The write itself checks again, so a stale read shows only in what the handler's own checks see.
+    checked = nil
+    change_back.stub(:ensure_reversible!, ->(*, **) { checked = change_back.send(:loaded_structure).version and raise "stop" }) do
+      assert_raises(RuntimeError, match: "stop") { as_tenant { change_back.change_back_group(cause_id) } }
+    end
+    assert_equal standing, checked
+  end
+
   should "refuse a unit whose type an HRIS supplied after its retirement and has since handed back" do
     solo = create_unit("Solo", @department)
     retirement_id = retire(solo)

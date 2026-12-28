@@ -174,10 +174,10 @@ class OrgGraph::ChangeBackHandler
   # Mid-rebuild the activity rows are only those replayed so far, so the read
   # and the inverses it chooses hold the rebuild off until they commit.
   def reverse(effective_on:, apart_from: nil, inverse_cause: nil, &rows)
-    @cause_refusals = nil
     ActiveRecord::Base.transaction do
       ProjectionVersion.unless_rebuilding(ACTIVITY) do
         held = lock(rows.call)
+        forget_reads
         entries = still_due(rows.call.to_a, apart_from:)
         raise "This change is still being written; try again in a moment" unless streams(entries) | capped_people(entries) <= held
         ensure_reversible!(entries, apart_from:, named_day: effective_on)
@@ -305,6 +305,12 @@ class OrgGraph::ChangeBackHandler
   def recorded_id(event_id) = Rails.configuration.event_store.read.event(event_id)
 
   def loaded_structure = @loaded_structure ||= @repository.load_structure
+
+  # What this handler read before the locks may have changed since, so the checks under them read afresh.
+  # The event data it keeps by id never changes, so that stays.
+  def forget_reads
+    @cause_refusals = @loaded_structure = @trial_bytes = nil
+  end
 
   def build_handlers(cause_id:)
     @people = OrgGraph::CommandHandler.new(actor: @actor, cause_id:, repository: @repository)
