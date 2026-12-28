@@ -662,7 +662,7 @@ class OrgGraph::PersonAggregate
 
         join(provider:, effective_on: [ normalize_date(started_on, :started_on) || @started_on || today, today ].min)
       else
-        return_to_work(provider:, effective_on: [ return_date(started_on) || today, today ].min)
+        return_to_work(provider:, effective_on: sync_return_on(started_on, today)) unless return_held_from(employment_status, started_on:, today:)
       end
     else raise "Can't move from #{@employment_status} to #{employment_status}"
     end
@@ -817,6 +817,22 @@ class OrgGraph::PersonAggregate
     return unless before_return?(sent) || (returned_on && start_floor && sent < start_floor)
 
     left_on if sent < left_on
+  end
+
+  # A sync's return dated before the leaving it would follow, which the stream
+  # holds for an admin to settle: the sync neither writes it nor is refused.
+  # Read from the folded state and the dates the sync sends, so nothing of
+  # the hold is kept.
+  #
+  # @param employment_status [String] the status the provider sent
+  # @param started_on [Date, String, nil] the start date the provider sent
+  # @param today [Date, String] the sync's date
+  # @return [Date, nil] the return date held, while they are left
+  def return_held_from(employment_status, started_on:, today:)
+    return unless left? && employment_status == "employed"
+
+    held = sync_return_on(started_on, normalize_date(today, :effective_on)).to_date
+    held if held < left_on
   end
 
   # @return [Date, nil] the leaving their latest standing return followed, which a correction can't go before
@@ -1236,6 +1252,8 @@ class OrgGraph::PersonAggregate
 
 
   def cancels_leaving? = return_followed && returned_on <= return_followed + 1
+
+  def sync_return_on(started_on, today) = [ return_date(started_on) || today, today ].min
 
   def return_date(started_on)
     started_on = normalize_date(started_on, :started_on)

@@ -90,13 +90,15 @@ class OrgGraph::CommandHandler
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#apply_facts}
   # @yieldparam held_left_on [Date, nil] once the events are stored, the later
   #   leaving date the stream holds in place of `left_on`, if a return held it
+  # @yieldparam held_returned_on [Date, nil] the return the sync sent that the
+  #   stream holds for an admin, as it falls before the leaving it would follow
   # @return [Integer] how many events were written
   def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [],
                   syncing_as: nil, **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
-    held_left_on = nil
+    held_left_on = held_returned_on = nil
     with_facts(person_id, plan, provider, :employment_status) do |person|
       person.check_facts!(facts)
       connection_digest = syncing_as&.call
@@ -109,6 +111,7 @@ class OrgGraph::CommandHandler
         left_on = nil if left_on_refused
         person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:, left_on_refused:, records_upcoming:, connection_digest:)
         held_left_on = person.leaving_held_from(left_on, today: effective_on)
+        held_returned_on = person.return_held_from(employment_status, started_on:, today: effective_on)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
           ensure_provides!(person_id, provider, *facts.keys)
@@ -129,7 +132,7 @@ class OrgGraph::CommandHandler
       end
       written = person.unpublished_events.count
     end
-    yield held_left_on if block_given?
+    yield held_left_on, held_returned_on if block_given?
     written
   end
 
