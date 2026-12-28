@@ -54,7 +54,7 @@
 # - +return_held+: the HRIS reports a person back at work on a date before
 #   the leaving the Org Graph holds, so the sync keeps them left
 #   ({OrgGraph::PersonAggregate#return_held_from}). It names the person by
-#   id, the return the sync would write and that leaving, one row per
+#   id, the day a sync last held the return and that leaving, one row per
 #   person. It stands until a sync that returns the person no longer holds
 #   their return, through syncs that stop returning them, and goes when they
 #   are forgotten or the HRIS is disconnected.
@@ -624,7 +624,7 @@ class HrisSyncIssue < ApplicationRecord
   #
   # @param person_id [String]
   # @param provider [String]
-  # @param hris_returned_on [Date] the return the sync would write: the HRIS start date, or the sync's day
+  # @param hris_returned_on [Date] the sync's day, the return it held
   # @param held_left_on [Date] the leaving the Org Graph holds, which it falls before
   # @param today [Date]
   # @param syncing_as [Tenant, nil] as for {.record_leaving_date_held}
