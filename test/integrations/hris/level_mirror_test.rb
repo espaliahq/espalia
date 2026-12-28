@@ -59,7 +59,7 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
       writes = 0
       writing = lambda do |**options, &write|
-        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) if (writes += 1) == 2
+        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) if options[:skipped_as] != :mirror_groups && (writes += 1) == 2
         adapter.send(:writing_as_began, **options, &write)
       end
 
@@ -517,7 +517,73 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
     assert_match(/no field work.department/, result[:errors].sole[:error])
   end
 
+  context "with the clock moving before each write" do
+    setup do
+      tick = -> { travel 2.seconds }
+      @hook = Module.new do
+        define_method(:with_person) { |*args, **kwargs, &block| tick.call.then { super(*args, **kwargs, &block) } }
+        define_method(:with_structure) { |*args, **kwargs, &block| tick.call.then { super(*args, **kwargs, &block) } }
+      end
+      OrgGraph::Repository.prepend(@hook)
+    end
+
+    teardown do
+      @hook.send(:define_method, :with_person) { |*args, **kwargs, &block| super(*args, **kwargs, &block) }
+      @hook.send(:define_method, :with_structure) { |*args, **kwargs, &block| super(*args, **kwargs, &block) }
+    end
+
+    should "learn the people one unit gains at one moment" do
+      before = last_event_id
+      mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] })
+
+      joined = written_since(before).select { it.is_a?(OrgGraph::Events::MembershipSet) }.group_by { it.data[:unit_id] }
+      assert_equal [ unit("work.division/d1").id, unit("work.department/t1").id ].sort, joined.keys.sort
+      joined.each_value do |events|
+        assert_equal 3, events.size
+        assert_equal 1, events.map(&:timestamp).uniq.size
+      end
+    end
+
+    should "learn a unit's rename and its move at one moment" do
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+      mirror(@staff[0] => { division: "d2", team: "t1" })
+      @catalogue[1] = team_field(%w[t1 Billing], %w[t2 Search])
+      before = last_event_id
+      mirror(@staff[0] => { division: "d2", team: "t1" })
+
+      team = unit("work.department/t1")
+      changed = written_since(before).select { it.data[:unit_id] == team.id }
+      assert_equal [ OrgGraph::Events::UnitMoved, OrgGraph::Events::UnitRenamed ], changed.map(&:class).sort_by(&:name)
+      assert_equal 1, changed.map(&:timestamp).uniq.size
+      assert_equal [ "Billing", unit("work.division/d2").id ], [ team.name, team.parent_id ]
+    end
+  end
+
+  should "write the rest of a unit's people when one of them fails" do
+    refused = @staff[0].id
+    hook = Module.new do
+      define_method(:set_membership) do |person_id, *args, **kwargs|
+        raise ArgumentError, "refused" if person_id == refused
+
+        super(person_id, *args, **kwargs)
+      end
+    end
+    OrgGraph::CommandHandler.prepend(hook)
+
+    result = mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] })
+
+    assert_nil team_membership(@staff[0])
+    assert_equal [ unit("work.department/t1").id ] * 2, @staff.drop(1).map { team_membership(it).unit_id }
+    assert_equal [ refused ] * 2, result[:errors].pluck(:person_id)
+  ensure
+    hook&.send(:define_method, :set_membership) { |*args, **kwargs| super(*args, **kwargs) }
+  end
+
   private
+
+  def last_event_id = Rails.configuration.event_store.read.backward.limit(1).first.event_id
+
+  def written_since(event_id) = Rails.configuration.event_store.read.from(event_id).to_a
 
   def declare_lane(unit_id)
     admin = create(:tenant_user, tenant: @tenant, role: :admin)
