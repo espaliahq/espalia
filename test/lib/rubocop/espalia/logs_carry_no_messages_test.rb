@@ -1336,6 +1336,16 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       end
     end
 
+    should "let a count or a predicate given a block through once a merge's keys cannot be named" do
+      source = %(def run(ctx, key, e)\n  ctx.update(key => e.message)\n  Rails.logger.info(READ)\nend\n)
+      [ "ctx.count { |_k, v| v }", "ctx.any? { |_k, v| v }", "ctx.none? { |_k, v| v }", "ctx.all? { |_k, v| v }" ].each do |read|
+        assert_empty offenses_for(source.sub("READ", read)), read
+      end
+      [ "ctx.select { |_k, v| v }", "ctx.find { |_k, v| v }", "ctx.map { |_k, v| v }" ].each do |read|
+        assert_equal 1, offenses_for(source.sub("READ", read)).size, read
+      end
+    end
+
     should "flag what a local holds as well as what an unnamed merge put in it" do
       source = %(def run(ctx, key, e)\n  ctx.update(key => e)\n  ctx << e.message\n  Rails.logger.info("\#{ctx.first.upcase}")\nend\n)
       assert_equal 1, offenses_for(source).size

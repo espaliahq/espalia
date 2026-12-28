@@ -335,9 +335,13 @@ module RuboCop
             (any_field?(call.receiver, carried) && !unnamed_safe?(call))
         end
 
+        # A block cannot change what `count` or a predicate returns: a number
+        # or a boolean.
         def unnamed_safe?(call)
           name = call.method_name
-          !call.arguments? && !call.block_node && (UNNAMED_SAFE_READS.include?(name) || name.end_with?("?"))
+          answers_scalar = name == :count || name.end_with?("?")
+          !call.arguments? && (!call.block_node || answers_scalar) &&
+            (UNNAMED_SAFE_READS.include?(name) || name.end_with?("?"))
         end
 
         def passes_on?(call)
