@@ -622,10 +622,10 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
   should "undo a group whose transaction fails, and go on with the rest" do
     groups = 0
     original = OrgGraph::StructureCommandHandler.instance_method(:at_one_moment)
-    OrgGraph::StructureCommandHandler.define_method(:at_one_moment) do |**options, &block|
+    OrgGraph::StructureCommandHandler.define_method(:at_one_moment) do |&block|
       raise ActiveRecord::LockWaitTimeout, "lock timed out" if (groups += 1) == 2
 
-      original.bind_call(self, **options, &block)
+      original.bind_call(self, &block)
     end
 
     result = mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] })
@@ -635,21 +635,6 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
     assert_equal [ { unit: "work.department/t1", error: "lock timed out" } ], result[:errors]
     assert_equal 4, result[:org_graph_events]
     assert_equal [ unit("work.division/d1").id ] * 3, @staff.map { OrgMembership.find_by(person_id: it.id).unit_id }
-  ensure
-    OrgGraph::StructureCommandHandler.define_method(:at_one_moment, original) if original
-  end
-
-  should "share the structure lock while a unit's people join" do
-    shared = []
-    original = OrgGraph::StructureCommandHandler.instance_method(:at_one_moment)
-    OrgGraph::StructureCommandHandler.define_method(:at_one_moment) do |**options, &block|
-      shared << options.fetch(:shared, false)
-      original.bind_call(self, **options, &block)
-    end
-
-    mirror(@staff.to_h { [ it, { division: "d1" } ] })
-
-    assert_equal [ false, true ], shared
   ensure
     OrgGraph::StructureCommandHandler.define_method(:at_one_moment, original) if original
   end

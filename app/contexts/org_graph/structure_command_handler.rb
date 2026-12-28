@@ -336,12 +336,11 @@ class OrgGraph::StructureCommandHandler
   # {#apply_succession} does for its own, so a command made of several can
   # never be seen half made.
   #
-  # @param shared [Boolean] share the lock, for a block that writes only people
   # @yield the commands to run at one moment
   # @return [Object] the block's value
-  def at_one_moment(shared: false, &)
+  def at_one_moment(&)
     ActiveRecord::Base.transaction do
-      @repository.lock_structure(shared:)
+      @repository.lock_structure
       @repository.one_moment(&)
     end
   end

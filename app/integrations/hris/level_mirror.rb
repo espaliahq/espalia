@@ -414,23 +414,28 @@ class Hris::LevelMirror
   # them: the account check takes the tenant first, so a save of another
   # account that then writes the structure can't deadlock with the group, and
   # a group begun after that save writes nothing, each of its writes counted
-  # as skipped. A group of people shares the structure lock, as each of their
-  # writes does, so it holds back no other person's write.
+  # as skipped. A group of people holds the structure lock exclusively too:
+  # its one time is read when the group starts, so a person write let in
+  # beside it could be learned later yet land earlier.
   #
   # @param people [Boolean] whether the group writes only memberships
   # @param undo [Proc] puts back what the group set aside of its own
-  # @return [Object, nil] the block's value, nil when the group was undone
+  # @return [Object, nil] the block's value, nil when the group failed
   def in_group(people: false, undo: nil, **ids, &)
-    tally = [ @result[:org_graph_events], @result[:split_units].size, @result[:units_in_structures].size, @parent_ids.dup ]
+    tally = [ @result[:org_graph_events], @result[:split_units].size, @result[:units_in_structures].size, @parent_ids.dup, @read_parents.dup ]
+    committed = false
     ActiveRecord::Base.transaction do
+      ActiveRecord::Base.current_transaction.after_commit { committed = true }
       @writing.call(skipped_as: :mirror_groups) { true }
-      structure.at_one_moment(shared: people, &)
+      structure.at_one_moment(&)
     end
   rescue => e
-    @result[:org_graph_events], split, inside, @parent_ids = tally
-    @result[:split_units].pop(@result[:split_units].size - split)
-    @result[:units_in_structures].pop(@result[:units_in_structures].size - inside)
-    undo&.call
+    unless committed
+      @result[:org_graph_events], split, inside, @parent_ids, @read_parents = tally
+      @result[:split_units].pop(@result[:split_units].size - split)
+      @result[:units_in_structures].pop(@result[:units_in_structures].size - inside)
+      undo&.call
+    end
     report(people ? e.exception("") : e, **ids)
     @result[:errors] << { **ids, error: people ? "This unit's people could not be written" : e.message }
     nil
