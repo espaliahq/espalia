@@ -103,6 +103,37 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_equal [ "superseded" ], events_of(OrgGraph::Events::UpcomingLeavingDateDropped).map { it.data[:reason] }
   end
 
+  should "change nothing when a pending report for the leaver sends a date that has come" do
+    kim, squad = as_tenant do
+      structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      level, unit = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      structure.define_taxonomy([ { level_id: level, name: "Squad" } ], effective_on: "2025-06-01")
+      structure.create_unit(unit, "Payments", level_id: level, effective_on: "2025-06-01")
+      kim = create(:person, tenant: @tenant)
+      @handler.record_person(kim.id, **ESPALIA, effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
+      @handler.set_membership(kim.id, unit, **ESPALIA, effective_on: "2025-06-01")
+      @handler.sync_person(kim.id, **ESPALIA, effective_on: "2026-03-01", employment_status: "left", left_on: "2026-02-28")
+      @handler.sync_person(kim.id, **ESPALIA, effective_on: "2026-03-05", employment_status: "left", left_on: "2026-03-31")
+      [ kim, unit ]
+    end
+    stream = -> { as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(kim.id)).to_a } }
+    membership_ends = stream.call.grep(OrgGraph::Events::MembershipEnded).map { it.data.values_at(:unit_id, :effective_on) }
+    events_before = stream.call.size
+
+    written = as_tenant do
+      @handler.sync_person(kim.id, **ESPALIA, effective_on: "2026-03-06", employment_status: "pending",
+                                              started_on: "2026-04-15", left_on: "2026-01-15")
+    end
+    kept = as_tenant { OrgGraph::Repository.new.load_person(kim.id) }
+
+    assert_equal 0, written
+    assert_equal events_before, stream.call.size
+    assert_equal Date.new(2026, 2, 28), kept.left_on
+    assert_equal Date.new(2026, 3, 31), kept.upcoming_leaving[:left_on]
+    assert_equal Date.new(2026, 2, 28), as_tenant { OrgLeaver.find_by!(person_id: kim.id).left_on }
+    assert_equal [ [ squad, "2026-02-28" ] ], membership_ends
+  end
+
   should "clear the upcoming date when they come back" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-07", "employed")

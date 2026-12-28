@@ -623,7 +623,9 @@ class OrgGraph::PersonAggregate
   # ({#apply_upcoming_leaving}). A
   # reported `pending` never moves someone back from employed, nor a leaver
   # back before a rehire starts, nor joins a hire whose recorded start is
-  # still ahead when the provider sends none.
+  # still ahead when the provider sends none. For a leaver reported
+  # `pending`, only a later date counts: one that has come is most likely the
+  # old termination still on a rehire's row, so it changes nothing.
   #
   # @param employment_status [String] one of {EMPLOYMENT_STATUSES}
   # @param provider [String] one of {PROVIDERS}
@@ -640,7 +642,7 @@ class OrgGraph::PersonAggregate
     left_on = normalize_date(left_on, :left_on)
 
     if left? && employment_status.in?([ "left", "pending" ])
-      settle_leaving_date(left_on, provider:, today:) if left_on
+      settle_leaving_date(left_on, provider:, today:) if left_on && (employment_status == "left" || left_on > today)
       drop_upcoming_leaving(today, "superseded") if left_on_refused
     end
     return if employment_status == @employment_status
