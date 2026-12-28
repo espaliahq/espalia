@@ -957,14 +957,44 @@ class OrgGraph::PersonAggregate
     end
   end
 
-  def touch_return_ends(units) = [ *@return_ends, *@withdrawn.map { it[1] } ].each { it[:touched].merge(units) }
+  def touch_return_ends(units) = return_ends_held.each { it[:touched].merge(units) }
+
+  # A retirement's cap marks its unit by the cap's own event, so that cap's
+  # change back can take its mark away and leave any other.
+  def mark_capped(unit_id, cap_id) = return_ends_held.each { (it[:capped] ||= {})[cap_id] = unit_id }
+
+  def unmark_capped(cap_id) = return_ends_held.each { it[:capped]&.delete(cap_id) }
+
+  # A change back of a retirement's cap. Where the return the cap marked had
+  # cleared the unit's end, and the end goes back to where it stood then, the
+  # mark goes, and a withdrawn return hands the end back to the leaving. Every
+  # other return's end has changed since it was cleared.
+  def lift_capped(unit_id, cap_id, lifted_on)
+    [ *@returns.zip(@return_ends), *@withdrawn ].each do |pair, cleared, restored|
+      held = cleared[:ends][unit_id]
+      next cleared[:touched] << unit_id unless cleared[:capped]&.key?(cap_id) && held && lifted_on == cleared_end_on(pair, held)
+
+      cleared[:capped].delete(cap_id)
+      next unless restored && marked_units(cleared).exclude?(unit_id)
+
+      @leaving_ends[unit_id] = held
+      @held_ends |= [ unit_id ]
+      restored << unit_id
+    end
+  end
+
+  def cleared_end_on(pair, held) = held[:cleared_on] || [ pair.last.to_s, held[:last_change] ].max
+
+  def return_ends_held = [ *@return_ends, *@withdrawn.map { it[1] } ]
+
+  def marked_units(cleared) = cleared[:touched] | (cleared[:capped] || {}).values
 
   # The leaving a withdrawn return followed binds a correction only while
   # one of the ends it made couldn't be restored, as that end won't move,
   # and never once a leaving has stood before it.
   def withdrawn_floor
     @withdrawn.filter_map do |pair, cleared, _|
-      pair.last&.to_date if !cleared[:passed] && cleared[:touched].intersect?(cleared[:ends].keys)
+      pair.last&.to_date if !cleared[:passed] && marked_units(cleared).intersect?(cleared[:ends].keys)
     end.max
   end
 
@@ -1398,10 +1428,10 @@ class OrgGraph::PersonAggregate
   # that absence began, so the return comes back following the latest one.
   def withdraw_or_restore_returns
     left_on = @left_on.to_date
-    kept = @returns.count { |on, _| on.to_date <= left_on }
-    if kept < @returns.size
-      @returns.drop(kept).zip(@return_ends.drop(kept)).reverse_each { |pair, cleared| withdraw_return(pair, cleared) }
-      @returns, @return_ends = @returns.take(kept), @return_ends.take(kept)
+    going = @returns.each_index.select { @returns[it].first.to_date > left_on }
+    if going.any?
+      going.sort_by { [ @returns[it].first.to_date, it ] }.reverse_each { withdraw_return(@returns[it], @return_ends[it]) }
+      @returns, @return_ends = [ @returns, @return_ends ].map { |list| list.reject.with_index { |_, at| going.include?(at) } }
     else
       restore_return(*@withdrawn.pop) while @withdrawn.last && @withdrawn.last.first.first.to_date <= left_on
     end
@@ -1420,7 +1450,7 @@ class OrgGraph::PersonAggregate
   # a unit has changed since. Those this leaving restores stay where they
   # are: History still dates the absence from the leaving the return followed.
   def withdraw_return(pair, cleared)
-    restored = cleared[:ends].except(*cleared[:touched])
+    restored = cleared[:ends].except(*marked_units(cleared))
     @leaving_ends.merge!(restored)
     @held_ends |= restored.keys
     cleared.delete(:passed)
@@ -1445,7 +1475,7 @@ class OrgGraph::PersonAggregate
     @return_ends << cleared
     restored.each do |unit_id|
       held = @leaving_ends.delete(unit_id)
-      next unless held && (cleared[:touched].exclude?(unit_id) || cap_pair(unit_id)[:capped_by_id])
+      next unless held && (marked_units(cleared).exclude?(unit_id) || cap_pair(unit_id)[:capped_by_id])
       next cleared[:ends][unit_id] = held.merge(cleared_on: cap_pair(unit_id)[:uncapped_on]&.to_s || @membership_ends[unit_id]) if corrected_on
 
       on = cleared.dig(:ends, unit_id, :cleared_on) || [ pair.last.to_s, held[:last_change] ].max
@@ -1515,11 +1545,18 @@ class OrgGraph::PersonAggregate
       # A retirement's cap, or its change back, isn't the leaving's to undo. A
       # leaving's own move a retirement holds back carries a cap too, but
       # never moves the end earlier, as a cap does. A change back that hands
-      # the end back to the leaving holding it leaves it the leaving's.
+      # the end back to the leaving holding it leaves it the leaving's, and
+      # takes away the mark that retirement's cap made; see {#lift_capped}.
       retirement_cap = event.data[:capped_by_id] && event.data[:effective_on].to_s < event.data[:was_on].to_s
       @leaving_cap_ids << event.event_id if event.data[:capped_by_id] && !retirement_cap
-      lifts_to_leaving = @leaving_cap_ids.include?(event.data[:changed_back_id]) || @leaving_ends.key?(event.data[:unit_id])
-      touch_return_ends(units) if retirement_cap || (event.data[:changed_back_id] && !lifts_to_leaving)
+      changed_back = event.data[:changed_back_id]
+      if retirement_cap
+        mark_capped(event.data[:unit_id], event.event_id)
+      elsif @leaving_cap_ids.include?(changed_back) || @leaving_ends.key?(event.data[:unit_id])
+        unmark_capped(changed_back)
+      elsif changed_back
+        lift_capped(event.data[:unit_id], changed_back, event.data[:effective_on].to_s)
+      end
       return
     end
 

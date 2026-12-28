@@ -18,6 +18,8 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   RETURNS = [ -70, -60, -45, -40, -30 ].freeze
   RETIREMENTS = [ -97, -95, -92, -80 ].freeze
   MOVES = [ -75, -45 ].freeze
+  # A sync's return has no floor, so only it dates a return before the leaving it follows.
+  SYNC_STEPS = { sync_return: :return, sync_leave: :leave }.freeze
 
   setup do
     @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
@@ -45,7 +47,15 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :leave, -30 ] ],
     [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -80 ], [ :retire, -92 ], [ :leave, -50 ], [ :change_back ] ],
     [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -93 ], [ :leave, -50 ], [ :leave, -61 ],
-      [ :leave, -50 ], [ :change_back ] ]
+      [ :leave, -50 ], [ :change_back ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :retire, -95 ], [ :change_back ], [ :leave, -98 ] ],
+    [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :retire, -95 ], [ :change_back ], [ :leave, -61 ], [ :leave, -98 ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :retire, -95 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ],
+    [ false, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :retire, -95 ], [ :change_back ], [ :retire, -92 ], [ :leave, -98 ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -40 ], [ :sync_return, -70 ], [ :sync_leave, -65 ] ],
+    [ true, [ :leave, -90 ], [ :return, -80 ], [ :leave, -60 ], [ :return, -40 ], [ :leave, -41 ], [ :leave, -81 ] ],
+    [ true, [ :leave, -90 ], [ :return, -80 ], [ :leave, -60 ], [ :return, -40 ], [ :leave, -41 ], [ :return, -20 ], [ :leave, -21 ], [ :leave, -81 ] ]
   ].freeze
 
   should "hold every sequence a fix came with to the same rules" do
@@ -60,6 +70,13 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
 
     assert_equal day(-95).iso8601, ends[@unit]
     assert_equal [ [ day(-95), day(-60) ] ], person.times_away
+  end
+
+  should "hand the leaving an end whose retirement is changed back while the return is withdrawn" do
+    start_sequence
+    [ [ :leave, -90 ], [ :return, -60 ], [ :retire, -95 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-98).iso8601, ends[@unit]
   end
 
   should "keep the ends a withdrawn return gave back, and its floor, as the return cleared them" do
@@ -93,7 +110,8 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       next [] unless accepted
 
       after = observe
-      [ *rerun_breaks(after), *check(before, after, step) ].map { "#{it}: #{taken.inspect}" }.tap { note(before, after, step) }
+      judged = [ SYNC_STEPS.fetch(step.first, step.first), *step.drop(1) ]
+      [ *rerun_breaks(after), *check(before, after, judged) ].map { "#{it}: #{taken.inspect}" }.tap { note(before, after, judged) }
     end
   rescue StandardError => e
     [ "#{e.class}: #{e.message} at #{e.backtrace.grep(/sequences_test|contexts\/org_graph/).first}: #{taken.inspect}" ]
@@ -134,6 +152,10 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       case name
       when :leave then handler.mark_left(@person.id, effective_on: day(offset))
       when :return then handler.mark_returned(@person.id, effective_on: day(offset))
+      when :sync_return then OrgGraph::CommandHandler.new(actor: SYSTEM).return_to_work(@person.id, provider: "espalia", effective_on: day(offset).iso8601)
+      when :sync_leave
+        OrgGraph::CommandHandler.new(actor: SYSTEM).sync_person(@person.id, provider: "espalia", effective_on: day(offset + 1).iso8601,
+                                                                            employment_status: "left", left_on: day(offset).iso8601)
       when :retire
         structure.retire_unit(@unit, effective_on: day(offset).iso8601)
         @retirement = [ structure_events.of_type(OrgGraph::Events::UnitRetired).last.event_id, day(offset).iso8601 ]
@@ -188,8 +210,9 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     end
   end
 
-  def check(before, after, (name, _))
+  def check(before, after, (name, on))
     breaks = []
+    breaks << "a return after the leaving stands" if name == :leave && after[:returns].any? { it.to_date > day(on) }
     breaks << "an end past its unit's retirement" if past_retirement?(after)
     breaks << "an end inside an absence a return ends" if end_while_away?(after)
     breaks << "History drops or keeps other returns" unless history_returns == after[:returns]

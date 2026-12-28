@@ -34,7 +34,7 @@ class OrgGraph::Projections::History
   # period an end move moves by the cap it changes back. Version 7 folds a
   # return a leaving withdrew as the person aggregate holds it: gone while
   # withdrawn, back once a later leaving moves to on or after it.
-  CODE_VERSION = 7
+  CODE_VERSION = 8
 
   # The events a person's employment status folds from.
   STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
@@ -113,10 +113,10 @@ class OrgGraph::Projections::History
   # return replaces a return before it. A leaving dated before a return, or
   # the day before it, withdraws it, until a later leaving dated on or after
   # it brings it back. While it stays withdrawn the absence runs from the
-  # leaving before it, as every leaving since the return is gone with it, and
-  # so is one repeating the date that withdrew it, unless that date is earlier
-  # still and corrects it. A return since ends that
-  # absence, as those leavings stay gone. After a return, of leavings with no
+  # leaving before it, as every leaving that follows a withdrawn return is
+  # gone, and so is one repeating the date that withdrew it, unless that date
+  # is earlier still and corrects it. A return since ends that absence, as
+  # those leavings stay gone. After a return, of leavings with no
   # return between them, the last dates the absence.
   #
   # @param events [Array<RubyEventStore::Event>] a person's status events, oldest first
@@ -150,15 +150,16 @@ class OrgGraph::Projections::History
         withdrawn.clear
       when OrgGraph::Events::PersonLeft
         on = status_date(event)
-        kept = returns.count { status_date(it) <= on }
-        if kept < returns.size
-          from = changes.index(returns[kept])
-          leavings = changes[from..at].grep(OrgGraph::Events::PersonLeft) - moved.values
-          followed = followed_by.(returns[kept])
-          leavings.pop if followed && on < leaving_date(followed)
-          withdrew << [ returns.drop(kept), leavings ]
-          withdrawn.concat(returns.drop(kept).reverse)
-          returns = returns.take(kept)
+        going = returns.select { status_date(it) > on }.sort_by { [ status_date(it), changes.index(it) ] }
+        if going.any?
+          leavings = (going.map { changes.index(it) }.min..at).filter_map do |index|
+            changes[index] if changes[index].is_a?(OrgGraph::Events::PersonLeft) && going.include?(return_before(changes, index, returns))
+          end - moved.values
+          followed = followed_by.(going.first)
+          leavings.pop if followed && on < leaving_date(followed) && leavings.last == event
+          withdrew << [ going, leavings ]
+          withdrawn.concat(going.reverse)
+          returns -= going
         elsif withdrawn.last && status_date(withdrawn.last) > on
           withdrew.last[1] << event if withdrew.any? && on == left_on && withdrew.last[1].last&.then { status_date(it) == on }
         else
@@ -181,6 +182,10 @@ class OrgGraph::Projections::History
 
   def self.status_date(event) = Date.iso8601(event.data[:effective_on].to_s)
   private_class_method :status_date
+
+  # The return a leaving follows: the latest before it that still stands.
+  def self.return_before(changes, index, standing) = (changes[0...index].grep(OrgGraph::Events::PersonReturned) & standing).last
+  private_class_method :return_before
 
   # A return can follow the leaving the person was recorded with, dated by
   # its left_on rather than when it was recorded.
