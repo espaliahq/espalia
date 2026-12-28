@@ -664,6 +664,19 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert_equal [ people("syn-9").sole.id ], @adapter.instance_variable_get(:@leavings_to_write)[1].to_a
     end
 
+    should "not name someone under the brake whose leaving the Org Graph commits after the run first checks" do
+      late, still = people("syn-8", "syn-9").map(&:id)
+      checks = Hash.new(0)
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.instance_variable_set(:@leavings_to_write, [ @result, Set[late, still], HrisSyncIssue.leavings_held_seen ])
+        @adapter.stub(:left_in_org_graph?, ->(id) { id == late && (checks[id] += 1) > 1 }) do
+          @adapter.send(:clear_hold_once_leavings_written, @result)
+        end
+      end
+
+      assert_equal [ still ], unwritten_ids
+    end
+
     should "stop naming someone an earlier sync couldn't mark as left once this one does, before it settles" do
       left_out = people("syn-4").sole
       ActsAsTenant.with_tenant(@tenant) do
@@ -720,6 +733,17 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       end
 
       assert_equal people("syn-5", "syn-7", "syn-8", "syn-9").map(&:id).sort, unwritten_ids
+    end
+
+    should "not name someone the Org Graph records as left while it names whom it missed" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      left_since = people("syn-5").sole.id
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, people("syn-4").sole.id) { 1 } }
+        @adapter.stub(:left_in_org_graph?, ->(id) { id == left_since }) { @adapter.send(:apply_confirmed_leavings, @result) }
+      end
+
+      assert_equal people("syn-6", "syn-7", "syn-8", "syn-9").map(&:id).sort, unwritten_ids
     end
 
     should "name nobody when another sync recorded the hold again before it fell short" do

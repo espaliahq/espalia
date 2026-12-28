@@ -7,7 +7,10 @@
 # so the row goes only if the leaving commits.
 #
 # It only deletes, so a row already gone is no error, and it reads nothing
-# that a rebuild could be holding.
+# that a rebuild could be holding. It first locks the tenant's hold, as a sync
+# does before it records these rows and checks who has left, so a sync that
+# read this person's stream before the leaving committed can't record them
+# again after this delete.
 #
 # NEVER replayed on projection rebuild: the notice speaks for the syncs since,
 # not for a leaving long past. It is subscribed, not registered in
@@ -25,7 +28,9 @@ class OrgGraph::SyncHandlers::UnwrittenLeavingClear
     return if event.is_a?(OrgGraph::Events::PersonRecorded) && event.data[:employment_status] != "left"
 
     ActsAsTenant.without_tenant do
-      HrisSyncIssue.where(tenant_id: event.metadata[:tenant_id], kind: "leaving_unwritten", person_id: event.data[:person_id]).delete_all
+      issues = HrisSyncIssue.where(tenant_id: event.metadata[:tenant_id])
+      issues.where(kind: "leavings_held").lock.pluck(:id)
+      issues.where(kind: "leaving_unwritten", person_id: event.data[:person_id]).delete_all
     end
   end
 end

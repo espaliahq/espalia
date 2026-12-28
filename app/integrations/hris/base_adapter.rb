@@ -423,7 +423,7 @@ class Hris::BaseAdapter
       unwritten = unwritten.reject { left_in_org_graph?(it) }
       next HrisSyncIssue.clear_leavings_held(as_seen: held) if unwritten.empty?
 
-      HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held)
+      HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held) { !left_in_org_graph?(it) }
     end
   end
 
@@ -448,8 +448,8 @@ class Hris::BaseAdapter
     held = HrisSyncIssue.where(kind: "leavings_held").order(:id).to_a
     return unless held.one? && held.first.shortfall_of == confirmation.id
 
-    unwritten = @confirmed_leavings.last.values.flatten.uniq.reject { leavings_written.include?(it) || left_in_org_graph?(it) }
-    HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held.map { [ it.id, it.updated_at ] })
+    unwritten = @confirmed_leavings.last.values.flatten.uniq.reject { leavings_written.include?(it) }
+    HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held.map { [ it.id, it.updated_at ] }) { !left_in_org_graph?(it) }
   end
 
   def written_leavings(counts, people, written = leavings_written)

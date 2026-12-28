@@ -45,11 +45,12 @@
 #   agree, through syncs that stop returning them, and goes when they are
 #   forgotten or the HRIS is disconnected.
 # - +leaving_unwritten+: a sync let a person's leaving through, as too few
-#   left for the brake to hold, and couldn't write it while a hold stands
-#   ({Hris::BaseAdapter}). It names the person by id, one row per person, and
-#   says nothing of why. The last such sync's rows replace the ones before.
-#   They go with the hold, once a sync holds again, and when the person is
-#   forgotten.
+#   left for the brake to hold or as an admin confirmed, and couldn't write it
+#   while a hold stands ({Hris::BaseAdapter}). It names the person by id, one
+#   row per person, and says nothing of why. The last such sync's rows replace
+#   the ones before. They go with the hold, once a sync holds again, when the
+#   person is forgotten, and when the Org Graph records them leaving by any
+#   path ({OrgGraph::SyncHandlers::UnwrittenLeavingClear}).
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -537,14 +538,20 @@ class HrisSyncIssue < ApplicationRecord
   # @param as_seen [Array<Array(String, Time)>] a {.leavings_held_seen} read
   #   from when the sync decided to let the leavings through
   # @param today [Date]
+  # @yieldparam person_id [String]
+  # @yieldreturn [Boolean] whether the person is still unwritten, asked under
+  #   the hold's lock, which the Org Graph's own leaving handler also takes
+  #   ({OrgGraph::SyncHandlers::UnwrittenLeavingClear}), so a leaving committed
+  #   since the sync looked keeps them off
   # @return [void]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.record_leavings_unwritten(provider:, person_ids:, as_seen:, today: ActsAsTenant.current_tenant.today)
+  def self.record_leavings_unwritten(provider:, person_ids:, as_seen:, today: ActsAsTenant.current_tenant.today, &still_unwritten)
     tenant = Tenant.current!
     transaction do
       held = where(tenant:, kind: "leavings_held").lock.to_a
       next if held.empty? || held.map { [ it.id, it.updated_at ] } != as_seen
 
+      person_ids = person_ids.select(&still_unwritten) if still_unwritten
       where(tenant:, kind: "leaving_unwritten").where.not(person_id: person_ids.to_a).delete_all
       person_ids.each do |person_id|
         issue = find_or_initialize_by(kind: "leaving_unwritten", person_id:)
