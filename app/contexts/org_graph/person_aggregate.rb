@@ -1213,6 +1213,7 @@ class OrgGraph::PersonAggregate
         @leaving_ids << event.event_id
         @withdrawn.each { |pair, cleared, _| cleared[:passed] = true if pair.last && @left_on.to_date < pair.last.to_date }
         withdraw_or_restore_returns
+        note_correction
       end
       if event_class == OrgGraph::Events::PersonReturned
         @returns.pop if replaces_return
@@ -1231,7 +1232,9 @@ class OrgGraph::PersonAggregate
 
   # A leaving dated before a return, or the day before it, withdraws that
   # return. A later leaving dated on or after a withdrawn return brings it
-  # back, the last withdrawn first. A return since leaves it withdrawn.
+  # back, the last withdrawn first. A return since leaves it withdrawn. A
+  # leaving dated before the one a withdrawn return followed corrects when
+  # that absence began, so the return comes back following the latest one.
   def withdraw_or_restore_returns
     left_on = @left_on.to_date
     kept = @returns.count { |on, _| on.to_date <= left_on }
@@ -1242,6 +1245,14 @@ class OrgGraph::PersonAggregate
       restore_return(*@withdrawn.pop) while @withdrawn.last && @withdrawn.last.first.first.to_date <= left_on
     end
     @withdrawn_from = @withdrawn.last&.first&.last
+  end
+
+  # The absence a leaving dates ends at the earliest return it withdrew.
+  def note_correction
+    pair, cleared, = @withdrawn.last
+    return unless pair&.last
+
+    cleared[:corrected_on] = (@left_on if @left_on.to_date < pair.last.to_date)
   end
 
   # The membership ends the return cleared are the leaving's again, unless
@@ -1263,14 +1274,17 @@ class OrgGraph::PersonAggregate
     end
   end
 
-  # The return clears its leaving's ends again, and a correction made while
-  # it was withdrawn moves them back to where they stood when it cleared them.
+  # The return clears its leaving's ends again, and they go back to where they
+  # stood when it cleared them, unless a correction since dated the absence
+  # earlier: then they stay where the correction put them.
   def restore_return(pair, cleared, restored)
-    @returns << pair
+    corrected_on = cleared.delete(:corrected_on)
+    @returns << (corrected_on ? [ pair.first, corrected_on ] : pair)
     @return_ends << cleared
     restored.each do |unit_id|
       held = @leaving_ends.delete(unit_id)
       next unless held && !cleared[:touched].include?(unit_id)
+      next cleared[:ends][unit_id] = held.merge(cleared_on: @membership_ends[unit_id]) if corrected_on
 
       on = cleared.dig(:ends, unit_id, :cleared_on) || [ pair.last.to_s, held[:last_change] ].max
       @ends_to_return[unit_id] = { on:, provider: held[:provider] }

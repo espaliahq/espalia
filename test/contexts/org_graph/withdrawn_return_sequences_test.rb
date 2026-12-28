@@ -41,13 +41,22 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       [ :leave, -98 ] ],
     [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -98 ], [ :leave, -50 ], [ :change_back ],
       [ :leave, -61 ], [ :leave, -98 ] ],
-    [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ]
+    [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :leave, -30 ] ]
   ].freeze
 
   should "hold every sequence a fix came with to the same rules" do
     breaks = KNOWN.flat_map { |last_accepted, *steps| walk(steps, last_accepted:) }
 
     assert_empty breaks
+  end
+
+  should "keep a correction before a withdrawn return's leaving once a later leaving brings the return back" do
+    start_sequence
+    [ [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :leave, -30 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-95).iso8601, ends[@unit]
+    assert_equal [ [ day(-95), day(-60) ] ], person.times_away
   end
 
   should "keep the ends a withdrawn return gave back, and its floor, as the return cleared them" do
@@ -103,6 +112,7 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     @retirement = nil
     @cleared = {}
     @changed_since = {}
+    @corrected = {}
   end
 
   def draw(random)
@@ -155,9 +165,14 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   end
 
   # What each return cleared, by its date, and the units changed since by
-  # anything but a leaving. A replacement keeps what the return it replaced cleared.
-  def note(before, after, (name, _))
+  # anything but a leaving. A replacement keeps what the return it replaced
+  # cleared. A leaving while a return is withdrawn dates the absence that
+  # ends at the earliest one, when it goes before the leaving that return followed.
+  def note(before, after, (name, on))
     @changed_since.each_value { it << @unit } if %i[retire change_back move].include?(name)
+    if name == :leave && (earliest = after[:withdrawn].last)
+      @corrected[earliest.first] = (day(on) if day(on) < earliest.last.to_date)
+    end
     return unless name == :return
 
     new_on = after[:returns].last
@@ -178,6 +193,14 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       breaks << "the floor rose on a leaving"
     end
     restored = after[:returns].last if name == :leave && after[:returns].last.to_s > before[:returns].last.to_s
+    return breaks unless restored
+
+    if (corrected = @corrected.delete(restored))
+      followed = after[:aggregate].instance_variable_get(:@returns).last.last.to_date
+      breaks << "a correction to #{corrected} undone: the return follows #{followed}" unless followed == corrected
+      breaks << "a correction's ends undone: #{after[:ends]}, not #{before[:ends]}" unless after[:ends] == before[:ends]
+      return breaks
+    end
     (@cleared[restored] || {}).each do |unit, stood|
       next if @changed_since[restored].include?(unit)
 

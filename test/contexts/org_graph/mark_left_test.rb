@@ -593,7 +593,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal [ nil, Date.current - 90, Date.current - 70 ], [ person.returned_on, person.withdrawn_from, person.left_on ]
     end
 
-    should "move the ends of the leaving a withdrawn return followed with each correction, and back to that leaving when the return comes back" do
+    should "move the ends of the leaving a withdrawn return followed with each correction, and keep the last when the return comes back" do
       start_ada_on(Date.current - 100)
       mark_left(:ada, on: Date.current - 90)
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
@@ -606,7 +606,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal (Date.current - 95).iso8601, membership_end(:ada), "with its ends back, the leaving binds no correction"
 
       mark_left(:ada, on: Date.current - 50)
-      assert_equal (Date.current - 90).iso8601, membership_end(:ada)
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
       assert_equal Date.current - 60, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
     end
 
@@ -665,7 +665,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal (Date.current - 95).iso8601, membership_end(:ada)
     end
 
-    should "hold an end a correction moved before a later retirement at that retirement when the return comes back" do
+    should "keep an end a correction moved before a later retirement where the correction put it when the return comes back" do
       start_ada_on(Date.current - 100)
       mark_left(:ada, on: Date.current - 90)
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
@@ -675,7 +675,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       mark_left(:ada, on: Date.current - 50)
 
       assert_equal Date.current - 60, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.returned_on
-      assert_equal (Date.current - 92).iso8601, membership_end(:ada)
+      assert_equal (Date.current - 95).iso8601, membership_end(:ada)
     end
 
     should "take a correction toward a leaving that already stands before a withdrawn return's, after a retirement capped its end" do
@@ -690,16 +690,16 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       assert_equal Date.current - 96, in_tenant { OrgGraph::Repository.new.load_person(@org[:ada].id) }.left_on
     end
 
-    should "keep a capped end's way back to the leaving a restored return followed" do
+    should "keep a capped end's way back to the correction a restored return now follows" do
       start_ada_on(Date.current - 100)
       mark_left(:ada, on: Date.current - 90)
       in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
       mark_left(:ada, on: Date.current - 61)
-      mark_left(:ada, on: Date.current - 98)
+      mark_left(:ada, on: Date.current - 93)
       mark_left(:ada, on: Date.current - 50)
 
-      assert_equal [ (Date.current - 95).iso8601, (Date.current - 90).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
+      assert_equal [ (Date.current - 95).iso8601, (Date.current - 93).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
       assert last_end_data[:capped_by_id]
     end
 
@@ -708,11 +708,11 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       mark_left(:ada, on: Date.current - 90)
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
       mark_left(:ada, on: Date.current - 61)
-      mark_left(:ada, on: Date.current - 92)
+      mark_left(:ada, on: Date.current - 91)
       in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 92).iso8601) }
       mark_left(:ada, on: Date.current - 50)
 
-      assert_equal [ (Date.current - 92).iso8601, (Date.current - 90).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
+      assert_equal [ (Date.current - 92).iso8601, (Date.current - 91).iso8601 ], last_end_data.values_at(:effective_on, :uncapped_on).map(&:to_s)
       assert last_end_data[:capped_by_id]
     end
 
@@ -750,11 +750,11 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
       in_tenant { OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).retire_unit(ada_unit, effective_on: (Date.current - 95).iso8601) }
       mark_returned_as(@admin, @org[:ada].id, effective_on: Date.current - 60)
       mark_left(:ada, on: Date.current - 61)
-      mark_left(:ada, on: Date.current - 98)
+      mark_left(:ada, on: Date.current - 93)
       mark_left(:ada, on: Date.current - 50)
       retirement_id = last_end_data[:capped_by_id]
       in_tenant { OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).lift_membership_caps(@org[:ada].id, ada_unit, capped_by_id: retirement_id) }
-      assert_equal (Date.current - 90).iso8601, membership_end(:ada)
+      assert_equal (Date.current - 93).iso8601, membership_end(:ada)
       mark_left(:ada, on: Date.current - 61)
       mark_left(:ada, on: Date.current - 98)
 
