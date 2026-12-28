@@ -427,6 +427,24 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "changes CODE_VERSION 1 of 2, but it is 9 here and 9 on the branch it merges into"
     end
 
+    should "pass a CODE_VERSION that goes round three steps back to the branch's value" do
+      steps = [ 5, 6, 4 ].map { |version| commit("take #{version}", PROJECTION => version) }
+
+      log, status = check(@root, steps.last, *steps)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail three steps that end on the number main took after it branched" do
+      steps = [ 5, 6, 5 ].map { |version| commit("take #{version}", PROJECTION => version) }
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+
+      log, status = check(main, steps.last, *steps)
+      assert_not status.success?, log
+      assert_includes log, "it is 5 here and 5 on the branch it merges into"
+    end
+
     should "pass a projection the PR created and bumped, now identical on the branch it merges into" do
       added = commit("add a projection", "app/contexts/x/projections/new.rb" => 3)
       bumped = commit("bump it", "app/contexts/x/projections/new.rb" => 4)

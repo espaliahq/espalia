@@ -6,8 +6,8 @@
 # must end above BASE's value in the same place, and a file must hold as many at HEAD as at BASE.
 # COMMITs are the PR's own; comparing values, not diffs, catches two PRs that both take 4 to 5,
 # where the second one's merge leaves the line untouched. A file identical to BASE at HEAD is
-# skipped when the PR created it and moved no projection, or when every change its commits made
-# to a value it found is undone by another, as a bump and its revert are.
+# skipped when the PR created it and moved no projection, or when its commits' changes to the
+# values net to nothing, as a bump and its revert do, or 4 to 5, 5 to 6 and 6 to 4.
 # Not covered: a PR that created a file now on BASE and changes that projection's output from
 # other files.
 set -euo pipefail
@@ -129,19 +129,20 @@ fi
 
 [ "${#files[@]}" -gt 0 ] || exit 0
 
-# True when the PR created the file, or when each change its commits made to a value it found is
-# matched by one that undoes it, so their order, and any branch the PR merged, don't matter.
+# True when the PR created the file, or when its commits' changes to the values it found net to
+# nothing: every value they left is one they also arrived at, as often, so the changes form cycles,
+# and their order, and any branch the PR merged, don't matter.
 changes_cancel_out() {
-  local entry move forward="" backward=""
+  local entry move left="" arrived=""
   for entry in ${created[@]+"${created[@]}"}; do [ "$entry" != "$1" ] || return 0; done
   for entry in ${moves[@]+"${moves[@]}"}; do
     [ "${entry% *}" = "$1" ] || continue
     move=${entry##* }
     case "$move" in *"?"*) return 1 ;; esac
-    forward+="$move"$'\n'
-    backward+="${move#*>}>${move%>*}"$'\n'
+    left+="${move%>*}"$'\n'
+    arrived+="${move#*>}"$'\n'
   done
-  [ "$(sort <<< "$forward")" = "$(sort <<< "$backward")" ]
+  [ "$(sort <<< "$left")" = "$(sort <<< "$arrived")" ]
 }
 
 # The positions any of the PR's commits changed in the file, as changed_positions gives them.
