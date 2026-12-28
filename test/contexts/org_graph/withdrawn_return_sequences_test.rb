@@ -30,7 +30,7 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   teardown { ActsAsTenant.current_tenant = nil }
 
   # The sequences of the tests each fix to this state came with, each after
-  # whether the fix was to accept its last step.
+  # whether the fix was to accept its last step, or :every for every step.
   KNOWN = [
     [ false, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :return, -40 ], [ :leave, -41 ], [ :leave, -30 ] ],
     [ false, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -50 ] ],
@@ -54,12 +54,12 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     [ true, [ :leave, -90 ], [ :return, -60 ], [ :retire, -95 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ],
     [ false, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :retire, -95 ], [ :change_back ], [ :retire, -92 ], [ :leave, -98 ] ],
     [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -40 ], [ :sync_return, -70 ], [ :sync_leave, -65 ] ],
-    [ true, [ :leave, -90 ], [ :return, -80 ], [ :leave, -60 ], [ :return, -40 ], [ :leave, -41 ], [ :leave, -81 ] ],
-    [ true, [ :leave, -90 ], [ :return, -80 ], [ :leave, -60 ], [ :return, -40 ], [ :leave, -41 ], [ :return, -20 ], [ :leave, -21 ], [ :leave, -81 ] ]
+    [ :every, [ :leave, -90 ], [ :return, -80 ], [ :leave, -60 ], [ :return, -40 ], [ :leave, -41 ], [ :leave, -81 ] ],
+    [ :every, [ :leave, -90 ], [ :return, -80 ], [ :leave, -60 ], [ :return, -40 ], [ :leave, -41 ], [ :return, -20 ], [ :leave, -21 ], [ :leave, -81 ] ]
   ].freeze
 
   should "hold every sequence a fix came with to the same rules" do
-    breaks = KNOWN.flat_map { |last_accepted, *steps| walk(steps, last_accepted:) }
+    breaks = KNOWN.flat_map { |accepted, *steps| walk(steps, last_accepted: accepted == true, every_step: accepted == :every) }
 
     assert_empty breaks
   end
@@ -99,14 +99,14 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   # Runs each step, holding each one accepted to the rules.
   #
   # @return [Array<String>] each rule the sequence broke, with the steps so far
-  def walk(steps, last_accepted: false)
+  def walk(steps, last_accepted: false, every_step: false)
     start_sequence
     taken = []
     steps.each_with_index.flat_map do |step, at|
       before = observe
       accepted = attempt(step)
       taken << step
-      next [ "refused: #{taken.inspect}" ] if !accepted && last_accepted && at == steps.size - 1
+      next [ "refused: #{taken.inspect}" ] if !accepted && (every_step || (last_accepted && at == steps.size - 1))
       next [] unless accepted
 
       after = observe
