@@ -36,7 +36,7 @@ class AllowLeavingUnwrittenHrisSyncIssuesTest < ActiveSupport::TestCase
 
     migrate(:up)
     record.()
-    assert_equal %w[leaving_unwritten leavings_held], HrisSyncIssue.unscoped.where(tenant_id: @tenant.id).order(:kind).pluck(:kind)
+    assert_equal %w[leaving_unwritten leavings_held], HrisSyncIssue.unscoped.where(tenant_id: @tenant.id).pluck(:kind).sort
   end
 
   private
