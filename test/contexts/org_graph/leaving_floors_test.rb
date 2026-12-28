@@ -144,6 +144,33 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
       assert_equal person.shown_start, person.recorded_start
     end
 
+    context "once a leaving withdraws the return (#1196)" do
+      setup { as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31") } }
+
+      should "refuse a leaving that would bring the return back inside its time back, naming its start" do
+        assert_match "They returned on 2026-06-01 and their time back starts on 2026-07-01",
+                     refused { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-06-15") }
+        assert_equal Date.new(2026, 5, 31), person.left_on
+        assert_nil person.returned_on
+      end
+
+      should "let a leaving on the time back's start bring the return back" do
+        as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-07-01") }
+
+        assert_equal Date.new(2026, 6, 1), person.returned_on
+        assert_equal Date.new(2026, 7, 1), person.left_on
+        assert_equal Date.new(2026, 7, 1), person.shown_start
+      end
+
+      should "hold a sync's leaving inside the time back at the leaving that withdrew the return" do
+        as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "left", left_on: "2026-06-15") }
+
+        assert_equal Date.new(2026, 5, 31), person.left_on
+        assert_nil person.returned_on
+        assert_equal Date.new(2026, 5, 31), person.leaving_held_from("2026-06-15", today: "2026-09-01")
+      end
+    end
+
     should "hold a sync's leaving inside the time back at the leaving it holds, whatever start is recorded since" do
       as_tenant { OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-10-01", **ESPALIA, today: "2026-11-01") } }
       as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "left", left_on: "2026-06-15") }

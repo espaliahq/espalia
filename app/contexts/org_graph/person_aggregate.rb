@@ -751,11 +751,7 @@ class OrgGraph::PersonAggregate
   # @return [Date, nil] the start of their latest time at work as History
   #   shows it: for someone away, the start of the spell their leaving closed,
   #   which a start recorded since doesn't move
-  def shown_start
-    OrgGraph::Projections::History.employment_status(@status_events).reverse
-                                  .drop_while { |_, status| status != "employed" }
-                                  .take_while { |_, status| status == "employed" }.last&.first
-  end
+  def shown_start = shown_spell_start(@status_events)
 
   # @return [Boolean] whether they had started work, or had before they left.
   #   A hire who never started may drop out on any date.
@@ -796,8 +792,12 @@ class OrgGraph::PersonAggregate
   # @param left_on [Date] a leaving date a provider sent
   # @return [Boolean] whether it comes before that floor
   def before_return?(left_on)
-    (returned_on.present? && left_on.to_date < returned_on) || (withdrawn_floor.present? && left_on.to_date < withdrawn_floor)
+    left_on = left_on.to_date
+    (returned_on.present? && left_on < returned_on) || (withdrawn_floor.present? && left_on < withdrawn_floor) ||
+      restored_too_early?(left_on)
   end
+
+  def restored_too_early?(left_on) = restore_floor(left_on)&.then { left_on < it.last } || false
 
   # @param left_on [Date] a leaving date a provider sent for someone employed
   # @param today [Date] the sync's date
@@ -827,7 +827,7 @@ class OrgGraph::PersonAggregate
     return unless left? && sent && sent <= normalize_date(today, :effective_on).to_date
     return unless before_return?(sent) || (returned_on && start_floor && sent < start_floor)
 
-    left_on if sent < left_on
+    left_on if sent < left_on || restored_too_early?(sent)
   end
 
   # @return [Date, nil] the leaving their latest standing return followed, which a correction can't go before
@@ -1243,6 +1243,12 @@ class OrgGraph::PersonAggregate
 
   def history_start = history_start_point&.first
 
+  def shown_spell_start(status_events)
+    OrgGraph::Projections::History.employment_status(status_events).reverse
+                                  .drop_while { |_, status| status != "employed" }
+                                  .take_while { |_, status| status == "employed" }.last&.first
+  end
+
   # As [date, provider], the provider being the one History records on the start.
   def history_start_point
     points = OrgGraph::Projections::History.employment_status_with_provider(@status_events)
@@ -1297,7 +1303,25 @@ class OrgGraph::PersonAggregate
     end
     others = [ withdrawn_floor && [ withdrawn_floor, "They left on #{withdrawn_floor.iso8601} before the return this leaving replaced, the earliest leaving date" ],
                return_floor, *floors ].compact
-    [ start_leaving_floor(left_on, others), *others ].compact
+    [ start_leaving_floor(left_on, others), restore_leaving_floor(left_on, others), *others ].compact
+  end
+
+  # A leaving on or after a withdrawn return brings it back (#1196), so it
+  # closes that time back again and can't fall before the start History
+  # showed for it. A date before the return leaves it withdrawn.
+  def restore_floor(left_on)
+    return unless left_on && !withdraws_return?(left_on)
+
+    pair, cleared, = @withdrawn.select { |withdrawn, _| withdrawn.first.to_date <= left_on }.max_by { it.first.first.to_date }
+    start = cleared&.dig(:time_back_start)
+    [ pair.first.to_date, start ] if start && start > pair.first.to_date
+  end
+
+  def restore_leaving_floor(left_on, others)
+    floor = restore_floor(left_on) or return
+    returned, start = floor
+
+    [ start, spell_start_refusal(others.map(&:first).max, returned:, start:, leaving_before: "leaves the return withdrawn") ]
   end
 
   # While a return stands, a leaving on or after it closes the spell it
@@ -1308,15 +1332,15 @@ class OrgGraph::PersonAggregate
     return [ start_floor, "They started on #{start_floor.iso8601}, the earliest leaving date" ] unless returned_on
     return if left_on && withdraws_return?(left_on)
 
-    [ start_floor, spell_start_refusal(others.map(&:first).max) ]
+    [ start_floor, spell_start_refusal(others.map(&:first).max, returned: returned_on, start: start_floor, leaving_before: "withdraws the return") ]
   end
 
   # A standing return's own floor is the day before it or later, so only that day can withdraw it.
-  def spell_start_refusal(earliest)
-    refusal = "They returned on #{returned_on.iso8601} and their time back starts on #{start_floor.iso8601}, so a leaving can't fall between those dates"
-    return "#{refusal}, and the earliest leaving date is #{start_floor.iso8601}" unless earliest < returned_on
+  def spell_start_refusal(earliest, returned:, start:, leaving_before:)
+    refusal = "They returned on #{returned.iso8601} and their time back starts on #{start.iso8601}, so a leaving can't fall between those dates"
+    return "#{refusal}, and the earliest leaving date is #{start.iso8601}" if earliest && earliest >= returned
 
-    "#{refusal}. A leaving on #{(returned_on - 1).iso8601} withdraws the return instead"
+    "#{refusal}. A leaving on #{(returned - 1).iso8601} #{leaving_before} instead"
   end
 
   # A value the person already holds, from the same provider, writes nothing.
@@ -1443,6 +1467,7 @@ class OrgGraph::PersonAggregate
         cleared = replaces_return ? @return_ends.pop : { ends: ends_as_they_stand, touched: Set.new, start_before: @started_on }
         # After a withdrawn return this follows the withdrawing leaving, later than History's, so refusals are only stricter.
         @returns << [ event.data[:effective_on], @left_on ]
+        cleared[:at] = @status_events.size - 1
         @return_ends << cleared
         @withdrawn.clear
         @withdrawn_from = nil
@@ -1465,18 +1490,24 @@ class OrgGraph::PersonAggregate
   end
 
   # A leaving dated before a return, or the day before it, withdraws that
-  # return, and the start recorded in its time back with it. A later leaving dated on or after a withdrawn return brings it
-  # back, the last withdrawn first. A return since leaves it withdrawn. A
+  # return, and the start recorded in its time back with it. The start
+  # History showed for that time back stays with the withdrawn return, as
+  # the floor of a leaving that would bring it back. A later leaving dated
+  # on or after a withdrawn return brings it back, with its start, the last
+  # withdrawn first. A return since leaves it withdrawn. A
   # leaving dated before the one a withdrawn return followed corrects when
   # that absence began, so the return comes back following the latest one.
   def withdraw_or_restore_returns
     left_on = @left_on.to_date
     going = @returns.each_index.select { @returns[it].first.to_date > left_on }
     if going.any?
+      closed_by = @status_events.size - 1
       going.sort_by { [ @returns[it].first.to_date, it ] }.reverse_each do
-        @return_ends[it][:kept_start] = @started_on
-        @started_on = @return_ends[it][:start_before]
-        withdraw_return(@returns[it], @return_ends[it])
+        cleared = @return_ends[it]
+        cleared.merge!(kept_start: @started_on, time_back_start: shown_spell_start(@status_events.first(closed_by)))
+        closed_by = cleared[:at]
+        @started_on = cleared[:start_before]
+        withdraw_return(@returns[it], cleared)
       end
       @returns, @return_ends = [ @returns, @return_ends ].map { |list| list.reject.with_index { |_, at| going.include?(at) } }
     else
