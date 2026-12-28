@@ -362,6 +362,12 @@ For the moved unit's own type it offers only those that fit beneath the parent o
 withdrawn day. A date changed on the step to one across a withdrawal returns to the step to ask.
 Someone who can't change the structure above is asked for a later date instead.
 
+The step also takes a move dated into a structure that stood declared then and stands withdrawn
+today ([#988](https://github.com/espaliahq/espalia/issues/988)). Today's tree shows no structure
+beneath the parent, so the step reads the one the move holds across on its date. It offers each
+type the types that structure held on its declared days, and the parent only to someone who may
+change that structure. A move dated after the withdrawal stays a plain move.
+
 Such a move changes back as one group, on its own date
 ([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old
 parent, and each type change the move wrote is undone on its own day, to the type the unit
