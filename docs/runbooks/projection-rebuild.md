@@ -176,7 +176,7 @@ Zero means nothing to do. Otherwise rebuild once more on the new release, in a q
 
 #### Recorded: `org_graph/history` v9 and `org_graph/members` v5 (changing back a change back that withdrew a part restored on a later day, [#1045](https://github.com/espaliahq/espalia/issues/1045))
 
-Path A: `REBUILD_ON_DEPLOY=org_graph/history,org_graph/members`, removed once the deploy is live. No migration. Both write different rows for one shape only: a change back that withdraws a same-day change back, where the part that one withdrew had been restored on a later day. Every stream without such a chain rebuilds to the rows it holds now. The previous release refuses to write one, so a stream holds one only where it was written before that refusal.
+Path A: `REBUILD_ON_DEPLOY=org_graph/history,org_graph/members`, removed once the deploy is live. No migration. Values change for one shape only: a change back that withdraws a same-day change back, where the part that one withdrew had been restored on a later day. The previous release refuses to write one, so a stream holds one only where it was written before that refusal. History also changes the event a row names on any chain where a change back withdraws a same-day change back, restored later or not. The row names the change brought back, where it named the change back that brought it. Its values and dates stay as they are. Members rows hold no event, so every stream without the later-day shape rebuilds to the members rows it holds now.
 
 The two rebuild one after the other, and each refuses the writes the History v5 and Members v4 entry lists while it runs.
 
