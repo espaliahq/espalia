@@ -88,8 +88,8 @@ class OrgGraph::CommandHandler
   #   under, which an upcoming leaving date it records carries, or false when
   #   the sync no longer runs under the settings it began with, so it records none
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#apply_facts}
-  # @yieldparam held_left_on [Date, nil] once the events are stored, the later
-  #   leaving date the stream holds in place of `left_on`, if a return held it
+  # @yieldparam held_left_on [Date, nil] once the events are stored, the leaving
+  #   date the stream holds in place of `left_on`, later or earlier, if a return held it
   # @return [Integer] how many events were written
   def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [],
                   syncing_as: nil, **facts)
