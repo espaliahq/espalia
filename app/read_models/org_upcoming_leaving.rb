@@ -6,7 +6,7 @@
 # Projected from the person streams by {OrgGraph::Projections::UpcomingLeavings},
 # and nothing else writes it. The id derives from the person, so a rebuild
 # keeps it. Retention reads {OrgLeaver}, never this: an upcoming date changes
-# nothing until it is written as a `PersonLeft`.
+# nothing until {OrgGraph::ApplyUpcomingLeavingsJob} writes it.
 #
 class OrgUpcomingLeaving < ApplicationRecord
   include DeterministicId

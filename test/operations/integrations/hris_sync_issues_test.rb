@@ -62,6 +62,20 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
       @tenant.save!
     end
 
+    should "count and name the people whose leaving the last sync let through and couldn't write, leaving out the forgotten" do
+      alex, quinn = create(:person, tenant: @tenant, name: "Alex Example"), create(:person, tenant: @tenant, name: "Quinn Example")
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40, people_digest: "f" * 64)
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ alex.id, quinn.id ], as_seen: HrisSyncIssue.leavings_held_seen,
+                                                today: Date.new(2026, 12, 2))
+      end
+      quinn.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_equal({ count: 1, people: [ { person_id: alex.id, person_name: "Alex Example",
+                                          first_seen_on: "2026-12-02", last_seen_on: "2026-12-02" } ] },
+                   call[:leavings_held][:unwritten_leavings])
+    end
+
     should "say what the absence brake held, by counts alone, with what to do, and never the people digest" do
       issue = ActsAsTenant.with_tenant(@tenant) do
         HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 4, inactive: 3, employed: 40,
@@ -70,7 +84,8 @@ class Operations::Integrations::HrisSyncIssuesTest < ActiveSupport::TestCase
 
       assert_equal({ hold_id: issue.id, would_leave: 7, missing: 4, inactive: 3, employed: 40, provider: "hibob",
                      first_seen_on: "2026-12-01", last_seen_on: "2026-12-01", message: issue.leavings_held_message,
-                     confirmable: true, held_version: issue.held_version, confirmation: nil },
+                     confirmable: true, held_version: issue.held_version, unwritten_leavings: { count: 0, people: [] },
+                     confirmation: nil },
                    call[:leavings_held])
       assert_not_includes call.to_json, "f" * 64
       assert_equal [ "in_structure" ], call[:issues].map { it[:kind] }

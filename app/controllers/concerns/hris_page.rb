@@ -41,6 +41,7 @@ module HrisPage
       leavings_held: held,
       leavings_confirmation: HrisLeavingsConfirmation.pending_for(held),
       leavings_shortfall: (leavings_shortfall(held) if held),
+      unwritten_leavings: held ? HrisSyncIssue.unwritten_leaving_rows : [],
       can_confirm_leavings: can_confirm_leavings?,
       refused_fields: HrisSyncIssue.refused_rows,
       mapping_options: mapping_options(resolution, titles, saved),

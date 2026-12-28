@@ -34,6 +34,39 @@ class Operations::OrgGraph::PersonGetTest < ActiveSupport::TestCase
     assert result[:history].all? { |change| change[:learned_at].is_a?(String) && change.key?(:actor) }
   end
 
+  context "upcoming_leaving" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @sam = create(:person, tenant: @tenant)
+        handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        handler.record_person(@sam.id, provider: "espalia", effective_on: "2025-06-01", employment_status: "employed",
+                                       started_on: "2025-06-01")
+        handler.sync_person(@sam.id, provider: "espalia", effective_on: "2026-03-01", employment_status: "left",
+                                     left_on: "2026-03-31")
+      end
+    end
+
+    should "give a leaving date sent before its day, and the day it was sent, to whoever reads the person" do
+      upcoming = { left_on: Date.new(2026, 3, 31), upcoming_since: Date.new(2026, 3, 1) }
+
+      assert_equal upcoming, call(person_id: @sam.id)[:upcoming_leaving]
+      assert_equal upcoming, call(as: @editor, person_id: @sam.id)[:upcoming_leaving]
+    end
+
+    should "give none once the person is forgotten" do
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .forget_person(@sam.id, effective_on: "2026-03-02", reason: "retention")
+      end
+
+      assert_nil call(person_id: @sam.id)[:upcoming_leaving]
+    end
+
+    should "give none for someone with no upcoming date" do
+      assert_nil call(person_id: @org[:brook].id)[:upcoming_leaving]
+    end
+  end
+
   context "held_dates" do
     setup do
       @tenant.update!(org_graph_people_projected_at: Time.current)

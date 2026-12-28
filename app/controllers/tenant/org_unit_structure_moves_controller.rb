@@ -90,11 +90,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   #
   # @return [Array(String, String), nil] the structure above is nil for the organisation's
   def held_structures(overview, parent, on)
-    held, above = structure.structures_held_across(@unit.id, parent.id, on)
-    return unless held && overview.unit(held)
-    return if above && overview.unit(above).nil?
-
-    [ held, above ] if held == overview.structure_beneath(parent) || !overview.declares_structure?(overview.unit(held))
+    OrgGraphPolicy::UnitRights.new(policy(:org_graph), @unit, overview).held_structures(structure, parent, on)
   end
 
   # The structure a move beneath the parent from that day joins on its

@@ -52,13 +52,14 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @return [Boolean]
   def fell_short? = attempted? && settled_correlation_id.present?
 
-  # Whether this confirmation is of exactly that hold: the same row, provider,
-  # counts and people.
+  # Whether this confirmation is of that hold: the same row, provider, people
+  # and leaving counts. The employed total isn't compared, as in {#answers_run?},
+  # so a hold recorded again by a run that brought someone back still shows it.
   #
   # @return [Boolean]
   def answers?(hold_id:, provider:, counts:, people_digest:)
     self.hold_id == hold_id && self.provider == provider &&
-      self.class.held_counts(self.counts) == self.class.held_counts(counts) && self.people_digest == people_digest
+      self.class.leaving_counts(self.counts) == self.class.leaving_counts(counts) && self.people_digest == people_digest
   end
 
   # Whether a run may apply this confirmation: the same row, provider, people,
@@ -163,7 +164,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @return [Hash{String => Integer}]
   def self.held_counts(counts) = counts.to_h.stringify_keys.slice(*HrisSyncIssue::HELD_COUNTS)
 
-  # The held counts but the employed total: what a run compares ({#answers_run?}).
+  # The held counts but the employed total: what a hold or run is matched on ({#answers?}, {#answers_run?}).
   #
   # @param counts [Hash]
   # @return [Hash{String => Integer}]

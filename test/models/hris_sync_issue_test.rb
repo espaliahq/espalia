@@ -10,6 +10,10 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
 
   teardown { ActsAsTenant.current_tenant = nil }
 
+  def unwritten(*person_ids, today: Date.current)
+    HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids:, as_seen: HrisSyncIssue.leavings_held_seen, today:)
+  end
+
   subject { HrisSyncIssue.new(tenant: @tenant, provider: "hibob", kind: "in_structure", unit_id: SecureRandom.uuid_v7, first_seen_on: Date.current, last_seen_on: Date.current) }
 
   context "validations" do
@@ -69,6 +73,72 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_not issue.valid?
       assert_includes issue.errors.attribute_names, :setting
       assert_includes issue.errors.attribute_names, :field_id
+    end
+  end
+
+  context "leaving_unwritten" do
+    setup do
+      @person, @other = create_list(:person, 2, tenant: @tenant)
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
+    end
+
+    should "record who wasn't written, in place of who was before, keeping the day each was first seen" do
+      unwritten(@person.id, @other.id, today: Date.new(2026, 12, 1))
+      unwritten(@other.id, today: Date.new(2026, 12, 3))
+
+      assert_equal [ [ @other.id, Date.new(2026, 12, 1), Date.new(2026, 12, 3) ] ],
+        HrisSyncIssue.where(kind: "leaving_unwritten").pluck(:person_id, :first_seen_on, :last_seen_on)
+    end
+
+    should "record nothing once the hold reads otherwise than the sync saw it, or is gone" do
+      seen = HrisSyncIssue.leavings_held_seen
+      travel 1.minute
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 7, missing: 7, inactive: 0, employed: 10, people_digest: "e")
+      HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ @person.id ], as_seen: seen)
+      assert_not HrisSyncIssue.exists?(kind: "leaving_unwritten")
+
+      HrisSyncIssue.clear_leavings_held
+      HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ @person.id ], as_seen: [])
+      assert_not HrisSyncIssue.exists?(kind: "leaving_unwritten")
+    end
+
+    should "stay when a confirmed sync falls short on the hold, as it still hasn't written them" do
+      unwritten(@person.id)
+
+      HrisSyncIssue.leavings_held.stand_shortfall!(SecureRandom.uuid)
+
+      assert_equal [ @person.id ], HrisSyncIssue.where(kind: "leaving_unwritten").pluck(:person_id)
+    end
+
+    should "clear with the hold, when the hold is recorded again, and when the person is forgotten" do
+      unwritten(@person.id, @other.id)
+      HrisSyncIssue.clear_leaving_unwritten(@person.id)
+      assert_equal [ @other.id ], HrisSyncIssue.where(kind: "leaving_unwritten").pluck(:person_id)
+
+      HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
+      assert_not HrisSyncIssue.exists?(kind: "leaving_unwritten")
+
+      unwritten(@other.id)
+      HrisSyncIssue.clear_leavings_held
+      assert_not HrisSyncIssue.exists?(kind: "leaving_unwritten")
+    end
+
+    should "list only the people not forgotten" do
+      unwritten(@person.id, @other.id)
+      @other.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      assert_equal [ @person ], HrisSyncIssue.unwritten_leaving_rows.map(&:person)
+    end
+
+    should "refuse a second row for one person, or one naming no person" do
+      row = { tenant_id: @tenant.id, provider: "hibob", kind: "leaving_unwritten", first_seen_on: Date.current,
+              last_seen_on: Date.current, person_id: @person.id }
+      insert = -> { HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert!(row.merge(id: SecureRandom.uuid_v7)) } }
+      insert.()
+
+      assert_raises(ActiveRecord::RecordNotUnique) { insert.() }
+      assert_not HrisSyncIssue.new(kind: "leaving_unwritten", provider: "hibob", first_seen_on: Date.current,
+                                   last_seen_on: Date.current).valid?
     end
   end
 

@@ -83,22 +83,31 @@ class OrgGraph::CommandHandler
   # @param left_on_source [String, nil] where a leaving date worked out from
   #   the person's row came from; kept only when they are first recorded
   # @param withheld [Array<String>] fact kinds, such as "site", the provider read only part of
+  # @param syncing_as [#call, nil] asked once the person's stream is locked,
+  #   inside its transaction: the digest of the HRIS account the sync runs
+  #   under, which an upcoming leaving date it records carries, or false when
+  #   the sync no longer runs under the settings it began with, so it records none
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#apply_facts}
   # @yieldparam held_left_on [Date, nil] once the events are stored, the later
   #   leaving date the stream holds in place of `left_on`, if a return held it
   # @return [Integer] how many events were written
-  def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [], **facts)
+  def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [],
+                  syncing_as: nil, **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
     held_left_on = nil
     with_facts(person_id, plan, provider, :employment_status) do |person|
       person.check_facts!(facts)
+      connection_digest = syncing_as&.call
+      records_upcoming = syncing_as.nil? || connection_digest.present?
+      connection_digest = nil unless records_upcoming
       if person.recorded?
         was_left = person.left?
         person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
-        left_on = nil if drops_leaving_date?(person, left_on, started_on)
-        person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:)
+        left_on_refused = drops_leaving_date?(person, left_on, started_on, effective_on)
+        left_on = nil if left_on_refused
+        person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:, left_on_refused:, records_upcoming:, connection_digest:)
         held_left_on = person.leaving_held_from(left_on, today: effective_on)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
@@ -109,12 +118,14 @@ class OrgGraph::CommandHandler
       else
         ensure_provides!(person_id, provider, *facts.keys)
         left_on = nil unless employment_status == "left"
-        left_on = effective_on if left_on.present? && left_on.to_date > effective_on.to_date
+        later_left_on = left_on if left_on.present? && left_on.to_date > effective_on.to_date && !leaves_before_start?(left_on, started_on)
+        left_on = effective_on if later_left_on
         if employment_status == "left" && (left_on.blank? || leaves_before_start?(left_on, started_on))
           left_on, left_on_source = effective_on, "first_recorded"
         end
         left_on_source = nil unless left_on
         person.record(person_id, provider:, effective_on:, employment_status:, started_on:, left_on:, left_on_source:, **facts)
+        person.match_status(employment_status, provider:, effective_on:, left_on: later_left_on, records_upcoming:, connection_digest:) if later_left_on
       end
       written = person.unpublished_events.count
     end
@@ -156,6 +167,55 @@ class OrgGraph::CommandHandler
       ensure_provides!(person_id, provider, :employment_status) if written.positive?
     end
     written
+  end
+
+  # Writes a person's upcoming leaving date once its day has come; see
+  # {OrgGraph::PersonAggregate#apply_upcoming_leaving}. Only
+  # {OrgGraph::ApplyUpcomingLeavingsJob} calls this, as the system. The provider
+  # that sent the date must still supply the person's status, or the date is
+  # dropped as refused.
+  #
+  # @param person_id [String]
+  # @param today [Date] the tenant's day
+  # @param connected_as [#call, nil] returns the tenant's HRIS account digest
+  #   now, asked once the person's stream is locked; see
+  #   {OrgGraph::PersonAggregate#apply_upcoming_leaving}
+  # @param writes [Boolean] false while the tenant's HRIS sync is off; see
+  #   {OrgGraph::PersonAggregate#apply_upcoming_leaving}
+  # @return [Symbol, nil] :applied, :refused, :disconnected, or nil when no upcoming date was due
+  # @raise [OrgGraph::Authorization::Refused] for any actor but the system
+  def apply_upcoming_leaving(person_id, today:, connected_as: nil, writes: true)
+    raise Refused, "Only the hourly job applies upcoming leaving dates" unless system?
+
+    outcome = nil
+    with_person(person_id, nil) do |person|
+      upcoming = person.upcoming_leaving or next
+
+      outcome = person.apply_upcoming_leaving(today:, connection_digest: connected_as&.call, writes:,
+                                              provider_holds: provides?(person_id, upcoming[:provider], :employment_status))
+    end
+    outcome
+  end
+
+  # Drops a person's upcoming leaving date once the HRIS that sent it is
+  # disconnected or another account is saved. Only
+  # {OrgGraph::DropDisconnectedUpcomingLeavingsJob} calls this, as the system.
+  #
+  # @param person_id [String]
+  # @param provider [String] the HRIS whose date to drop
+  # @param today [Date] the tenant's day
+  # @param connected_as [#call] returns the tenant's HRIS account digest now,
+  #   whose date stays, asked once the person's stream is locked
+  # @return [Boolean] whether it dropped one
+  # @raise [OrgGraph::Authorization::Refused] for any actor but the system
+  def drop_disconnected_upcoming_leaving(person_id, provider:, today:, connected_as:)
+    raise Refused, "Only the disconnect job drops upcoming leaving dates" unless system?
+
+    dropped = false
+    with_person(person_id, nil) do |person|
+      dropped = person.drop_disconnected_upcoming_leaving(provider:, today:, connection_digest: connected_as.call).present?
+    end
+    dropped
   end
 
   # Records that a leaver's identifiers were erased. Only {OrgGraph::Forgetting}
@@ -229,7 +289,7 @@ class OrgGraph::CommandHandler
       raise "This would leave the organisation with no admin. Make someone else an admin first" if row.leaving_ends_every_admin?
 
       written = person.unpublished_events.count
-      person.mark_leaving(provider: ESPALIA, effective_on:, **marker)
+      person.mark_leaving(provider: ESPALIA, effective_on:, today:, **marker)
       Marked.new(on: person.left_on, changed: person.unpublished_events.count > written)
     end
   end
@@ -287,14 +347,14 @@ class OrgGraph::CommandHandler
       next ReturnCorrected.new(on: person.returned_on, changed: false, started_on: nil) if effective_on == person.returned_on
       raise "A return date can't be after today, #{today.iso8601}" if effective_on > today
 
-      start = person.started_on
+      start = person.recorded_start
       person.return_to_work(provider: ESPALIA, effective_on:, **marker)
       returned_on = person.status_changed_on
       cancels_leaving = followed && returned_on <= followed + 1
-      if followed && !cancels_leaving && start && start > followed && person.started_on != returned_on
+      if followed && !cancels_leaving && start && start > followed && person.recorded_start != returned_on
         person.change_start_date(returned_on, provider: ESPALIA, today:)
       end
-      ReturnCorrected.new(on: returned_on, changed: true, started_on: (person.started_on if person.started_on != start))
+      ReturnCorrected.new(on: returned_on, changed: true, started_on: (person.recorded_start if person.recorded_start != start))
     end
   end
 
@@ -317,13 +377,13 @@ class OrgGraph::CommandHandler
       raise "A start date can be corrected only for a hire yet to start, or someone at work who has never left" unless person.start_correctable?
 
       ensure_start_read!(person, current)
-      next Marked.new(on: started_on, changed: false) if started_on == person.started_on
+      next Marked.new(on: started_on, changed: false) if started_on == person.recorded_start
 
       raise "A start date can't be after today, #{today.iso8601}, for someone who has started" if started_on > today && !person.pending?
 
-      before = person.started_on
+      before = person.recorded_start
       person.correct_start(started_on, today:)
-      Marked.new(on: person.started_on, changed: person.started_on != before)
+      Marked.new(on: person.recorded_start, changed: person.recorded_start != before)
     end
   end
 
@@ -639,10 +699,10 @@ class OrgGraph::CommandHandler
 
   # @return [Date, nil] the leaving a start date can't pass: the one they are away on, or the one their return followed
   def ensure_start_read!(person, current)
-    return if person.started_on == current
-    raise "They no longer have a start date; read it again before correcting it" unless person.started_on
+    return if person.recorded_start == current
+    raise "They no longer have a start date; read it again before correcting it" unless person.recorded_start
 
-    raise "Their start date is now #{person.started_on.iso8601}; read it again before correcting it"
+    raise "Their start date is now #{person.recorded_start.iso8601}; read it again before correcting it"
   end
 
   # Yourself is the actor's own person, or anyone whose reached logins
@@ -668,9 +728,13 @@ class OrgGraph::CommandHandler
   def today = ActsAsTenant.current_tenant.today
 
   # After a return the stream and the HRIS can each hold the later start, so
-  # a leaving is dropped only when it falls before both.
-  def drops_leaving_date?(person, left_on, started_on)
-    return false if person.left_before_held_start? || !leaves_before_start?(left_on, person.started_on)
+  # a leaving is dropped only when it falls before both. A date after the
+  # sync's day is kept for someone who has started: a start it falls before
+  # is still ahead too. A hire who never started keeps the leaving where the
+  # first sync put it.
+  def drops_leaving_date?(person, left_on, started_on, effective_on)
+    return false if person.left_before_held_start? || !leaves_before_start?(left_on, person.recorded_start)
+    return false if person.started? && left_on.to_date > effective_on.to_date
 
     (person.returned_on.nil? || leaves_before_start?(left_on, started_on)) && !person.before_return?(left_on)
   end
@@ -725,6 +789,13 @@ class OrgGraph::CommandHandler
       holder = self.class.holder(kind, source:, providers:)
       raise "#{HrisConfig.provider_label(holder)} supplies #{kind}; change it there" unless holder == provider.to_s
     end
+  end
+
+  def provides?(person_id, provider, *keys)
+    ensure_provides!(person_id, provider, *keys)
+    true
+  rescue RuntimeError
+    false
   end
 
   def find_unit(unit_id)

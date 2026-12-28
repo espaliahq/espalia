@@ -45,7 +45,7 @@ class OrgGraphPolicy::StatusRights
   def start_date? = status? && recorded? && aggregate.start_correctable?
 
   # @return [Date, nil] the start date the Org Graph holds
-  def started_on = recorded? ? aggregate.started_on : nil
+  def started_on = recorded? ? aggregate.recorded_start : nil
 
   # @return [Boolean] whether the viewer may move the return they are back at work on
   def return? = status? && recorded? && aggregate.since_return?
