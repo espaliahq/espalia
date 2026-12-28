@@ -1,0 +1,254 @@
+# frozen_string_literal: true
+
+require "test_helper"
+
+# Draws short sequences of the commands that withdraw and bring back a return
+# (a leaving, its corrections, a return and its replacement, a retirement, its
+# change back, a move) and holds the person's membership ends and refusals to
+# what the return cleared, through the command handler so each step loads from
+# the stream. ORG_GRAPH_SEQUENCE_SEED and ORG_GRAPH_SEQUENCES draw others.
+class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
+  include OrgGraphFixture
+
+  SYSTEM = OrgGraph::Authorization::SYSTEM
+  SEED = Integer(ENV.fetch("ORG_GRAPH_SEQUENCE_SEED", 978))
+  SEQUENCES = Integer(ENV.fetch("ORG_GRAPH_SEQUENCES", 60))
+  LENGTH = 9
+  LEAVINGS = [ -120, -98, -96, -95, -92, -90, -85, -80, -61, -60, -50, -41, -40, -30 ].freeze
+  RETURNS = [ -70, -60, -45, -40, -30 ].freeze
+  RETIREMENTS = [ -97, -95, -92, -80 ].freeze
+  MOVES = [ -75, -45 ].freeze
+
+  setup do
+    @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
+    @org = build_org_graph(@tenant)
+    in_tenant { @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant)) }
+  end
+
+  teardown { ActsAsTenant.current_tenant = nil }
+
+  # The sequences of the tests each fix to this state came with, each after
+  # whether the fix was to accept its last step.
+  KNOWN = [
+    [ false, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :return, -40 ], [ :leave, -41 ], [ :leave, -30 ] ],
+    [ false, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -50 ] ],
+    [ false, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :retire, -92 ], [ :leave, -50 ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :retire, -97 ], [ :leave, -96 ] ],
+    [ false, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -98 ], [ :leave, -50 ] ],
+    [ false, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -92 ], [ :retire, -92 ], [ :leave, -50 ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :retire, -97 ], [ :leave, -85 ], [ :leave, -96 ] ],
+    [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -98 ], [ :leave, -50 ], [ :leave, -61 ],
+      [ :leave, -98 ] ],
+    [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -98 ], [ :leave, -50 ], [ :change_back ],
+      [ :leave, -61 ], [ :leave, -98 ] ],
+    [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :leave, -30 ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -80 ], [ :retire, -92 ], [ :leave, -50 ], [ :change_back ] ],
+    [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -93 ], [ :leave, -50 ], [ :leave, -61 ],
+      [ :leave, -50 ], [ :change_back ] ]
+  ].freeze
+
+  should "hold every sequence a fix came with to the same rules" do
+    breaks = KNOWN.flat_map { |last_accepted, *steps| walk(steps, last_accepted:) }
+
+    assert_empty breaks
+  end
+
+  should "keep a correction before a withdrawn return's leaving once a later leaving brings the return back" do
+    start_sequence
+    [ [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :leave, -30 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-95).iso8601, ends[@unit]
+    assert_equal [ [ day(-95), day(-60) ] ], person.times_away
+  end
+
+  should "keep the ends a withdrawn return gave back, and its floor, as the return cleared them" do
+    random = Random.new(SEED)
+    breaks = Array.new(SEQUENCES) { walk(Array.new(LENGTH) { draw(random) }) }.flatten
+
+    assert_empty breaks.first(5), "seed #{SEED}"
+  end
+
+  private
+
+  def in_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
+
+  def day(offset) = Date.current + offset
+
+  def handler = OrgGraph::CommandHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person))
+
+  def structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM)
+
+  # Runs each step, holding each one accepted to the rules.
+  #
+  # @return [Array<String>] each rule the sequence broke, with the steps so far
+  def walk(steps, last_accepted: false)
+    start_sequence
+    taken = []
+    steps.each_with_index.flat_map do |step, at|
+      before = observe
+      accepted = attempt(step)
+      taken << step
+      next [ "refused: #{taken.inspect}" ] if !accepted && last_accepted && at == steps.size - 1
+      next [] unless accepted
+
+      after = observe
+      [ *rerun_breaks(after), *check(before, after, step) ].map { "#{it}: #{taken.inspect}" }.tap { note(before, after, step) }
+    end
+  rescue StandardError => e
+    [ "#{e.class}: #{e.message} at #{e.backtrace.grep(/sequences_test|contexts\/org_graph/).first}: #{taken.inspect}" ]
+  end
+
+  def start_sequence
+    in_tenant do
+      @person = create(:person, tenant: @tenant)
+      @unit, @other = Array.new(2) { SecureRandom.uuid_v7 }
+      level = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream(tenant: @tenant))
+                   .of_type(OrgGraph::Events::TaxonomyDefined).first.data[:levels].second[:level_id]
+      [ @unit, @other ].each do |unit|
+        structure.create_unit(unit, "Unit #{unit.last(4)}", level_id: level, parent_id: @org[:engineering], effective_on: day(-300).iso8601)
+      end
+      OrgGraph::CommandHandler.new(actor: SYSTEM).sync_person(@person.id, provider: "espalia", effective_on: day(-200).iso8601,
+                                                                          employment_status: "employed", started_on: day(-200).iso8601)
+      OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@person.id, @unit, provider: "espalia", effective_on: day(-200).iso8601, allocation: 1)
+    end
+    @retirement = nil
+    @cleared = {}
+    @changed_since = {}
+    @corrected = {}
+  end
+
+  def draw(random)
+    case random.rand(10)
+    when 0..3 then [ :leave, LEAVINGS.sample(random:) ]
+    when 4..5 then [ :return, RETURNS.sample(random:) ]
+    when 6..7 then [ :retire, RETIREMENTS.sample(random:) ]
+    when 8 then [ :change_back ]
+    else [ :move, MOVES.sample(random:) ]
+    end
+  end
+
+  # @return [Boolean] whether the command was accepted
+  def attempt((name, offset))
+    in_tenant do
+      case name
+      when :leave then handler.mark_left(@person.id, effective_on: day(offset))
+      when :return then handler.mark_returned(@person.id, effective_on: day(offset))
+      when :retire
+        structure.retire_unit(@unit, effective_on: day(offset).iso8601)
+        @retirement = [ structure_events.of_type(OrgGraph::Events::UnitRetired).last.event_id, day(offset).iso8601 ]
+      when :change_back
+        next false unless @retirement
+
+        entry = OrgUnitActivity.for_unit(@unit).find_by!(event_type: "UnitRetired", event_id: @retirement.first)
+        OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group(entry.cause_id)
+        @retirement = nil
+      when :move
+        from, to = person.instance_variable_get(:@memberships).key?(@unit) ? [ @unit, @other ] : [ @other, @unit ]
+        OrgGraph::CommandHandler.new(actor: SYSTEM).move_membership(@person.id, from, to, effective_on: day(offset).iso8601)
+      end
+      true
+    end
+  rescue RuntimeError => e
+    warn "refused #{name}: #{e.message}" if ENV["ORG_GRAPH_SEQUENCE_REFUSALS"]
+    false
+  end
+
+  def structure_events = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream(tenant: @tenant))
+
+  def person = in_tenant { OrgGraph::Repository.new.load_person(@person.id) }
+
+  def ends = person.instance_variable_get(:@membership_ends)
+
+  def observe
+    aggregate = person
+    { aggregate:, returns: aggregate.instance_variable_get(:@returns).map(&:first), floor: aggregate.send(:withdrawn_floor),
+      withdrawn: aggregate.instance_variable_get(:@withdrawn).map(&:first), ends: aggregate.instance_variable_get(:@membership_ends).dup,
+      leaving_ends: aggregate.instance_variable_get(:@leaving_ends).keys }
+  end
+
+  # What each return cleared, by its date, and the units changed since by
+  # anything but a leaving. A replacement keeps what the return it replaced
+  # cleared. A leaving while a return is withdrawn dates the absence that
+  # ends at the earliest one, when it goes before the leaving that return followed.
+  def note(before, after, (name, on))
+    @changed_since.each_value { it << @unit } if %i[retire change_back move].include?(name)
+    if name == :leave && (earliest = after[:withdrawn].last)
+      @corrected[earliest.first] = (day(on) if day(on) < earliest.last.to_date)
+    end
+    return unless name == :return
+
+    new_on = after[:returns].last
+    if before[:aggregate].instance_variable_get(:@last_status_change)&.first == OrgGraph::Events::PersonReturned
+      replaced = before[:returns].last
+      @cleared[new_on], @changed_since[new_on] = @cleared.delete(replaced), @changed_since.delete(replaced)
+    else
+      @cleared[new_on] = before[:leaving_ends].to_h { [ it, before[:ends][it] ] }
+      @changed_since[new_on] = Set.new
+    end
+  end
+
+  def check(before, after, (name, _))
+    breaks = []
+    breaks << "an end past its unit's retirement" if past_retirement?(after)
+    breaks << "an end inside an absence a return ends" if end_while_away?(after)
+    breaks << "History drops or keeps other returns" unless history_returns == after[:returns]
+    if name == :leave && before[:withdrawn] == after[:withdrawn] && before[:floor] && after[:floor].to_s > before[:floor].to_s
+      breaks << "the floor rose on a leaving"
+    end
+    restored = after[:returns].last if name == :leave && after[:returns].last.to_s > before[:returns].last.to_s
+    return breaks unless restored
+
+    if (corrected = @corrected.delete(restored))
+      followed = after[:aggregate].instance_variable_get(:@returns).last.last.to_date
+      breaks << "a correction to #{corrected} undone: the return follows #{followed}" unless followed == corrected
+      breaks << "a correction's ends undone: #{after[:ends]}, not #{before[:ends]}" unless after[:ends] == before[:ends]
+      return breaks
+    end
+    (@cleared[restored] || {}).each do |unit, stood|
+      next if @changed_since[restored].include?(unit)
+
+      breaks << "a restored end at #{after[:ends][unit]}, not #{stood}" unless after[:ends][unit] == stood
+    end
+    breaks
+  end
+
+  # Running the leaving's ends again, as a retried job would, from the stream
+  # alone, writes nothing: what the last run forgot without an event, it
+  # forgets again.
+  def rerun_breaks(after)
+    return [] unless after[:aggregate].left?
+
+    written = person_events.size
+    in_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).end_memberships(@person.id, effective_on: after[:aggregate].left_on) }
+    person_events.size == written ? [] : [ "ending the memberships again wrote #{person_events.drop(written).map { it.class.name.demodulize }}" ]
+  end
+
+  def person_events = in_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@person.id)).to_a }
+
+  def past_retirement?(after)
+    return false unless @retirement
+
+    after[:aggregate].instance_variable_get(:@periods).fetch(@unit, []).any? do |period|
+      period[:last] && period[:last].to_s > [ @retirement.last, period[:changed_on].to_s ].max
+    end
+  end
+
+  # A membership a return's leaving ended, its unit's last, can't run on after
+  # the leaving that return follows, unless it last changed after that leaving.
+  def end_while_away?(after)
+    periods = after[:aggregate].instance_variable_get(:@periods)
+    after[:aggregate].instance_variable_get(:@returns).any? do |back, left|
+      next false unless left
+
+      (@cleared[back] || {}).each_key.any? do |unit|
+        period = periods.fetch(unit, []).last
+        period&.dig(:last) && period[:changed_on].to_s <= left.to_s && period[:last].to_s > left.to_s && period[:last].to_s < back.to_s
+      end
+    end
+  end
+
+  def history_returns
+    OrgGraph::Projections::History.standing(person_events).grep(OrgGraph::Events::PersonReturned).map { it.data[:effective_on] }
+  end
+end

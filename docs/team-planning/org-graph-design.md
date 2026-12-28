@@ -255,7 +255,10 @@ lists the people with no membership of a live unit, for the "in no team" tray.
   The refusal counts the plans: their names belong to their members.
 - **A unit comes from its level's provider.** Levels an HRIS supplies sit above every
   level Espalia holds, so the same holds for top-level units as for a parent and its
-  child.
+  child. A dated change Espalia makes reads the level's provider on every day it holds:
+  creating a unit, changing its type, converting units into a structure's types or giving
+  them back their old ones is refused if an HRIS supplied that type on any of those days,
+  and the refusal names the HRIS and the first such day.
 - **A mirrored unit carries its reference, and one Espalia holds has none.** Two live
   units never mirror the same reference.
 - **A taxonomy level keeps its id through a rename.** A level that still holds a unit
@@ -358,6 +361,15 @@ the structure above as they stood on the first withdrawn day, leaving out any an
 For the moved unit's own type it offers only those that fit beneath the parent on every
 withdrawn day. A date changed on the step to one across a withdrawal returns to the step to ask.
 Someone who can't change the structure above is asked for a later date instead.
+
+The step also takes a move dated into a structure that stood declared then and stands withdrawn
+today ([#988](https://github.com/espaliahq/espalia/issues/988)). Today's tree shows no structure
+beneath the parent, so the step reads the one the move holds across on its date. It offers each
+type the types that structure held on its declared days, and the parent only to someone who may
+change that structure. A move the structure refuses for that date names it, shows why and asks
+for another date. A move dated after the withdrawal stays a plain move. The drawer still lists
+only the parents the unit fits beneath today
+([#1165](https://github.com/espaliahq/espalia/issues/1165)).
 
 Such a move changes back as one group, on its own date
 ([#982](https://github.com/espaliahq/espalia/issues/982)). The unit goes back beneath its old
@@ -543,7 +555,10 @@ back, lifted or not, without saying its last day stayed.
 `UnitRetired` names the withdrawal it made (`withdrawal_id`), and only that structure comes
 back. A structure withdrawn by a change of its own stays withdrawn. A retirement written
 before retirements named their withdrawal can't tell its own from one made apart from it, so
-it is refused when its unit's structure was withdrawn just before it.
+it is refused when its unit's structure was withdrawn just before it. The structure aggregate
+brings back no structure for such a retirement, whoever asks. A structure doesn't come back
+with a type id another structure took after the withdrawal, even one that has since let it go,
+as history would read that type as the other structure's on the days between.
 
 The change back needs the right to place a unit beneath the parent. It also needs the right
 to the structure when one comes back. Both are read again under the lock.
@@ -597,12 +612,15 @@ of the parts it undoes, or the day the caller names, which may not be earlier. T
 activity reads "Changed back the unit's creation", and the creation is marked changed back.
 Retired on its first day, the unit leaves history as if it had never been, so no day shows it
 created, renamed or moved; changing that retirement back brings its creation back.
+A request that also retired the unit changes back the same way: the retirement goes back on
+its own day first, then the unit retires on its first day, unless another part of the request
+changed the unit later. A retirement changed back on its own day no longer dates its parent's
+last change, and a unit retired on its first day counts no day live in the structure's checks.
 It needs the right to change the unit, read again under the lock.
 
 It is refused once anything outside the request has changed the unit: a rename, a member who
-joined or left, or a unit placed beneath it. It is also refused for a unit the request both
-created and retired, and beside a change to a unit's own structure or a move between
-structures. A creation changes back alone only when it was all its request did.
+joined or left, or a unit placed beneath it. It is also refused beside a change to a unit's own
+structure or a move between structures. A creation changes back alone only when it was all its request did.
 
 Every write to a stream holds a lock on it until its transaction ends: the person's stream
 for a membership, the tenant's structure stream for the rest. A change-back takes those
@@ -838,8 +856,13 @@ effect before the latest standing return; one dated the day before it takes effe
 withdraws it, so after a same-day undo an admin can still end their access that day. Nor can it
 go before the leaving that return followed, which a sync's return dated on its own leaving day
 would otherwise allow. Once a
-return is withdrawn, the floor is the leaving it had followed: the memberships that leaving ended
-can't move with a correction before it. A sync's leaving dated
+return is withdrawn, the memberships the leaving before it ended are that leaving's again, so a
+correction moves them. That leaving stays the floor only while one of them has changed since the
+return, as that one can't move. A later leaving dated on or after the withdrawn return brings it
+back, its memberships end on the leaving before it again, and History shows the return as learned
+when that leaving was. While it stays withdrawn, and after any later return, History dates that
+absence from the leaving before it, or from the withdrawing leaving if that one is earlier still,
+as the memberships do. A sync's leaving dated
 before the latest standing return is recorded on the sync's day, and a sync's correction to a date before
 it is ignored; only a marking may be dated the day before it. A hire who left before starting can't be returned; they are recorded again as a hire.
 Once an HRIS adopts their row and holds the fact, its sync overrules the marked status. It

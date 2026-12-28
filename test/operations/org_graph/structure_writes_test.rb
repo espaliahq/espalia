@@ -558,4 +558,62 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
       end
     end
   end
+
+  context "MoveUnit dated into a structure that stood declared then and stands withdrawn today (#988)" do
+    setup do
+      @today = ActsAsTenant.with_tenant(@tenant) { Tenant.today }
+      @cell, @aisle, @bit = Array.new(3) { SecureRandom.uuid_v7 }
+      system = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      unit = ->(name, level_id, parent_id) { SecureRandom.uuid_v7.tap { system.create_unit(it, name, level_id:, parent_id:, effective_on: @today - 20) } }
+      ActsAsTenant.with_tenant(@tenant) do
+        admin = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person))
+        @area = unit.call("Area", @org[:team], @org[:engineering])
+        admin.declare_structure(@area, levels: [ { level_id: @cell, name: "Cell", parent_level_ids: [ @cell ], top: true } ], conversion: {}, effective_on: @today - 20)
+        @shop, @bench = unit.call("Shop", @cell, @area), unit.call("Bench", @cell, @area)
+        @stall = unit.call("Stall", @cell, @shop)
+        admin.declare_structure(@bench, levels: [ { level_id: @bit, name: "Bit", parent_level_ids: [], top: true } ], conversion: {}, effective_on: @today - 20)
+        @bolt = unit.call("Bolt", @bit, @bench)
+        admin.declare_structure(@shop, levels: [ { level_id: @aisle, name: "Aisle", parent_level_ids: [ @aisle ], top: true } ],
+                                       conversion: { @cell => @aisle }, effective_on: @today - 10)
+        admin.withdraw_structure(@shop, conversion: { @aisle => @cell }, effective_on: @today - 5)
+      end
+    end
+
+    should "refuse a caller who may edit the unit and create beneath the parent but not change the held structure, writing nothing" do
+      caller = owner_since_day_20(@bench, @stall)
+      written = Rails.configuration.event_store.read.count
+      conversions = { conversion: { @bit => @aisle }, withdrawn_conversion: { @bit => @cell } }
+
+      [ conversions, conversions.slice(:conversion) ].each do |given|
+        error = assert_raises(OrgGraph::Authorization::Refused, given.keys.inspect) { move_bolt(as: caller, **given) }
+        assert_equal "You need the right to change both structures to move a unit between them", error.message
+      end
+      assert_raises(Operations::Base::ParameterError) { move_bolt(as: caller) }
+      assert_equal written, Rails.configuration.event_store.read.count
+
+      move_bolt(as: owner_since_day_20(@area), **conversions)
+      assert_equal [ [ @stall, @aisle ], [ @stall, @cell ] ], [ 7, 3 ].map { bolt_on(it) }
+    end
+  end
+
+  def owner_since_day_20(*unit_ids)
+    ActsAsTenant.with_tenant(@tenant) do
+      create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)).tap do |owner|
+        system = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+        unit_ids.each { system.add_unit_owner(it, owner.person.id, effective_on: @today - 20) }
+      end
+    end
+  end
+
+  def move_bolt(as:, **conversions)
+    call(Operations::OrgGraph::MoveUnit, as:, unit_id: @bolt, parent_id: @stall, effective_on: (@today - 8).iso8601, **conversions)
+  end
+
+  def bolt_on(day)
+    on = (@today - day).iso8601
+    ActsAsTenant.with_tenant(@tenant) do
+      structure = OrgGraph::Repository.new.load_structure
+      [ structure.send(:parent_on, @bolt, on), structure.send(:kind_on, @bolt, on) ]
+    end
+  end
 end

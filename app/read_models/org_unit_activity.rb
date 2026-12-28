@@ -124,6 +124,9 @@ class OrgUnitActivity < ApplicationRecord
   # @return [Boolean]
   def status? = STATUSES.include?(event_type)
 
+  # @return [Boolean] whether it moved the date of a return someone was already back from
+  def corrected_return? = event_type == "PersonReturned" && after.is_a?(Hash) && after.key?("replaces_return")
+
   # @param apart_from [String, nil] a cause whose own later changes don't count
   # @param passing_over [Array<String>] event ids whose change backs don't count either
   # @return [Boolean] true when nothing has changed the same fact since

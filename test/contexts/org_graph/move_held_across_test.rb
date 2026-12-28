@@ -143,6 +143,39 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "The rules above Shop's structure changed on #{@today + 4}, so date the move then or later", error.message
   end
 
+  should "refuse a change to the rules above dated on a withdrawn day the move typed, naming a day that takes it (#984)" do
+    as_tenant { @admin.declare_structure(@payments, levels: groups_and_streams, conversion: { @squad => @group }, effective_on: @today + 5) }
+    move(conversion: { @squad => @group, @pod => @stream })
+
+    error = assert_raises(RuntimeError) do
+      as_tenant { @system.set_kind_parents(@squad, parent_ids: [ @squad ], top: true, effective_on: @today + 4) }
+    end
+    assert_equal "These units sat where this structure wouldn't allow after #{@today + 4}, so date it #{@today + 5} or later: " \
+                 "Ledger (Squad under Tribe until #{@today + 5}), Hub (Squad under Tribe until #{@today + 5})", error.message
+    as_tenant { @system.set_kind_parents(@squad, parent_ids: [ @squad ], top: true, effective_on: @today + 5) }
+  end
+
+  should "refuse to redefine a declared structure above on a withdrawn day the move typed, naming a day that takes it (#984)" do
+    cell, aisle = Array.new(2) { SecureRandom.uuid_v7 }
+    area = create_unit("Area", @tribe)
+    as_tenant { @admin.declare_structure(area, levels: [ { level_id: cell, name: "Cell", parent_level_ids: [ cell ], top: true } ], conversion: {}, effective_on: @today) }
+    shop = create_unit("Shop", cell, parent_id: area)
+    stall = create_unit("Stall", cell, parent_id: area)
+    aisles = [ { level_id: aisle, name: "Aisle", parent_level_ids: [], top: true } ]
+    as_tenant do
+      @admin.declare_structure(shop, levels: aisles, conversion: {}, effective_on: @today + 1)
+      @admin.withdraw_structure(shop, conversion: {}, effective_on: @today + 3)
+      @admin.declare_structure(shop, levels: aisles, conversion: {}, effective_on: @today + 5)
+      @admin.move_unit(stall, shop, effective_on: @today + 2, conversion: { cell => aisle }, withdrawn_conversion: { cell => cell })
+    end
+
+    error = assert_raises(RuntimeError) do
+      as_tenant { @admin.set_kind_parents(cell, parent_ids: [], top: true, effective_on: @today + 4, structure_unit_id: area) }
+    end
+    assert_equal "Stall changed on #{@today + 5}, so date this then or later", error.message
+    as_tenant { @admin.set_kind_parents(cell, parent_ids: [], top: true, effective_on: @today + 5, structure_unit_id: area) }
+  end
+
   should "hold a span across a move above the structure above, which leaves its rules as they are" do
     cell, aisle = Array.new(2) { SecureRandom.uuid_v7 }
     north, south = create_unit("North", @tribe), create_unit("South", @tribe)
@@ -246,6 +279,19 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     end
   end
 
+  should "read the declared days' rules from the structure as it stood, though it stands withdrawn today (#988)" do
+    as_tenant do
+      loaded = structure
+      declared = loaded.declared_rules_held_across(@ledger, @payments, @today + 2)
+      assert_equal %w[Group Stream], declared.rules.kinds.map(&:name)
+      assert_equal [ @group, @stream ], declared.changeable_kind_ids
+      assert_equal [ @group ], declared.fitting_kind_ids
+      assert_equal [ @stream ], loaded.declared_rules_held_across(@ledger, @hub, @today + 2).fitting_kind_ids
+      assert_nil loaded.declared_rules_held_across(@ledger, @payments, @today + 4)
+      assert_nil loaded.declared_rules_held_across(@ledger, @core, @today + 2)
+    end
+  end
+
   should "name a parent that isn't there, given a withdrawn conversion" do
     error = assert_raises(OrgGraph::StructureAggregate::UnitUnavailable) do
       as_tenant { @admin.move_unit(@ledger, SecureRandom.uuid_v7, effective_on: @today + 2, conversion: {}, withdrawn_conversion: {}) }
@@ -301,6 +347,23 @@ class OrgGraph::MoveHeldAcrossTest < ActiveSupport::TestCase
     refused = "This changed back a move held across a withdrawal, so move the unit again instead"
     assert_equal refused, as_tenant { handler.group_refusal(inverse) }
     assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(inverse) } }.message
+  end
+
+  should "refuse to change the move back to a type an HRIS supplied on a day that type's change covers, writing nothing" do
+    move(conversion: { @squad => @group, @pod => @stream })
+    as_tenant do
+      @system.hand_over_level(@tribe, "hibob", field: "work.tribe", matches: { @payments => "t-1", @core => "t-2" }, effective_on: @today + 5)
+      @system.hand_over_level(@squad, "hibob", field: "work.squad", matches: { @ledger => "s-1", @hub => "s-2" }, effective_on: @today + 5)
+      @system.hand_back_level(@squad, effective_on: @today + 6)
+      @system.hand_back_level(@tribe, effective_on: @today + 6)
+    end
+    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
+    refused = "Squad came from HiBob on #{@today + 5}, so no unit here can change to it"
+
+    assert_equal refused, as_tenant { handler.group_refusal(move_cause) }
+    written = event_store.read.count
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(move_cause) } }.message
+    assert_equal written, event_store.read.count
   end
 
   should "refuse to change the move back once a unit it moved has left, naming it, writing nothing" do
