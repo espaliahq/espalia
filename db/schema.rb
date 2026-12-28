@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_26_040337) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_27_200618) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1057,6 +1057,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_040337) do
     t.index ["tenant_id", "provider", "external_ref"], name: "index_org_units_on_live_external_ref", unique: true, where: "((external_ref IS NOT NULL) AND (retired_on IS NULL))"
   end
 
+  create_table "org_upcoming_leavings", id: :uuid, default: nil, force: :cascade do |t|
+    t.uuid "tenant_id", null: false
+    t.uuid "person_id", null: false
+    t.date "left_on", null: false
+    t.date "upcoming_since", null: false
+    t.string "provider", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["tenant_id", "left_on"], name: "index_org_upcoming_leavings_on_tenant_id_and_left_on"
+    t.index ["tenant_id", "person_id"], name: "index_org_upcoming_leavings_on_tenant_id_and_person_id", unique: true
+  end
+
   create_table "pay_bands", id: :uuid, default: nil, force: :cascade do |t|
     t.uuid "tenant_id", null: false
     t.uuid "level_id"
@@ -1499,6 +1511,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_26_040337) do
   add_foreign_key "org_unit_owners", "tenants"
   add_foreign_key "org_unit_successions", "tenants"
   add_foreign_key "org_units", "tenants"
+  add_foreign_key "org_upcoming_leavings", "tenants"
   add_foreign_key "pay_bands", "tenants"
   add_foreign_key "people", "people", column: "manager_id"
   add_foreign_key "people", "tenants"
