@@ -93,6 +93,22 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_equal({ left_on: Date.new(2026, 4, 10), provider: "espalia", upcoming_since: Date.new(2026, 3, 6) }, person.upcoming_leaving)
   end
 
+  should "keep the upcoming date and write it on its day when a pending report sends the new contract's end" do
+    sync("2026-03-05", left_on: "2026-03-31")
+
+    assert_equal 0, sync("2026-03-06", "pending", started_on: "2026-04-15", left_on: "2026-12-31")
+    assert_equal Date.new(2026, 3, 31), person.upcoming_leaving[:left_on]
+    assert_equal :applied, apply("2026-03-31")
+    assert_equal Date.new(2026, 3, 31), person.left_on
+  end
+
+  should "change nothing when a pending report for the leaver sends a later date and no start" do
+    sync("2026-03-05", left_on: "2026-03-31")
+
+    assert_equal 0, sync("2026-03-06", "pending", left_on: "2026-04-10")
+    assert_equal({ left_on: Date.new(2026, 3, 31), provider: "espalia", upcoming_since: Date.new(2026, 3, 5) }, person.upcoming_leaving)
+  end
+
   should "drop the upcoming date when a pending report for the leaver sends a date it rules out" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-06", "pending", started_on: "2026-04-15", left_on: "2025-01-01")

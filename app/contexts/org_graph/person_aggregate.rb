@@ -624,8 +624,8 @@ class OrgGraph::PersonAggregate
   # reported `pending` never moves someone back from employed, nor a leaver
   # back before a rehire starts, nor joins a hire whose recorded start is
   # still ahead when the provider sends none. For a leaver reported
-  # `pending`, only a later date counts: one that has come is most likely the
-  # old termination still on a rehire's row, so it changes nothing.
+  # `pending`, a rehire's row counts only for a later date that falls before
+  # the reported start: see {#settles_from?}.
   #
   # @param employment_status [String] one of {EMPLOYMENT_STATUSES}
   # @param provider [String] one of {PROVIDERS}
@@ -642,7 +642,7 @@ class OrgGraph::PersonAggregate
     left_on = normalize_date(left_on, :left_on)
 
     if left? && employment_status.in?([ "left", "pending" ])
-      settle_leaving_date(left_on, provider:, today:) if left_on && (employment_status == "left" || left_on > today)
+      settle_leaving_date(left_on, provider:, today:) if left_on && settles_from?(employment_status, left_on, started_on, today)
       drop_upcoming_leaving(today, "superseded") if left_on_refused
     end
     return if employment_status == @employment_status
@@ -983,6 +983,16 @@ class OrgGraph::PersonAggregate
 
     ensure_leaves_after_start!(data[:effective_on])
     apply(OrgGraph::Events::PersonLeft.new(data: data.merge(marked(**marker), { upcoming_since: }.compact)))
+  end
+
+  # A rehire's row may still carry the old termination, which has come, or
+  # name the new contract's end, which falls on or after its start. Only a
+  # later date before that start can end the employment the leaving closed.
+  def settles_from?(employment_status, left_on, started_on, today)
+    return true if employment_status == "left"
+
+    start = normalize_date(started_on, :started_on)
+    left_on > today && start.present? && left_on < start
   end
 
   # A leaver's date on or before the sync's day corrects the leaving. A later
