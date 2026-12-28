@@ -558,7 +558,7 @@ class OrgGraph::Projections::History
   end
 
   def refolded_facts
-    store = Rails.configuration.event_store.read
+    store = event_store.read
     if @event.is_a?(OrgGraph::Events::UnitOwnerAdded) || @event.is_a?(OrgGraph::Events::UnitOwnerRemoved)
       owners = store.stream(EventStreamNaming.org_structure_stream).of_type(REFOLDED).to(@event.event_id).to_a << @event
       mine = owners.select { it.data.values_at(:unit_id, :person_id) == @data.values_at(:unit_id, :person_id) }
