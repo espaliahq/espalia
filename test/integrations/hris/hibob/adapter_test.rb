@@ -1416,6 +1416,32 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_empty held.()
       end
 
+      should "record a held leaving earlier than HiBob's when HiBob dates it inside a return a marking withdrew" do
+        on = ->(days) { (Date.current + days).iso8601 }
+        sync = lambda do |days, started: nil, terminated: nil|
+          employees = with_employee("bob-001") do |e|
+            e["work"]["startDate"] = on.(started) if started
+            e["isActive"] = !terminated
+            e["internal"] = { "terminationDate" => on.(terminated) } if terminated
+          end
+          travel_to((Date.current + days).noon) { build_adapter(employees).sync_people }
+        end
+        sync.(10, terminated: 10)
+        sync.(60, started: 60)
+        sync.(80, started: 70)
+        sync.(100, started: 70, terminated: 90)
+        marked_on, today = on.(59), on.(100)
+        travel_to((Date.current + 100).noon) do
+          OrgGraph::Repository.new.with_person(@people["bob-001"].id) { it.mark_leaving(provider: "espalia", effective_on: marked_on, today:) }
+        end
+
+        result = sync.(101, started: 70, terminated: 65)
+
+        assert_empty result[:errors]
+        assert_equal [ [ @people["bob-001"].id, Date.current + 65, Date.current + 59 ] ],
+          HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id, :hris_left_on, :held_left_on)
+      end
+
       should "keep a held leaving when HiBob repeats the termination with no start, after a return the stream holds a rehire start for" do
         on = ->(days) { (Date.current + days).iso8601 }
         sync = lambda do |days, started: nil, terminated: nil, no_start: false|

@@ -165,7 +165,7 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_equal [ other.id ], HrisSyncIssue.where(kind: "leaving_date_held").pluck(:person_id)
     end
 
-    should "refuse a row naming no person, a unit or login, a held date no later than the HRIS's, or another kind" do
+    should "refuse a row naming no person, a unit or login, a held date the same as the HRIS's, or another kind" do
       row = { tenant_id: @tenant.id, provider: "hibob", kind: "leaving_date_held", first_seen_on: Date.current, last_seen_on: Date.current,
               person_id: @person.id, hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1) }
       insert = ->(change) { HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert!(row.merge(id: SecureRandom.uuid_v7, **change)) } }
@@ -179,6 +179,13 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
       assert_difference -> { HrisSyncIssue.count } do
         insert.({})
       end
+    end
+
+    should "keep a held date earlier than the HRIS's, as one inside a withdrawn return's time back is" do
+      record(hris_left_on: Date.new(2026, 6, 15), held_left_on: Date.new(2026, 5, 31), today: Date.new(2026, 9, 1))
+
+      assert_equal [ [ Date.new(2026, 6, 15), Date.new(2026, 5, 31) ] ],
+        HrisSyncIssue.where(kind: "leaving_date_held").pluck(:hris_left_on, :held_left_on)
     end
   end
 
