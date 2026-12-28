@@ -1136,7 +1136,7 @@ module RuboCop
         end
 
         # `first(3)` hands on pairs, where `first` hands on one.
-        def keeps_pairs?(call) = PAIR_KEEPS.include?(call.method_name) || (ELEMENTS.include?(call.method_name) && call.arguments?)
+        def keeps_pairs?(call) = PAIR_KEEPS.include?(call.method_name) || (ELEMENTS.include?(call.method_name) && !one_element?(call))
 
         # The parameters that take each element: every one of a tuple the
         # block unpacks, as the cop cannot tell which item holds the message,
