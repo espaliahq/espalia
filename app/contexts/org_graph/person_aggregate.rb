@@ -165,13 +165,14 @@ class OrgGraph::PersonAggregate
   # @param floors [Array<Array(Date, String), nil>] the caller's own floors, each a date and the refusal naming it
   # @raise [RuntimeError] naming the earliest leaving date, for one before it
   def refuse_early_leaving!(left_on, *floors)
-    floor = latest_leaving_floor(*floors)
+    floor = latest_leaving_floor(*floors, left_on:)
     raise floor.last if floor && left_on < floor.first
   end
 
   # @param floors [Array<Array(Date, String), nil>] the caller's own floors, as for {#refuse_early_leaving!}
   # @return [Array(Date, String), nil] the floor a leaving date can't go below, and the refusal naming it
-  def latest_leaving_floor(*floors) = [ *leaving_floors, *floors ].compact.max_by(&:first)
+  # @param left_on [Date, nil] the date asked for: one that withdraws the latest return isn't held to the start of the spell it opened
+  def latest_leaving_floor(*floors, left_on: nil) = leaving_floors(left_on, floors).max_by(&:first)
 
   # Marks a leaving in Espalia. For someone already left it writes the new
   # date, whether the date held came from a leaving or from their record.
@@ -771,9 +772,7 @@ class OrgGraph::PersonAggregate
   def start_floor
     return recorded_start if leaves_after_start?
 
-    # While a return stands, the spell the leaving closed began at it, and has
-    # the return's own floor, whatever start History shows for it.
-    shown_start&.then { it if left_before_held_start? && it <= left_on && returned_on.nil? }
+    shown_start&.then { it if left_before_held_start? && it <= left_on }
   end
 
   # @return [Boolean] whether they left as a hire who never started
@@ -1255,27 +1254,52 @@ class OrgGraph::PersonAggregate
                                               after_start: !(start && start > effective_on))
   end
 
-  def before_start?(left_on) = start_floor.present? && normalize_date(left_on, :left_on).to_date < start_floor
+  def before_start?(left_on)
+    left_on = normalize_date(left_on, :left_on).to_date
+    start_floor.present? && !withdraws_return?(left_on) && left_on < start_floor
+  end
+
+  # A leaving before the latest standing return replaces it, so the start of
+  # the spell that return opened doesn't bind it (#1178).
+  def withdraws_return?(left_on) = returned_on.present? && left_on < returned_on
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
     raise "A person can't leave before they start" if before_start?(left_on)
   end
 
-  # The start, a withdrawn return's leaving and the latest return, each a date
-  # and the refusal naming it. A leaving the day before a return replaces it,
-  # unless the leaving that return followed is later.
-  def leaving_floors
+  # The start, a withdrawn return's leaving, the latest return and the
+  # caller's own floors, each a date and the refusal naming it. A leaving the
+  # day before a return replaces it, unless the leaving that return followed is later.
+  def leaving_floors(left_on = nil, floors = [])
     return_floor = if returned_on && return_followed && return_followed >= returned_on - 1
       [ return_followed, "They left on #{return_followed.iso8601} before returning on #{returned_on.iso8601}, the earliest leaving date" ]
     elsif returned_on
       [ returned_on - 1, "They returned on #{returned_on.iso8601}, so the earliest leaving date is #{(returned_on - 1).iso8601}" ]
     end
-    [ start_floor && [ start_floor, "They started on #{start_floor.iso8601}, the earliest leaving date" ],
-      withdrawn_floor && [ withdrawn_floor, "They left on #{withdrawn_floor.iso8601} before the return this leaving replaced, the earliest leaving date" ],
-      return_floor ]
+    others = [ withdrawn_floor && [ withdrawn_floor, "They left on #{withdrawn_floor.iso8601} before the return this leaving replaced, the earliest leaving date" ],
+               return_floor, *floors ].compact
+    [ start_leaving_floor(left_on, others), *others ].compact
   end
 
+  # While a return stands, a leaving on or after it closes the spell it
+  # opened, so it can't fall before that spell's start. A date before the
+  # return still may, as it withdraws the return.
+  def start_leaving_floor(left_on, others)
+    return unless start_floor
+    return [ start_floor, "They started on #{start_floor.iso8601}, the earliest leaving date" ] unless returned_on
+    return if left_on && withdraws_return?(left_on)
+
+    [ start_floor, spell_start_refusal(others.map(&:first).max) ]
+  end
+
+  def spell_start_refusal(withdraw_from)
+    refusal = "They returned on #{returned_on.iso8601} and their time back starts on #{start_floor.iso8601}, so a leaving can't fall between those dates"
+    return "#{refusal}, and the earliest leaving date is #{start_floor.iso8601}" unless withdraw_from && withdraw_from < returned_on
+
+    last = returned_on - 1
+    "#{refusal}. A leaving #{withdraw_from == last ? "on #{last.iso8601}" : "from #{withdraw_from.iso8601} to #{last.iso8601}"} withdraws the return instead"
+  end
 
   # A value the person already holds, from the same provider, writes nothing.
   # The effective date is not compared: a sync dates every comparison today.
