@@ -153,7 +153,7 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
 
   def refusal_reading(...) = assert_raises(OrgGraph::StructureAggregate::UnreadableHistory) { as_tenant { dated_history.declared_rules_held_across(...) } }.message
 
-  context "with a dated parent whose history can't be read (#1174)" do
+  context "with a dated parent (#1174)" do
     setup do
       @handler = as_tenant { OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)) }
       @on = (Date.current - 8).iso8601
@@ -193,6 +193,31 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       # The declared side refuses this history first; let it pass so the withdrawn read is the one asked.
       rights.stub(:fits_held?, true) do
         assert_not_includes as_tenant { rights.dated_parent_choices(@on).map(&:name) }, "Checkout"
+      end
+    end
+
+    should "leave out a parent no type of the moved unit may sit under on the withdrawn days, which the command refuses too" do
+      as_tenant do
+        @handler.move_unit(@org[:payments], nil, effective_on: Date.current - 21)
+        @handler.set_kind_parents(@org[:squad], parent_ids: [], top: true, effective_on: Date.current - 20)
+      end
+      group = SecureRandom.uuid_v7
+      as_tenant do
+        @handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                    conversion: {}, effective_on: Date.current - 10)
+        @handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:team] }, effective_on: Date.current - 5)
+      end
+
+      held = as_tenant { dated_history.declared_rules_held_across(@org[:platform], @org[:checkout], @on) }
+      assert_includes held.fitting_kind_ids, group, "the declared days take a Group"
+      assert_not_includes as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }, "Checkout"
+      [ @org[:team], @org[:squad] ].each do |withdrawn|
+        assert_raises(RuntimeError) do
+          as_tenant do
+            @handler.move_unit(@org[:platform], @org[:checkout], effective_on: @on, conversion: { @org[:team] => group },
+                                                                 withdrawn_conversion: { @org[:team] => withdrawn })
+          end
+        end
       end
     end
 
@@ -290,6 +315,7 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       as_tenant do
         actor = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person)
         handler = OrgGraph::StructureCommandHandler.new(actor:)
+        handler.set_kind_parents(@org[:squad], parent_ids: [ @org[:team], @org[:squad] ], top: false, effective_on: Date.current - 12)
         handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
                                                    conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
         handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)

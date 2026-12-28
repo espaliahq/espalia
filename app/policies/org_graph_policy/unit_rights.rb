@@ -254,7 +254,7 @@ class OrgGraphPolicy::UnitRights
 
       held, above = held_across(structure, parent, on)
       held && held != from && conversion_parent?(parent, held) && may_edit_structure?(above) &&
-        fits_held?(structure, parent, on) && withdrawn_readable?(structure, parent, on)
+        fits_held?(structure, parent, on) && fits_withdrawn?(structure, parent, on)
     end
   end
 
@@ -266,9 +266,11 @@ class OrgGraphPolicy::UnitRights
     []
   end
 
-  # The step asks what each type becomes on the withdrawn days from these.
-  def withdrawn_readable?(structure, parent, on)
-    structure.withdrawn_rules_held_across(@unit.id, parent.id, on).present?
+  # As the step offers the moved unit's withdrawn type: one the user may
+  # change, or the type it holds, that fits on every withdrawn day.
+  def fits_withdrawn?(structure, parent, on)
+    held = structure.withdrawn_rules_held_across(@unit.id, parent.id, on)
+    held.present? && [ *held.changeable_kind_ids, @unit.level_id ].intersect?(held.fitting_kind_ids)
   rescue OrgGraph::StructureAggregate::UnreadableHistory, ArgumentError
     false
   end
