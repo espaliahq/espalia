@@ -254,7 +254,7 @@ class OrgGraph::CommandHandler
       raise "This would leave the organisation with no admin. Make someone else an admin first" if row.leaving_ends_every_admin?
 
       written = person.unpublished_events.count
-      person.mark_leaving(provider: ESPALIA, effective_on:, **marker)
+      person.mark_leaving(provider: ESPALIA, effective_on:, today:, **marker)
       Marked.new(on: person.left_on, changed: person.unpublished_events.count > written)
     end
   end

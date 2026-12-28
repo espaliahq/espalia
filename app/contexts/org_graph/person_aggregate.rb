@@ -176,16 +176,21 @@ class OrgGraph::PersonAggregate
 
   # Marks a leaving in Espalia. For someone already left it writes the new
   # date, whether the date held came from a leaving or from their record.
+  # A marking on the date already held writes no leaving, but drops any
+  # upcoming date, as a marking on another date clears it.
   #
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] their leaving date
+  # @param today [Date, String, nil] the tenant's day, which dates a dropped upcoming date
   # @param marker [Hash] who marked them as left, as for {#leave}
   # @raise [RuntimeError] unless the person has been recorded
-  def mark_leaving(provider:, effective_on:, **marker)
+  def mark_leaving(provider:, effective_on:, today: nil, **marker)
     return leave(provider:, effective_on:, **marker) unless left?
 
     left_on = provenance(provider, effective_on)[:effective_on]
     refuse_early_leaving!(left_on.to_date) unless repeats_marked_leaving?(left_on.to_date)
+    return drop_upcoming_leaving(normalize_date(today || left_on, :effective_on), "marked") if left_on == @left_on
+
     correct_leaving_date(left_on, provider, **marker)
   end
 

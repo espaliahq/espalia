@@ -15,7 +15,8 @@
 #   @option data [String] :reason "superseded" when a later sync sent another
 #     date on or before its day, or one a floor ruled out; "refused" when, on
 #     its day, the provider no longer supplied the person's status or a floor
-#     ruled the date out
+#     ruled the date out; or "marked" when someone marked the leaving on the
+#     date the stream already held
 #
 class OrgGraph::Events::UpcomingLeavingDateDropped < RubyEventStore::Event
 end

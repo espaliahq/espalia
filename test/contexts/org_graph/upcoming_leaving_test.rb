@@ -130,6 +130,21 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_nil person.upcoming_leaving
   end
 
+  should "drop the upcoming date, writing no leaving, when they are marked as left on the date already held" do
+    sync("2026-03-05", left_on: "2026-03-31")
+    as_tenant do
+      OrgGraph::Repository.new.with_person(@sam.id) do |aggregate|
+        aggregate.mark_leaving(**ESPALIA, effective_on: "2026-02-28", today: "2026-03-06")
+
+        assert_equal [ [ OrgGraph::Events::UpcomingLeavingDateDropped, "2026-03-06", "marked" ] ],
+          aggregate.unpublished_events.map { [ it.class, it.data[:effective_on], it.data[:reason] ] }
+      end
+    end
+
+    assert_nil person.upcoming_leaving
+    assert_equal Date.new(2026, 2, 28), person.left_on
+  end
+
   should "clear the upcoming date when they are forgotten, with no event of its own" do
     sync("2026-03-05", left_on: "2026-03-31")
     as_tenant { @handler.forget_person(@sam.id, effective_on: "2026-03-06", reason: "retention") }
