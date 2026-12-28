@@ -238,7 +238,7 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     result = adapter.send(:build_initial_result)
     rows = staff.to_h { [ it, { title: "Software Engineer", status: "active" } ] }
     ActsAsTenant.with_tenant(@tenant) { adapter.send(:record_org_graph_differences, rows, {}, result) }
-    adapter.send(:note_org_graph_writes_skipped, result)
+    adapter.send(:note_writes_skipped, result)
     assert_empty result[:errors]
     result
   end

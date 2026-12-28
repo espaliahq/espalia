@@ -242,29 +242,61 @@ class Hris::BaseAdapter
   # taken FOR KEY SHARE in the transaction that writes, before the person and
   # structure streams, as saving or disconnecting the HRIS takes it FOR UPDATE.
   #
+  # @param skipped_as [Symbol] :org_graph, or :people for a row Pass 1 saves
   # @return [Object, nil] what the block returned, or nil once the account changed
-  def writing_as_began
-    return skip_org_graph_write if @account_changed
+  def writing_as_began(skipped_as: :org_graph)
+    return skip_write(skipped_as) if @account_changed
 
     Person.transaction(requires_new: true) do
-      next skip_org_graph_write(account_changed: true) unless Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_account_as?(@began_as)
+      next skip_write(skipped_as, account_changed: true) unless Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_account_as?(@began_as)
 
       yield
     end
   end
 
-  def skip_org_graph_write(account_changed: false)
+  def skip_write(kind, account_changed: false)
     @account_changed ||= account_changed
-    @org_graph_writes_skipped = @org_graph_writes_skipped.to_i + 1
+    (@writes_skipped ||= Hash.new(0))[kind] += 1
     nil
   end
 
-  # @param result [Hash] running tally, which takes the count of writes skipped
-  def note_org_graph_writes_skipped(result)
-    skipped = result[:org_graph_skipped_after_account_change] = @org_graph_writes_skipped.to_i
-    return if skipped.zero?
+  # Newcomers this run saved whose Org Graph record it then skipped are
+  # recorded from their rows once the run ends, as nothing else would.
+  #
+  # @param person [Person] the row whose Org Graph write was just skipped
+  def note_unrecorded_newcomer(person)
+    return unless @saved_this_run&.include?(person.id)
 
-    Rails.logger.info("[Hris] Sync #{sync_correlation_id} for tenant #{tenant.id} skipped #{skipped} Org Graph writes once the HRIS account changed")
+    @recorded_ids ||= OrgGraph::Projections::PeopleColumns.recorded_person_ids(tenant).to_set
+    (@unrecorded_newcomers ||= []) << person.id unless @recorded_ids.include?(person.id)
+  end
+
+  # @param result [Hash] running tally, which takes the count of writes skipped
+  def note_writes_skipped(result)
+    skipped = @writes_skipped || Hash.new(0)
+    result[:org_graph_skipped_after_account_change] = skipped[:org_graph]
+    result[:people_skipped_after_account_change] = skipped[:people]
+    result[:newcomers_recorded_from_rows] = @unrecorded_newcomers.to_a.size
+    return if skipped.values.sum.zero?
+
+    Rails.logger.info("[Hris] Sync #{sync_correlation_id} for tenant #{tenant.id} skipped #{skipped[:org_graph]} Org Graph writes " \
+                      "and #{skipped[:people]} people once the HRIS account changed, " \
+                      "and records #{result[:newcomers_recorded_from_rows]} newcomers from their rows")
+  end
+
+  # Queued once every transaction the run is in has committed, so a rollback
+  # takes none with it. A failure to queue is reported and leaves the sync be.
+  def record_unrecorded_newcomers
+    ids = @unrecorded_newcomers.to_a
+    return if ids.empty?
+
+    ActiveRecord.after_all_transactions_commit do
+      ids.each do |person_id|
+        OrgGraph::RecordSignedInPersonJob.perform_later(tenant, person_id)
+      rescue => e
+        Rails.error.report(e, context: { tenant_id: tenant.id, person_id:, job: "OrgGraph::RecordSignedInPersonJob" })
+      end
+    end
   end
 
   # @return [String, false] the account this run reads, for an upcoming

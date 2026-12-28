@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
 # Records in the Org Graph a person a first sign-in created while a rebuild
-# refused it ({TenantUser#ensure_person!}). The sign-in itself went ahead;
+# refused it ({TenantUser#ensure_person!}), or a newcomer an HRIS sync saved
+# before another account was saved or the HRIS disconnected
+# ({Hris::BaseAdapter#record_unrecorded_newcomers}). The sign-in itself went ahead;
 # this tries each minute until the rebuild ends. It does nothing for a person
 # already recorded, so a sync or a second try that got there first wins, nor
 # for a tenant not cut over to the Org Graph. Nothing clears a cut-over today.
