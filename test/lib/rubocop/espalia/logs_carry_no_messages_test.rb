@@ -1341,7 +1341,8 @@ class RuboCop::Cop::Espalia::LogsCarryNoMessagesTest < ActiveSupport::TestCase
       [ "ctx.count { |_k, v| v }", "ctx.any? { |_k, v| v }", "ctx.none? { |_k, v| v }", "ctx.all? { |_k, v| v }" ].each do |read|
         assert_empty offenses_for(source.sub("READ", read)), read
       end
-      [ "ctx.select { |_k, v| v }", "ctx.find { |_k, v| v }", "ctx.map { |_k, v| v }" ].each do |read|
+      [ "ctx.select { |_k, v| v }", "ctx.find { |_k, v| v }", "ctx.map { |_k, v| v }",
+        "ctx.any? { |_k, v| break v if v }", "ctx.count { |_k, v| break v }" ].each do |read|
         assert_equal 1, offenses_for(source.sub("READ", read)).size, read
       end
     end
