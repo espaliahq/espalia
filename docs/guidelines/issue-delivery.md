@@ -211,20 +211,20 @@ Two of them close review threads, and they are not the same thing.
   `contract-change`, are not run against main there. A PR that conflicts with
   main takes main in with `bin/merge-main` first, and that merge needs the
   `/code-review` pass and the precommit again at the new head, and the
-  CodeRabbit review wherever a condition asks for it. A PR that changes the
-  consumer pact or anything `mcp-cli-test` exercises is queued on its own:
-  only once the queue is empty and its head holds main's current tip (if main
-  moved since it took main in, it takes main in again), and nothing else is
-  queued until it lands or leaves the queue. A Dependabot PR that only
-  Dependabot has pushed to takes main in with `@dependabot rebase`, not
-  `bin/merge-main`, since a commit Dependabot didn't sign stops CI approving
-  it; its MCP parity run is the one on main after it merges. Once someone else
-  has pushed to it, as for a `pact-ffi` bump that needs its pact rewritten,
-  Dependabot won't rebase it, so it takes main in with `bin/merge-main` like
-  any other PR. What `mcp-cli-test` exercises includes `app/operations/`,
-  `app/services/mcp/`, `app/models/mcp/`, `app/controllers/mcp/`,
-  `app/controllers/oauth/`, the MCP and Doorkeeper routes in
-  `config/routes.rb`, `config/initializers/doorkeeper.rb`,
+  CodeRabbit review wherever a condition asks for it. Wherever this guide says
+  to take main in, a Dependabot PR that only Dependabot has pushed to uses
+  `@dependabot rebase`, not `bin/merge-main`, since a commit Dependabot didn't
+  sign stops CI approving it; its MCP parity run is the one on main after it
+  merges. Once someone else has pushed to it, as for a `pact-ffi` bump that
+  needs its pact rewritten, Dependabot won't rebase it, so it uses
+  `bin/merge-main` like any other PR. A PR that changes the consumer pact or
+  anything `mcp-cli-test` exercises is queued on its own: only once the queue
+  is empty and its head holds main's current tip (if main moved since it took
+  main in, it takes main in again), and nothing else is queued until it lands
+  or leaves the queue. What `mcp-cli-test` exercises includes
+  `app/operations/`, `app/services/mcp/`, `app/models/mcp/`,
+  `app/controllers/mcp/`, `app/controllers/oauth/`, the MCP and Doorkeeper
+  routes in `config/routes.rb`, `config/initializers/doorkeeper.rb`,
   `test/integration/mcp_claude_cli_test.rb`,
   `test/support/mcp_cli_helpers.rb`, and a `Gemfile.lock` change to an MCP or
   Doorkeeper gem; when unsure, count it. For a pact PR, the peer's harness has
