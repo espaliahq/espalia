@@ -2633,7 +2633,7 @@ class OrgGraph::StructureAggregate
 
   def standing_changed_on(unit)
     steady, traced = @touches.fetch(unit.unit_id, [ unit.created_on, [] ])
-    unmade = @unmade.values.flatten
+    unmade = @unmade.values.flatten.to_set
     [ steady, *traced.reject { @changes.dig(it.first, 2) || @reinstated.include?(it.first) || unmade.include?(it.first) }.map(&:last) ].max
   end
 
