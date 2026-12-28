@@ -1614,7 +1614,8 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         should "record the upcoming date while the connection stands" do
           build_adapter(@leaving_later).sync_people
 
-          assert_equal [ (Date.current + 20).iso8601 ], @upcoming.().map { it.data[:left_on] }
+          assert_equal [ [ (Date.current + 20).iso8601, @tenant.reload.hris_connection_digest ] ],
+                       @upcoming.().map { it.data.values_at(:left_on, :connection_digest) }
         end
       end
 

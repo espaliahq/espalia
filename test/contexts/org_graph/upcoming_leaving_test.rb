@@ -39,7 +39,7 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
   end
 
   should "record no later date from a sync that no longer runs under the settings it began with" do
-    sync("2026-03-05", left_on: "2026-03-31", still_syncing: -> { false })
+    sync("2026-03-05", left_on: "2026-03-31", syncing_as: -> { false })
 
     assert_nil person.upcoming_leaving
     assert_empty events_of(OrgGraph::Events::UpcomingLeavingDateRecorded)
@@ -47,7 +47,7 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
 
   should "leave the upcoming date in place when such a sync sends another" do
     sync("2026-03-05", left_on: "2026-03-31")
-    sync("2026-03-06", left_on: "2026-04-30", still_syncing: -> { false })
+    sync("2026-03-06", left_on: "2026-04-30", syncing_as: -> { false })
 
     assert_equal Date.new(2026, 3, 31), person.upcoming_leaving[:left_on]
   end
@@ -56,10 +56,41 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     as_tenant do
       ana = create(:person, tenant: @tenant)
       @handler.sync_person(ana.id, **ESPALIA, effective_on: "2026-03-05", employment_status: "left", started_on: "2025-06-01",
-                                              left_on: "2026-03-31", still_syncing: -> { false })
+                                              left_on: "2026-03-31", syncing_as: -> { false })
 
       assert_nil OrgGraph::Repository.new.load_person(ana.id).upcoming_leaving
     end
+  end
+
+  should "keep the account a sync ran under on the date it records" do
+    sync("2026-03-05", left_on: "2026-03-31", syncing_as: -> { "account-a" })
+
+    assert_equal [ "account-a" ], events_of(OrgGraph::Events::UpcomingLeavingDateRecorded).map { it.data[:connection_digest] }
+  end
+
+  should "record the same date again when another account sends it" do
+    sync("2026-03-05", left_on: "2026-03-31", syncing_as: -> { "account-a" })
+    sync("2026-03-06", left_on: "2026-03-31", syncing_as: -> { "account-b" })
+
+    assert_equal %w[account-a account-b], events_of(OrgGraph::Events::UpcomingLeavingDateRecorded).map { it.data[:connection_digest] }
+  end
+
+  should "drop a date another account sent as disconnected on its day, and write one the current account sent" do
+    sync("2026-03-05", left_on: "2026-03-31", syncing_as: -> { "account-a" })
+
+    assert_equal :disconnected, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 3, 31), connection_digest: "account-b") }
+    assert_nil person.upcoming_leaving
+    assert_equal Date.new(2026, 2, 28), person.left_on
+
+    sync("2026-04-01", left_on: "2026-04-30", syncing_as: -> { "account-b" })
+    assert_equal :applied, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 4, 30), connection_digest: "account-b") }
+    assert_equal Date.new(2026, 4, 30), person.left_on
+  end
+
+  should "write a date that carries no account, whatever account the tenant has now" do
+    sync("2026-03-05", left_on: "2026-03-31")
+
+    assert_equal :applied, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 3, 31), connection_digest: "account-b") }
   end
 
   should "write nothing when a sync sends the upcoming date again" do

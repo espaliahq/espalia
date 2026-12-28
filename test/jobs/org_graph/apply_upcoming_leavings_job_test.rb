@@ -12,12 +12,13 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
 
   def handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
 
-  def tenant_holding(left_on: "2026-03-31", **tenant)
+  def tenant_holding(left_on: "2026-03-31", sent_by: nil, **tenant)
     tenant = create(:tenant, :with_hibob_config, **tenant)
     person = ActsAsTenant.with_tenant(tenant) do
       create(:person, tenant:).tap do |person|
         handler.record_person(person.id, **ESPALIA, effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
-        handler.sync_person(person.id, **ESPALIA, effective_on: "2026-03-01", employment_status: "left", left_on:)
+        syncing_as = (-> { sent_by.(tenant) } if sent_by)
+        handler.sync_person(person.id, **ESPALIA, effective_on: "2026-03-01", employment_status: "left", left_on:, syncing_as:)
       end
     end
     [ tenant, person ]
@@ -36,7 +37,7 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
 
     result = travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
 
-    assert_equal({ tenant.id => { applied: 1, refused: 0, failed: 0 } }, result)
+    assert_equal({ tenant.id => { applied: 1, refused: 0, disconnected: 0, failed: 0 } }, result)
     assert_equal Date.new(2026, 3, 31), left_on(tenant, due)
     assert_equal Date.new(2026, 3, 1), left_on(tenant, later)
     assert_equal [ later.id ], ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.pluck(:person_id) }
@@ -62,6 +63,30 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
 
     travel_to(DUE) { assert_equal({ tenant.id => :skipped_while_sync_off }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now) }
     assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+  end
+
+  should "write a date the tenant's current HRIS account sent" do
+    tenant, person = tenant_holding(sent_by: :hris_connection_digest.to_proc)
+
+    result = travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+
+    assert_equal 1, result[tenant.id][:applied]
+    assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
+  end
+
+  should "drop as disconnected, not write, a date another HRIS account sent" do
+    tenant, person = tenant_holding(sent_by: :hris_connection_digest.to_proc)
+    tenant.update!(hris_credentials: tenant.hris_credentials.merge("api_token" => "another-account-token"))
+
+    result = travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+
+    assert_equal({ applied: 0, refused: 0, disconnected: 1, failed: 0 }, result[tenant.id])
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+    dropped = ActsAsTenant.with_tenant(tenant) do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id)).of_type(OrgGraph::Events::UpcomingLeavingDateDropped).to_a
+    end
+    assert_equal [ "disconnected" ], dropped.map { it.data[:reason] }
+    assert_empty ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.all }
   end
 
   should "write each tenant's dates on that tenant's own day" do
@@ -92,7 +117,7 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
       travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
     end
 
-    assert_equal({ applied: 0, refused: 1, failed: 0 }, result[tenant.id])
+    assert_equal({ applied: 0, refused: 1, disconnected: 0, failed: 0 }, result[tenant.id])
     assert_equal [ OrgGraph::ApplyUpcomingLeavingsJob::Refused ], reported
     assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
     assert_empty ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.all }
@@ -104,10 +129,10 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
     build = OrgGraph::CommandHandler.method(:new)
     flaky = lambda do |**options|
       build.call(**options).tap do |real|
-        real.define_singleton_method(:apply_upcoming_leaving) do |person_id, today:|
+        real.define_singleton_method(:apply_upcoming_leaving) do |person_id, **options|
           raise ActiveRecord::Deadlocked, "deadlock" if person_id == stuck.id
 
-          super(person_id, today:)
+          super(person_id, **options)
         end
       end
     end
@@ -117,8 +142,8 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
       OrgGraph::CommandHandler.stub(:new, flaky) { travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now } }
     end
 
-    assert_equal({ applied: 0, refused: 0, failed: 1 }, result[failing.id])
-    assert_equal({ applied: 1, refused: 0, failed: 0 }, result[other.id])
+    assert_equal({ applied: 0, refused: 0, disconnected: 0, failed: 1 }, result[failing.id])
+    assert_equal({ applied: 1, refused: 0, disconnected: 0, failed: 0 }, result[other.id])
     assert_equal [ ActiveRecord::Deadlocked ], reported
     assert_equal Date.new(2026, 3, 1), left_on(failing, stuck)
     assert_equal Date.new(2026, 3, 31), left_on(other, due)
@@ -133,7 +158,7 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
       end
       assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
 
-      assert_equal({ tenant.id => { applied: 1, refused: 0, failed: 0 } }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now)
+      assert_equal({ tenant.id => { applied: 1, refused: 0, disconnected: 0, failed: 0 } }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now)
     end
     assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
   end
@@ -186,7 +211,7 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
       end
       replay(tenant, OrgGraph::Projections::UpcomingLeavings)
 
-      assert_equal({ tenant.id => { applied: 1, refused: 0, failed: 0 } }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now)
+      assert_equal({ tenant.id => { applied: 1, refused: 0, disconnected: 0, failed: 0 } }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now)
     end
   end
 

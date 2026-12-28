@@ -61,7 +61,7 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
   def apply_due(tenant)
     today = tenant.today
     people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-    counts = { applied: 0, refused: 0, failed: 0 }
+    counts = { applied: 0, refused: 0, disconnected: 0, failed: 0 }
     OrgUpcomingLeaving.due(today).order(:left_on, :person_id).pluck(:person_id).each do |person_id|
       outcome = apply_one(people, tenant, person_id, today)
       counts[outcome] += 1 if outcome
@@ -71,7 +71,8 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
   end
 
   def apply_one(people, tenant, person_id, today)
-    outcome = OrgGraph::PeopleCutover.hold_off(tenant) { people.apply_upcoming_leaving(person_id, today:) }
+    connection_digest = tenant.hris_connection_digest
+    outcome = OrgGraph::PeopleCutover.hold_off(tenant) { people.apply_upcoming_leaving(person_id, today:, connection_digest:) }
     if outcome == :refused
       Rails.error.report(Refused.new, handled: true, severity: :warning,
                          context: { tenant_id: tenant.id, person_id:, job: self.class.name })

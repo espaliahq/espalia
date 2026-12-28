@@ -235,6 +235,10 @@ class Hris::BaseAdapter
 
   def syncing_as_began? = Tenant.where(id: tenant.id).lock("FOR KEY SHARE").first.hris_syncs_as?(@began_as)
 
+  # @return [String, false] the account this run reads, for an upcoming
+  #   leaving date to carry, or false once the settings it began with changed
+  def syncing_as_digest = syncing_as_began? && tenant.hris_connection_digest(account_of: @began_as)
+
   def brake_trips?(current_external_ids, turning_inactive, result)
     @confirmed_leavings = @confirmation_withdrawn = @leavings_written = @leavings_to_write = nil
     return false if current_external_ids.empty?

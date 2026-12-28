@@ -792,7 +792,10 @@ returning the person. It gives way to:
 - a return, a marking or the person being forgotten, each of which clears it.
 
 A sync records no upcoming date once the HRIS settings it began with have changed: it
-asks, under the tenant's lock, inside the person's transaction.
+asks, under the tenant's lock, inside the person's transaction. Each date it records carries
+the keyed digest of the HRIS account it ran under (`connection_digest`). On the date's day
+the job drops one another account sent, with reason `disconnected`, rather than write it;
+a date recorded before syncs carried the digest counts as the current account's.
 
 `OrgGraph::ApplyUpcomingLeavingsJob` runs hourly and writes each date on its tenant's own
 day (`Tenant#today`). It writes through `CommandHandler#apply_upcoming_leaving`, the same

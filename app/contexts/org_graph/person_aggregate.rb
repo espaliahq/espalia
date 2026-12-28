@@ -19,7 +19,6 @@ class OrgGraph::PersonAggregate
   PROVIDERS = (HrisConfig::PROVIDERS + %w[espalia]).freeze
   EMPLOYMENT_STATUSES = %w[pending employed left].freeze
   FORGETTING_REASONS = %w[retention request].freeze
-  UPCOMING_LEAVING_DROP_REASONS = %w[superseded refused].freeze
   # Where a leaving date worked out from a row came from, best evidence first.
   LEFT_ON_SOURCES = %w[hris_termination_date row_updated first_recorded].freeze
   FACT_KEYS = %i[title level manager_id cost_centre site country fte employment_type].freeze
@@ -637,15 +636,17 @@ class OrgGraph::PersonAggregate
   #   date the sync doesn't carry forward does
   # @param records_upcoming [Boolean] false when the sync no longer runs under
   #   the settings it began with, so it records no upcoming date
+  # @param connection_digest [String, nil] the HRIS account the sync runs
+  #   under, which an upcoming date it records carries
   def match_status(employment_status, provider:, effective_on:, started_on: nil, left_on: nil, left_on_refused: false,
-                   records_upcoming: true)
+                   records_upcoming: true, connection_digest: nil)
     raise "This person has been forgotten" if forgotten?
 
     today = normalize_date(effective_on, :effective_on)
     left_on = normalize_date(left_on, :left_on)
 
     if left? && employment_status.in?([ "left", "pending" ])
-      settle_leaving_date(left_on, provider:, today:, records_upcoming:) if left_on && settles_from?(employment_status, left_on, started_on, today)
+      settle_leaving_date(left_on, provider:, today:, records_upcoming:, connection_digest:) if left_on && settles_from?(employment_status, left_on, started_on, today)
       drop_upcoming_leaving(today, "superseded") if left_on_refused
     end
     return if employment_status == @employment_status
@@ -654,7 +655,7 @@ class OrgGraph::PersonAggregate
     when "pending" then nil
     when "left"
       leave_on_sync(left_on || today, provider:, today:)
-      settle_leaving_date(left_on, provider:, today:, records_upcoming:) if left? && left_on && left_on > today
+      settle_leaving_date(left_on, provider:, today:, records_upcoming:, connection_digest:) if left? && left_on && left_on > today
     when "employed"
       if @employment_status == "pending"
         return if started_on.blank? && @started_on && @started_on > today
@@ -685,13 +686,22 @@ class OrgGraph::PersonAggregate
   # @param today [Date, String] the tenant's day
   # @param provider_holds [Boolean] whether the upcoming date's provider still
   #   supplies this person's status, which only the command handler can read
-  # @return [Symbol, nil] :applied, :refused, or nil when no upcoming date is due
-  def apply_upcoming_leaving(today:, provider_holds: true)
+  # @param connection_digest [String, nil] the tenant's HRIS account now. A
+  #   date another account sent is dropped as disconnected; one that carries
+  #   no account counts as the current one's.
+  # @return [Symbol, nil] :applied, :refused, :disconnected, or nil when no upcoming date is due
+  def apply_upcoming_leaving(today:, provider_holds: true, connection_digest: nil)
     return if forgotten? || !left? || !@upcoming_leaving
 
     today = normalize_date(today, :effective_on)
     left_on = @upcoming_leaving[:left_on]
     return if left_on > today
+
+    sent_by = @upcoming_leaving[:connection_digest]
+    if sent_by && sent_by != connection_digest
+      drop_upcoming_leaving(today, "disconnected")
+      return :disconnected
+    end
 
     unless provider_holds && !before_start?(left_on) && !before_return?(left_on)
       drop_upcoming_leaving(today, "refused")
@@ -1003,14 +1013,15 @@ class OrgGraph::PersonAggregate
   # else the provider sends settles an upcoming date: a correction's `PersonLeft`
   # clears it, and a date the stream already holds, or one a floor ignores,
   # drops it. A sync that sends no date leaves the upcoming date standing.
-  def settle_leaving_date(left_on, provider:, today:, records_upcoming: true)
+  def settle_leaving_date(left_on, provider:, today:, records_upcoming: true, connection_digest: nil)
     floored = before_start?(left_on) || before_return?(left_on)
     if left_on > today && !floored
       return unless records_upcoming
-      return if @upcoming_leaving && @upcoming_leaving.values_at(:left_on, :provider) == [ left_on, provider ]
+      return if @upcoming_leaving && @upcoming_leaving.values_at(:left_on, :provider, :connection_digest) == [ left_on, provider, connection_digest ]
       return drop_upcoming_leaving(today, "superseded") if left_on == @left_on
 
-      return apply(OrgGraph::Events::UpcomingLeavingDateRecorded.new(data: provenance(provider, today).merge(left_on:)))
+      data = provenance(provider, today).merge(left_on:, connection_digest:).compact
+      return apply(OrgGraph::Events::UpcomingLeavingDateRecorded.new(data:))
     end
 
     correct_leaving_date(left_on, provider) unless floored || left_on > today
@@ -1344,7 +1355,7 @@ class OrgGraph::PersonAggregate
   end
 
   on OrgGraph::Events::UpcomingLeavingDateRecorded do |event|
-    @upcoming_leaving = event.data.slice(:left_on, :provider).merge(upcoming_since: event.data[:effective_on])
+    @upcoming_leaving = event.data.slice(:left_on, :provider, :connection_digest).merge(upcoming_since: event.data[:effective_on])
   end
 
   on OrgGraph::Events::UpcomingLeavingDateDropped do |_event|
