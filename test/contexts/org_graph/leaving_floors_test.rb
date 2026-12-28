@@ -115,6 +115,35 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
       assert_nil person.returned_on
     end
 
+    should "settle the start recorded in the time back to the one History shows once a leaving withdraws its return" do
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31") }
+
+      assert_equal Date.new(2025, 6, 1), person.recorded_start
+      assert_equal person.shown_start, person.recorded_start
+      assert_not person.left_before_held_start?
+    end
+
+    should "keep the withdrawn time back's start out of the next return" do
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-12-01")
+      end
+
+      assert_equal Date.new(2025, 6, 1), person.recorded_start
+      assert_not person.left_before_held_start?
+    end
+
+    should "bring the time back's start back with the return a later leaving restores" do
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31")
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-07-15")
+      end
+
+      assert_equal Date.new(2026, 6, 1), person.returned_on
+      assert_equal Date.new(2026, 7, 1), person.recorded_start
+      assert_equal person.shown_start, person.recorded_start
+    end
+
     should "hold a sync's leaving inside the time back at the leaving it holds, whatever start is recorded since" do
       as_tenant { OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-10-01", **ESPALIA, today: "2026-11-01") } }
       as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-09-01", employment_status: "left", left_on: "2026-06-15") }

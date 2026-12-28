@@ -1440,7 +1440,7 @@ class OrgGraph::PersonAggregate
       end
       if event_class == OrgGraph::Events::PersonReturned
         @returns.pop if replaces_return
-        cleared = replaces_return ? @return_ends.pop : { ends: ends_as_they_stand, touched: Set.new }
+        cleared = replaces_return ? @return_ends.pop : { ends: ends_as_they_stand, touched: Set.new, start_before: @started_on }
         # After a withdrawn return this follows the withdrawing leaving, later than History's, so refusals are only stricter.
         @returns << [ event.data[:effective_on], @left_on ]
         @return_ends << cleared
@@ -1465,7 +1465,7 @@ class OrgGraph::PersonAggregate
   end
 
   # A leaving dated before a return, or the day before it, withdraws that
-  # return. A later leaving dated on or after a withdrawn return brings it
+  # return, and the start recorded in its time back with it. A later leaving dated on or after a withdrawn return brings it
   # back, the last withdrawn first. A return since leaves it withdrawn. A
   # leaving dated before the one a withdrawn return followed corrects when
   # that absence began, so the return comes back following the latest one.
@@ -1473,7 +1473,11 @@ class OrgGraph::PersonAggregate
     left_on = @left_on.to_date
     going = @returns.each_index.select { @returns[it].first.to_date > left_on }
     if going.any?
-      going.sort_by { [ @returns[it].first.to_date, it ] }.reverse_each { withdraw_return(@returns[it], @return_ends[it]) }
+      going.sort_by { [ @returns[it].first.to_date, it ] }.reverse_each do
+        @return_ends[it][:kept_start] = @started_on
+        @started_on = @return_ends[it][:start_before]
+        withdraw_return(@returns[it], @return_ends[it])
+      end
       @returns, @return_ends = [ @returns, @return_ends ].map { |list| list.reject.with_index { |_, at| going.include?(at) } }
     else
       restore_return(*@withdrawn.pop) while @withdrawn.last && @withdrawn.last.first.first.to_date <= left_on
@@ -1514,6 +1518,7 @@ class OrgGraph::PersonAggregate
   # retirement caps since still takes that way back, for a change back to use.
   def restore_return(pair, cleared, restored)
     corrected_on = cleared.delete(:corrected_on)
+    @started_on = cleared.delete(:kept_start)
     @returns << (corrected_on ? [ pair.first, corrected_on ] : pair)
     @return_ends << cleared
     restored.each do |unit_id|
