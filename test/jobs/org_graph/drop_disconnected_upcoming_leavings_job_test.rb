@@ -76,6 +76,29 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
     assert_empty drops(fresh)
   end
 
+  should "report a person whose drop fails and still drop the rest" do
+    sam, ana = leaver, leaver
+    failing = [ sam.id, ana.id ].min
+    build = OrgGraph::CommandHandler.method(:new)
+    flaky = lambda do |**options|
+      build.call(**options).tap do |real|
+        real.define_singleton_method(:drop_disconnected_upcoming_leaving) do |person_id, **options|
+          raise ActiveRecord::Deadlocked, "deadlock" if person_id == failing
+
+          super(person_id, **options)
+        end
+      end
+    end
+    reported = []
+
+    Rails.error.stub(:report, ->(error, **) { reported << error.class }) do
+      OrgGraph::CommandHandler.stub(:new, flaky) { perform_enqueued_jobs { Tenant.find(@tenant.id).disconnect_hris! } }
+    end
+
+    assert_equal [ ActiveRecord::Deadlocked ], reported
+    assert_equal [ failing ], upcoming
+  end
+
   should "keep another provider's upcoming dates" do
     ana = leaver(provider: "espalia", syncing_as: nil)
 

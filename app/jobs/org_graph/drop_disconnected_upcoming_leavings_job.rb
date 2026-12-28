@@ -5,9 +5,12 @@
 # {Tenant#disconnect_hris!}), with reason `disconnected`. Queued after the
 # save commits. A date the current account sent stays, so a sync under the
 # new account that got there first keeps what it recorded, and a second run
-# finds nothing left to drop. Until this runs, the hourly job writes none of
-# them: it skips a tenant with no HRIS connected, and drops a date another
-# account sent ({OrgGraph::ApplyUpcomingLeavingsJob}).
+# finds nothing left to drop. Until this runs, the hourly job writes no date
+# that carries an account: it skips a tenant with no HRIS connected, and drops
+# a date another account sent ({OrgGraph::ApplyUpcomingLeavingsJob}). A date
+# recorded before dates carried an account counts as the current account's
+# there, so only this job drops it. One person who fails is reported, and the
+# rest still drop.
 #
 # @example
 #   OrgGraph::DropDisconnectedUpcomingLeavingsJob.perform_later(tenant, "hibob")
@@ -39,10 +42,20 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJob < ApplicationJob
 
   def drop_all(tenant, provider)
     people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+    connection_digest = tenant.hris_connection_digest
     OrgUpcomingLeaving.where(provider:).order(:person_id).pluck(:person_id).count do |person_id|
-      OrgGraph::PeopleCutover.hold_off(tenant) do
-        people.drop_disconnected_upcoming_leaving(person_id, provider:, today: tenant.today, connection_digest: tenant.hris_connection_digest)
-      end
+      drop_one(people, tenant, person_id, provider:, connection_digest:)
     end
+  end
+
+  def drop_one(people, tenant, person_id, provider:, connection_digest:)
+    OrgGraph::PeopleCutover.hold_off(tenant) do
+      people.drop_disconnected_upcoming_leaving(person_id, provider:, today: tenant.today, connection_digest:)
+    end
+  rescue ProjectionVersion::Rebuilding
+    raise
+  rescue => e
+    Rails.error.report(e, context: { tenant_id: tenant.id, person_id:, job: self.class.name })
+    false
   end
 end
