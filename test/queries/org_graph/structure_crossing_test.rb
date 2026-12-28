@@ -61,12 +61,20 @@ class OrgGraph::StructureCrossingTest < ActiveSupport::TestCase
                                                 conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
       @admin.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
     end
-    crossing = ->(on) { ActsAsTenant.with_tenant(@tenant) { OrgGraph::StructureCrossing.new(OrgUnit.find(@org[:platform]), @org[:checkout], on:).crosses? } }
+    asked = []
+    crossing = lambda do |on, may_change: ->(id) { asked << id }|
+      ActsAsTenant.with_tenant(@tenant) do
+        OrgGraph::StructureCrossing.new(OrgUnit.find(@org[:platform]), @org[:checkout], on:, may_change:).crosses?
+      end
+    end
 
     assert crossing.((Date.current - 8).iso8601)
+    assert_equal [ @org[:checkout] ], asked
     assert_not crossing.((Date.current - 3).iso8601)
     assert_not crossing.(nil)
     assert_not crossing.("not-a-date")
+    assert_not crossing.((Date.current - 8).iso8601, may_change: ->(_) { false }), "a caller who can't change it learns of no withdrawal"
+    assert_not crossing.((Date.current - 8).iso8601, may_change: nil)
   end
 
   should "leave a parent that isn't live to the move itself" do

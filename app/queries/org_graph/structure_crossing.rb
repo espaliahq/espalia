@@ -5,13 +5,18 @@
 # declare a structure, as {OrgGraph::UnitsOverview} does, and asks nothing
 # about the caller's rights: the command checks those. A move dated into a
 # structure that stood declared then and stands withdrawn today crosses too
-# ([#988](https://github.com/espaliahq/espalia/issues/988)), though today's tree shows no structure there.
+# ([#988](https://github.com/espaliahq/espalia/issues/988)), though today's tree shows no structure there, but
+# only for a caller who may change that structure: anyone else would learn of
+# the withdrawal from the step.
 class OrgGraph::StructureCrossing
   # @param unit [OrgUnit] a live unit
   # @param parent_id [String, nil] the new parent, nil for the top
   # @param on [String, nil] the move's date, nil for today
-  def initialize(unit, parent_id, on: nil)
+  # @param may_change [#call, nil] whether the caller may change the structure
+  #   a unit id declares; nil reads a structure withdrawn since as no crossing
+  def initialize(unit, parent_id, on: nil, may_change: nil)
     @unit = unit
+    @may_change = may_change
     @parent_id = parent_id.presence
     @parent_id = @parent_id.downcase if @parent_id.is_a?(String)
     @on = on.presence
@@ -29,10 +34,10 @@ class OrgGraph::StructureCrossing
 
   # Only a past date can reach a structure withdrawn since, so only one reads the structure stream.
   def joins_held_structure?
-    return false unless @parent_id && @on && @on < Tenant.today.iso8601
+    return false unless @may_change && @parent_id && @on && @on < Tenant.today.iso8601
 
     held, above = OrgGraph::Repository.new.load_structure.structures_held_across(@unit.id, @parent_id, @on)
-    held.present? && held != structure_left && live?(held, above)
+    held.present? && held != structure_left && live?(held, above) && @may_change.call(held)
   rescue ArgumentError # not a date: the move refuses it
     false
   end

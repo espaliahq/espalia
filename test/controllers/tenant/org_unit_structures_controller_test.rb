@@ -716,6 +716,44 @@ class Tenant::OrgUnitStructuresControllerTest < ActionDispatch::IntegrationTest
     end
   end
 
+  context "as Platform's owner, with no right to Checkout's structure" do
+    setup do
+      @owner_user = owner_user = create(:user)
+      withdrawn_since
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, user: owner_user, person: @org[:ada], role: :member)
+        OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                         .add_unit_owner(@org[:platform], @org[:ada].id, effective_on: "2026-01-01")
+      end
+      sign_out @admin_user
+      sign_in owner_user
+    end
+
+    should "get the plain move's refusal for a move dated into a structure since withdrawn, and learn nothing of it (#988)" do
+      on = (Date.current - 8).iso8601
+
+      patch tenant_org_unit_path(@org[:platform]), params: { effective_on: on, org_unit: { parent_id: @org[:checkout] } }
+      assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on:)
+      alert = flash[:drawer_alert]
+      follow_redirect!
+
+      [ alert.to_s, drawer.text ].each do |said|
+        assert_no_match(/withdrawn|Checkout's structure|Group/, said)
+      end
+      assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+    end
+
+    should "get the same from the move step's own write (#988)" do
+      on = (Date.current - 8).iso8601
+
+      post tenant_org_unit_structure_move_path(@org[:platform]), params: { parent_id: @org[:checkout], effective_on: on }
+
+      assert_redirected_to edit_tenant_org_unit_path(@org[:platform], on:)
+      assert_no_match(/withdrawn|Checkout's structure|Group/, flash[:drawer_alert].to_s)
+      assert_not_equal @org[:checkout], overview.unit(@org[:platform]).parent_id
+    end
+  end
+
   context "as a tenant member" do
     setup do
       sign_out @admin_user

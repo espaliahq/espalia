@@ -59,6 +59,14 @@ module OrgUnitDrawer
 
   def drawer_path = edit_tenant_org_unit_path(@unit, on: drawer_on, **comparison_params)
 
+  # Whether moving the unit beneath the parent on the drawer's date takes it
+  # into another structure. One withdrawn since counts only for a caller who
+  # may change it ({OrgGraph::StructureCrossing}).
+  def crosses_structures?(parent_id)
+    may_change = ->(unit_id) { policy(:org_graph).edit_structure_of?(OrgUnit.find_by(id: unit_id)) }
+    OrgGraph::StructureCrossing.new(@unit, parent_id, on: effective_on, may_change:).crosses?
+  end
+
   # The date a drawer step opens with: the one carried in, or today.
   def step_date = plain_param(:on) || effective_on || Tenant.today.iso8601
 

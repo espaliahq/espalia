@@ -72,7 +72,7 @@ class Tenant::OrgUnitStructureMovesController < ApplicationController
   def crosses?
     return true if parent_id.nil? || (effective_on.nil? && params[:effective_on].present?)
 
-    OrgGraph::StructureCrossing.new(@unit, parent_id, on: effective_on).crosses?
+    crosses_structures?(parent_id)
   end
 
   def plain_move
