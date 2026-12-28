@@ -34,7 +34,7 @@ class OrgGraph::Projections::UpcomingLeavings
       data = event.data
       if event.is_a?(OrgGraph::Events::UpcomingLeavingDateRecorded)
         OrgUpcomingLeaving.find_or_initialize_by(person_id: data[:person_id])
-                      .update!(left_on: data[:left_on], upcoming_since: data[:effective_on], provider: data[:provider])
+                      .update!(left_on: data[:left_on], upcoming_since: data[:upcoming_since] || data[:effective_on], provider: data[:provider])
       else
         OrgUpcomingLeaving.where(person_id: data[:person_id]).delete_all
       end

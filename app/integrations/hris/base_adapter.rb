@@ -412,23 +412,18 @@ class Hris::BaseAdapter
       events
     end
     # Only once the leaving commits, so one rolled back is never counted.
-    if left
-      leavings_written << person_id
-      HrisSyncIssue.clear_leaving_unwritten(person_id)
-    end
+    leavings_written << person_id if left
     written
   end
 
   # Takes a person off the leavings a run under the brake still has to write,
   # once the Org Graph holds them as left. A pass that writes nothing for them,
-  # as Pass 2c does for someone it never recorded, leaves them on.
+  # as Pass 2c does for someone it never recorded, leaves them on. Their row on
+  # the notice goes with the leaving itself ({OrgGraph::SyncHandlers::UnwrittenLeavingClear}).
   def leaving_written(person_id)
     return unless @leavings_to_write&.dig(1)&.include?(person_id)
 
-    return unless left_in_org_graph?(person_id)
-
-    @leavings_to_write[1].delete(person_id)
-    HrisSyncIssue.clear_leaving_unwritten(person_id)
+    @leavings_to_write[1].delete(person_id) if left_in_org_graph?(person_id)
   end
 
   def left_in_org_graph?(person_id) = OrgGraph::Repository.new.load_person(person_id).left?
@@ -494,19 +489,53 @@ class Hris::BaseAdapter
 
       HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held)
     end
+    drop_unwritten_left_since(unwritten)
   end
 
+  # The Org Graph's leaving handler can't delete a row this run hasn't yet
+  # committed, so a leaving in flight while the run records the rest would stay
+  # named. Once the rows commit, the run looks again under each person's stream
+  # lock, holding nothing else: a leaving holds that lock until it commits, so
+  # the look waits for it, and one that starts later finds the row and deletes
+  # it. Should one still slip by, the next sync records the list afresh.
+  def drop_unwritten_left_since(person_ids)
+    repository = OrgGraph::Repository.new
+    person_ids.each do |person_id|
+      ActiveRecord::Base.transaction do
+        repository.lock_person(person_id)
+        HrisSyncIssue.clear_leaving_unwritten(person_id) if left_in_org_graph?(person_id)
+      end
+    end
+  end
+
+  # A run that falls short names whom it couldn't mark as left beside the
+  # hold it leaves standing, once that hold carries its mark.
+  #
   # @return [Boolean] false when the confirmation was settled meanwhile, or the run is stale
   def settle_confirmed_leavings(confirmation, counts, written)
     settled = false
+    recorded = []
     while_syncing_as_began do
-      settled = if written == counts
-        confirmation.apply!(correlation_id: sync_correlation_id, counts:)
-      else
-        confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
-      end
+      next settled = confirmation.apply!(correlation_id: sync_correlation_id, counts:) if written == counts
+
+      settled = confirmation.fall_short!(correlation_id: sync_correlation_id, counts: written)
+      recorded = record_confirmed_leavings_unwritten(confirmation) if settled
     end
+    drop_unwritten_left_since(recorded)
     settled
+  end
+
+  # Only while the hold still reads as this shortfall left it: a sync that
+  # records it again since speaks for it instead.
+  #
+  # @return [Array<String>] the people it recorded
+  def record_confirmed_leavings_unwritten(confirmation)
+    held = HrisSyncIssue.where(kind: "leavings_held").order(:id).to_a
+    return [] unless held.one? && held.first.shortfall_of == confirmation.id
+
+    unwritten = @confirmed_leavings.last.values.flatten.uniq.reject { leavings_written.include?(it) || left_in_org_graph?(it) }
+    HrisSyncIssue.record_leavings_unwritten(provider: provider_name, person_ids: unwritten, as_seen: held.map { [ it.id, it.updated_at ] })
+    unwritten
   end
 
   def written_leavings(counts, people, written = leavings_written)
