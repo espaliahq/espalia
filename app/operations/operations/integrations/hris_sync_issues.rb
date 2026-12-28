@@ -39,9 +39,9 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "which names no one; integrations_confirm_hris_leavings takes both, and refuses a held_version " \
               "that no longer matches the hold. held_version is null when confirmable is false. " \
               "unwritten_leavings counts the people whose leaving a sync let through, as too few left " \
-              "for the brake to hold, and couldn't write, and names each by id and name, with the days a sync " \
-              "first and last couldn't write it; the hold stands until a sync writes them, and each clears once a sync does. " \
-              "These people are apart from the leavings a confirmation lets through. " \
+              "for the brake to hold or as an admin confirmed, and couldn't write, and names each by id and name, " \
+              "with the days a sync first and last couldn't write it; the hold stands until a sync writes them, " \
+              "and each clears once the Org Graph records that person as left, by a sync or otherwise. " \
               "confirmable is false when the HRIS returned nobody, when the hold was recorded before it " \
               "could be confirmed, or when a confirmed sync let it through and couldn't write all its " \
               "leavings. No admin can let such a hold through; in the last two cases the next sync " \

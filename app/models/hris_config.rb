@@ -43,8 +43,9 @@ class HrisConfig
   attribute :first_sync_stopped, :string
   attribute :first_sync_stopped_at, :datetime
 
-  # {#first_sync_stopped}: a cut-over refused, or the sync waited out its retries.
-  FIRST_SYNC_STOPS = %w[refused waited].freeze
+  # {#first_sync_stopped}: a cut-over refused, the sync waited out its
+  # retries, the HRIS refused its key, or it ended on any other error.
+  FIRST_SYNC_STOPS = %w[refused waited key_refused failed].freeze
 
   validates :provider, inclusion: { in: PROVIDERS }, allow_blank: true
   validates :first_sync_stopped, inclusion: { in: FIRST_SYNC_STOPS }, allow_nil: true

@@ -46,11 +46,12 @@
 #   agree, through syncs that stop returning them, and goes when they are
 #   forgotten or the HRIS is disconnected.
 # - +leaving_unwritten+: a sync let a person's leaving through, as too few
-#   left for the brake to hold, and couldn't write it while a hold stands
-#   ({Hris::BaseAdapter}). It names the person by id, one row per person, and
-#   says nothing of why. The last such sync's rows replace the ones before.
-#   They go with the hold, once a sync holds again, and when the person is
-#   forgotten.
+#   left for the brake to hold or as an admin confirmed, and couldn't write it
+#   while a hold stands ({Hris::BaseAdapter}). It names the person by id, one
+#   row per person, and says nothing of why. The last such sync's rows replace
+#   the ones before. They go with the hold, once a sync holds again, when the
+#   person is forgotten, and when the Org Graph records them leaving by any
+#   path ({OrgGraph::SyncHandlers::UnwrittenLeavingClear}).
 # Nothing projects these rows.
 #
 class HrisSyncIssue < ApplicationRecord
@@ -555,7 +556,8 @@ class HrisSyncIssue < ApplicationRecord
     end
   end
 
-  # @param person_id [String] a person being forgotten
+  # @param person_id [String] a person being forgotten, or one a sync recorded
+  #   whose leaving committed while it did
   # @return [void]
   def self.clear_leaving_unwritten(person_id) = where(kind: "leaving_unwritten", person_id:).delete_all
 
