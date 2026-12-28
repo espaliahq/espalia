@@ -180,21 +180,21 @@ class OrgGraph::CommandHandler
   #
   # @param person_id [String]
   # @param today [Date] the tenant's day
-  # @param connected_as [#call, nil] returns the tenant's HRIS account digest
-  #   now, asked once the person's stream is locked; see
-  #   {OrgGraph::PersonAggregate#apply_upcoming_leaving}
-  # @param writes [Boolean] false while the tenant's HRIS sync is off; see
-  #   {OrgGraph::PersonAggregate#apply_upcoming_leaving}
+  # @param connected_as [#call, nil] returns the tenant's HRIS account and
+  #   sync switch now ({Tenant::HrisSync}), asked once the person's stream is
+  #   locked, so a sync turned off mid-run writes nothing after; see
+  #   {OrgGraph::PersonAggregate#apply_upcoming_leaving}. Nil writes, with no account.
   # @return [Symbol, nil] :applied, :refused, :disconnected, or nil when no upcoming date was due
   # @raise [OrgGraph::Authorization::Refused] for any actor but the system
-  def apply_upcoming_leaving(person_id, today:, connected_as: nil, writes: true)
+  def apply_upcoming_leaving(person_id, today:, connected_as: nil)
     raise Refused, "Only the hourly job applies upcoming leaving dates" unless system?
 
     outcome = nil
     with_person(person_id, nil) do |person|
       upcoming = person.upcoming_leaving or next
 
-      outcome = person.apply_upcoming_leaving(today:, connection_digest: connected_as&.call, writes:,
+      sync = connected_as&.call
+      outcome = person.apply_upcoming_leaving(today:, connection_digest: sync&.connection_digest, writes: sync.nil? || sync.writes,
                                               provider_holds: provides?(person_id, upcoming[:provider], :employment_status))
     end
     outcome

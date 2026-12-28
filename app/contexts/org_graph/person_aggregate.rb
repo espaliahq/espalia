@@ -1094,7 +1094,7 @@ class OrgGraph::PersonAggregate
       return if holds_upcoming_leaving?(left_on, provider, connection_digest)
       return drop_upcoming_leaving(today, "superseded") if left_on == @left_on
 
-      data = provenance(provider, today).merge(left_on:, connection_digest:).compact
+      data = provenance(provider, today).merge(left_on:, connection_digest:, upcoming_since: restamped_since(left_on, provider)).compact
       return apply(OrgGraph::Events::UpcomingLeavingDateRecorded.new(data:))
     end
 
@@ -1102,13 +1102,17 @@ class OrgGraph::PersonAggregate
     drop_upcoming_leaving(today, "superseded")
   end
 
-  # A date recorded before dates carried a digest counts as the current
-  # account's, so recording it again would only move `upcoming_since`.
   def holds_upcoming_leaving?(left_on, provider, connection_digest)
-    return false unless @upcoming_leaving&.values_at(:left_on, :provider) == [ left_on, provider ]
-
-    [ nil, connection_digest ].include?(@upcoming_leaving[:connection_digest])
+    same_upcoming_leaving?(left_on, provider) && @upcoming_leaving[:connection_digest] == connection_digest
   end
+
+  # A date recorded before dates carried a digest, sent again under an
+  # account, is stamped with it and keeps the day it first arrived.
+  def restamped_since(left_on, provider)
+    @upcoming_leaving[:upcoming_since] if same_upcoming_leaving?(left_on, provider) && @upcoming_leaving[:connection_digest].nil?
+  end
+
+  def same_upcoming_leaving?(left_on, provider) = @upcoming_leaving&.values_at(:left_on, :provider) == [ left_on, provider ]
 
   def refuse_upcoming_leaving(today)
     drop_upcoming_leaving(today, "refused")
@@ -1448,7 +1452,8 @@ class OrgGraph::PersonAggregate
   end
 
   on OrgGraph::Events::UpcomingLeavingDateRecorded do |event|
-    @upcoming_leaving = event.data.slice(:left_on, :provider, :connection_digest).merge(upcoming_since: event.data[:effective_on])
+    @upcoming_leaving = event.data.slice(:left_on, :provider, :connection_digest)
+                                  .merge(upcoming_since: event.data[:upcoming_since] || event.data[:effective_on])
   end
 
   on OrgGraph::Events::UpcomingLeavingDateDropped do |_event|

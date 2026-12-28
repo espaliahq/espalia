@@ -57,6 +57,21 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
     end
   end
 
+  # Records someone in the Org Graph as employed under HiBob, so {#leave_in_org_graph} writes a real leaving.
+  def employ_in_org_graph(person)
+    ActsAsTenant.with_tenant(@tenant) do
+      system = OrgGraph::Authorization::SYSTEM
+      OrgGraph::StructureCommandHandler.new(actor: system).claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2026-01-01")
+      OrgGraph::CommandHandler.new(actor: system).sync_person(person.id, provider: "hibob", effective_on: "2026-11-01",
+                                                                         employment_status: "employed", started_on: "2025-06-01")
+    end
+  end
+
+  # @return [Integer] the events written
+  def leave_in_org_graph(person)
+    OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).record_absence(person.id, provider: "hibob", effective_on: "2026-12-01")
+  end
+
   # Ends a run the brake let through with these people's leavings refused and the rest written.
   def settle_refusing(*external_ids)
     refused = people(*external_ids).map(&:id)
@@ -639,17 +654,56 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
-    should "stop naming someone an earlier sync couldn't mark as left once one under the brake does, before it ends" do
-      ActsAsTenant.with_tenant(@tenant) do
-        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: people("syn-8", "syn-9").map(&:id), as_seen: HrisSyncIssue.leavings_held_seen)
-      end
+    should "stop counting someone among the leavings a run under the brake still has to write once the Org Graph holds them as left" do
       @adapter.instance_variable_set(:@leavings_to_write, [ @result, people("syn-8", "syn-9").map(&:id).to_set, nil ])
 
       ActsAsTenant.with_tenant(@tenant) do
         @adapter.stub(:left_in_org_graph?, true) { @adapter.send(:leaving_written, people("syn-8").sole.id) }
       end
 
-      assert_equal [ people("syn-9").sole.id ], unwritten_ids
+      assert_equal [ people("syn-9").sole.id ], @adapter.instance_variable_get(:@leavings_to_write)[1].to_a
+    end
+
+    should "not name someone under the brake whose leaving the Org Graph commits after the run first checks" do
+      late, still = people("syn-8", "syn-9").map(&:id)
+      checks = Hash.new(0)
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.instance_variable_set(:@leavings_to_write, [ @result, Set[late, still], HrisSyncIssue.leavings_held_seen ])
+        @adapter.stub(:left_in_org_graph?, ->(id) { id == late && (checks[id] += 1) > 1 }) do
+          @adapter.send(:clear_hold_once_leavings_written, @result)
+        end
+      end
+
+      assert_equal [ still ], unwritten_ids
+    end
+
+    should "look again under each person's stream lock once it has recorded whom it missed" do
+      late = people("syn-8").sole.id
+      statements = []
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.instance_variable_set(:@leavings_to_write, [ @result, Set[late], HrisSyncIssue.leavings_held_seen ])
+        subscriber = ActiveSupport::Notifications.subscribe("sql.active_record") { |*, payload| statements << payload[:sql] }
+        @adapter.send(:clear_hold_once_leavings_written, @result)
+        ActiveSupport::Notifications.unsubscribe(subscriber)
+      end
+
+      recorded = statements.rindex { it.start_with?("INSERT INTO \"hris_sync_issues\"") }
+      locked = statements.index { it.include?("pg_advisory_xact_lock(") }
+      assert locked, "takes the person's stream lock"
+      assert_operator recorded, :<, locked
+    end
+
+    should "stop naming someone who has left once the next sync records whom it missed" do
+      left, still = people("syn-8", "syn-9")
+      ActsAsTenant.with_tenant(@tenant) do
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ left.id, still.id ], as_seen: HrisSyncIssue.leavings_held_seen)
+        employ_in_org_graph(left)
+        leave_in_org_graph(left)
+        @adapter.instance_variable_set(:@leavings_to_write, [ @result, Set[left.id, still.id], HrisSyncIssue.leavings_held_seen ])
+        @adapter.send(:clear_hold_once_leavings_written, @result)
+      end
+
+      assert_equal [ still.id ], unwritten_ids
     end
 
     should "stop naming someone an earlier sync couldn't mark as left once this one does, before it settles" do
@@ -660,8 +714,9 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       assert_equal [ left_out.id ], unwritten_ids
 
       absent(%w[syn-0 syn-1 syn-2 syn-3])
+      employ_in_org_graph(left_out)
       ActsAsTenant.with_tenant(@tenant) do
-        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, left_out.id) { 1 } }
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, left_out.id) { leave_in_org_graph(left_out) } }
       end
 
       assert_empty unwritten_ids
@@ -675,13 +730,76 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       end
 
       absent(%w[syn-0 syn-1 syn-2 syn-3])
+      employ_in_org_graph(written)
       ActsAsTenant.with_tenant(@tenant) do
-        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, written.id) { 1 } }
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, written.id) { leave_in_org_graph(written) } }
         @adapter.send(:apply_confirmed_leavings, @result)
       end
 
       assert_equal "attempted", @confirmation.reload.outcome
-      assert_equal [ refused.id ], unwritten_ids
+      assert_equal people("syn-5", "syn-6", "syn-7", "syn-8", "syn-9").map(&:id).sort, unwritten_ids
+      assert_includes unwritten_ids, refused.id
+    end
+
+    should "name whom it couldn't mark as left when it falls short, beside the hold it marks" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      written = people("syn-4", "syn-5")
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { written.each { |person| @adapter.send(:write_confirmed_leaving, person.id) { 1 } } }
+        @adapter.send(:apply_confirmed_leavings, @result)
+      end
+
+      assert_equal [ "attempted", @confirmation.id ], [ @confirmation.reload.outcome, held_issue.shortfall_of ]
+      assert_equal people("syn-6", "syn-7", "syn-8", "syn-9").map(&:id).sort, unwritten_ids
+    end
+
+    should "not name someone whose leaving committed though their sync raised after it" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      committed = people("syn-6").sole.id
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, people("syn-4").sole.id) { 1 } }
+        @adapter.stub(:left_in_org_graph?, ->(id) { id == committed }) { @adapter.send(:apply_confirmed_leavings, @result) }
+      end
+
+      assert_equal people("syn-5", "syn-7", "syn-8", "syn-9").map(&:id).sort, unwritten_ids
+    end
+
+    should "not name someone the Org Graph records as left while it names whom it missed" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      left_since = people("syn-5").sole.id
+      checks = Hash.new(0)
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, people("syn-4").sole.id) { 1 } }
+        @adapter.stub(:left_in_org_graph?, ->(id) { id == left_since && (checks[id] += 1) > 1 }) { @adapter.send(:apply_confirmed_leavings, @result) }
+      end
+
+      assert_equal people("syn-6", "syn-7", "syn-8", "syn-9").map(&:id).sort, unwritten_ids
+    end
+
+    should "name nobody when another sync recorded the hold again before it fell short" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, people("syn-4").sole.id) { 1 } }
+        @adapter.stub(:settle_confirmed_leavings, lambda { |confirmation, _counts, written|
+          confirmation.fall_short!(correlation_id: "another", counts: written)
+          HrisSyncIssue.leavings_held.update!(counts: held_counts)
+          @adapter.send(:record_confirmed_leavings_unwritten, confirmation)
+          true
+        }) { @adapter.send(:apply_confirmed_leavings, @result) }
+      end
+
+      assert_empty unwritten_ids
+    end
+
+    should "name nobody when its confirmation was withdrawn during the run" do
+      absent(%w[syn-0 syn-1 syn-2 syn-3])
+      ActsAsTenant.with_tenant(@tenant) do
+        @adapter.stub(:left_in_this_run?, true) { @adapter.send(:write_confirmed_leaving, people("syn-4").sole.id) { 1 } }
+        HrisLeavingsConfirmation.void_pending!(reason: "operator")
+        @adapter.send(:apply_confirmed_leavings, @result)
+      end
+
+      assert_empty unwritten_ids
     end
 
     should "apply although the hold row carries more than the four counts" do

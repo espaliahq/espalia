@@ -11,7 +11,9 @@
 # For a tenant whose HRIS sync is off, or that has no HRIS connected, it
 # writes nothing: its dates wait, and the first run once the sync is on again
 # writes those due. It still drops a due date as refused once its provider no
-# longer supplies the person's status.
+# longer supplies the person's status. It reads the switch for each person,
+# once their stream is locked, so a sync turned off mid-run writes nothing
+# after.
 #
 # It finds the dates from `org_upcoming_leavings`, so a tenant is skipped while
 # that table, the structure or any projection a leaving writes is rebuilt, and
@@ -50,7 +52,7 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
 
     writes = tenant.hris_config.configured?(tenant)
     counts = ActsAsTenant.with_tenant(tenant) do
-      ProjectionVersion.unless_rebuilding(*REFUSED_WHILE_REBUILDING) { apply_due(tenant, writes:) }
+      ProjectionVersion.unless_rebuilding(*REFUSED_WHILE_REBUILDING) { apply_due(tenant) }
     end
     writes ? counts : skipped(tenant, :skipped_while_sync_off)
   rescue ProjectionVersion::Rebuilding
@@ -61,21 +63,21 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
     :failed
   end
 
-  def apply_due(tenant, writes:)
+  def apply_due(tenant)
     today = tenant.today
     people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     counts = { applied: 0, refused: 0, disconnected: 0, failed: 0 }
     OrgUpcomingLeaving.due(today).order(:left_on, :person_id).pluck(:person_id).each do |person_id|
-      outcome = apply_one(people, tenant, person_id, today, writes:)
+      outcome = apply_one(people, tenant, person_id, today)
       counts[outcome] += 1 if outcome
     end
     Rails.logger.info("[OrgGraph::ApplyUpcomingLeavings] tenant=#{tenant.id} " + counts.map { "#{_1}=#{_2}" }.join(" "))
     counts
   end
 
-  def apply_one(people, tenant, person_id, today, writes:)
-    connected_as = -> { tenant.saved_hris_connection_digest }
-    outcome = OrgGraph::PeopleCutover.hold_off(tenant) { people.apply_upcoming_leaving(person_id, today:, connected_as:, writes:) }
+  def apply_one(people, tenant, person_id, today)
+    connected_as = -> { tenant.saved_hris_sync }
+    outcome = OrgGraph::PeopleCutover.hold_off(tenant) { people.apply_upcoming_leaving(person_id, today:, connected_as:) }
     if outcome == :refused
       Rails.error.report(Refused.new, handled: true, severity: :warning,
                          context: { tenant_id: tenant.id, person_id:, job: self.class.name })
