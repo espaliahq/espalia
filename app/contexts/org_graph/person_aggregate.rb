@@ -857,16 +857,26 @@ class OrgGraph::PersonAggregate
     end
   end
 
-  def touch_return_ends(units) = [ *@return_ends, *@withdrawn.map { it[1] } ].each { it[:touched].merge(units) }
+  def touch_return_ends(units) = return_ends_held.each { it[:touched].merge(units) }
 
-  def untouch_withdrawn_ends(units) = @withdrawn.each { it[1][:touched].subtract(units) }
+  # A retirement's cap marks its unit by the cap's own event, so that cap's
+  # change back can take its mark away and leave any other.
+  def mark_capped(unit_id, cap_id) = return_ends_held.each { (it[:capped] ||= {})[cap_id] = unit_id }
+
+  def unmark_capped(cap_id) = return_ends_held.each { it[:capped]&.delete(cap_id) }
+
+  def capped?(cap_id) = cap_id.present? && return_ends_held.any? { it[:capped]&.key?(cap_id) }
+
+  def return_ends_held = [ *@return_ends, *@withdrawn.map { it[1] } ]
+
+  def marked_units(cleared) = cleared[:touched] | (cleared[:capped] || {}).values
 
   # The leaving a withdrawn return followed binds a correction only while
   # one of the ends it made couldn't be restored, as that end won't move,
   # and never once a leaving has stood before it.
   def withdrawn_floor
     @withdrawn.filter_map do |pair, cleared, _|
-      pair.last&.to_date if !cleared[:passed] && cleared[:touched].intersect?(cleared[:ends].keys)
+      pair.last&.to_date if !cleared[:passed] && marked_units(cleared).intersect?(cleared[:ends].keys)
     end.max
   end
 
@@ -1261,7 +1271,7 @@ class OrgGraph::PersonAggregate
   # a unit has changed since. Those this leaving restores stay where they
   # are: History still dates the absence from the leaving the return followed.
   def withdraw_return(pair, cleared)
-    restored = cleared[:ends].except(*cleared[:touched])
+    restored = cleared[:ends].except(*marked_units(cleared))
     @leaving_ends.merge!(restored)
     @held_ends |= restored.keys
     cleared.delete(:passed)
@@ -1286,7 +1296,7 @@ class OrgGraph::PersonAggregate
     @return_ends << cleared
     restored.each do |unit_id|
       held = @leaving_ends.delete(unit_id)
-      next unless held && (cleared[:touched].exclude?(unit_id) || cap_pair(unit_id)[:capped_by_id])
+      next unless held && (marked_units(cleared).exclude?(unit_id) || cap_pair(unit_id)[:capped_by_id])
       next cleared[:ends][unit_id] = held.merge(cleared_on: cap_pair(unit_id)[:uncapped_on]&.to_s || @membership_ends[unit_id]) if corrected_on
 
       on = cleared.dig(:ends, unit_id, :cleared_on) || [ pair.last.to_s, held[:last_change] ].max
@@ -1355,13 +1365,18 @@ class OrgGraph::PersonAggregate
       # A retirement's cap, or its change back, isn't the leaving's to undo. A
       # leaving's own move a retirement holds back carries a cap too, but
       # never moves the end earlier, as a cap does. A change back that hands
-      # the end back to the leaving holding it leaves it the leaving's, and
-      # takes back the mark its cap left on the returns a leaving withdrew.
+      # the end back to the leaving holding it, or to what a return cleared,
+      # leaves it so, and takes away the mark that retirement's cap made.
       retirement_cap = event.data[:capped_by_id] && event.data[:effective_on].to_s < event.data[:was_on].to_s
       @leaving_cap_ids << event.event_id if event.data[:capped_by_id] && !retirement_cap
-      lifts_to_leaving = @leaving_cap_ids.include?(event.data[:changed_back_id]) || @leaving_ends.key?(event.data[:unit_id])
-      touch_return_ends(units) if retirement_cap || (event.data[:changed_back_id] && !lifts_to_leaving)
-      untouch_withdrawn_ends(units) if event.data[:changed_back_id] && lifts_to_leaving
+      changed_back = event.data[:changed_back_id]
+      lifts_to_leaving = @leaving_cap_ids.include?(changed_back) || @leaving_ends.key?(event.data[:unit_id]) || capped?(changed_back)
+      if retirement_cap
+        mark_capped(event.data[:unit_id], event.event_id)
+      elsif changed_back && !lifts_to_leaving
+        touch_return_ends(units)
+      end
+      unmark_capped(changed_back) if changed_back && lifts_to_leaving
       return
     end
 
