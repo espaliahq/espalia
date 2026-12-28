@@ -95,6 +95,19 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_not_includes log, "same as on the branch it merges into"
     end
 
+    should "fail a duplicate bump made while moving in a projection git can't follow" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "an old home")
+      git("rm", "-q", "lib/thing.rb")
+      moved = commit("move it and bump", "app/contexts/x/projections/moved.rb" => 5)
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+      assert_not_includes log, "same as on the branch it merges into"
+    end
+
     should "fail a duplicate bump hidden among changes a merged branch undid" do
       bump = commit("bump", PROJECTION => 5)
       git("checkout", "-q", "-b", "other", @root)

@@ -25,8 +25,11 @@ for commit in "$@"; do
   parents=$(git rev-list --parents -n 1 "$commit")
   [ "$(wc -w <<< "$parents")" -eq 2 ] || continue
   changed=$(git diff --name-only -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)
-  # A file renamed into place was not created by the PR, so it can't pass as one.
-  renamed=$(git diff --name-status -M --diff-filter=R "$commit^" "$commit" -- app/contexts | cut -f 3)
+  # A commit that also deletes a file with a CODE_VERSION may have moved it, so what it adds isn't new.
+  moved_from=""
+  while IFS= read -r gone; do
+    [ -n "$gone" ] && [ -n "$(version_at "$commit^" "$gone")" ] && moved_from=yes && break
+  done <<< "$(git diff --name-only --no-renames --diff-filter=D "$commit^" "$commit")"
   while IFS= read -r file; do
     # A commit that moves the line or adds a comment to it, keeping its value, changes nothing.
     [ -n "$file" ] || continue
@@ -35,7 +38,7 @@ for commit in "$@"; do
     if [ -z "$before" ] || [ -z "$after" ] || [ "$before" != "$after" ]; then files+=("$file"); fi
     if git cat-file -e "$commit^:$file" 2> /dev/null && { [ -z "$before" ] || [ -z "$after" ] || [ "$before" != "$after" ]; }; then
       moves+=("$file ${before:-?}>${after:-?}")
-    elif grep -qxF "$file" <<< "$renamed"; then
+    elif [ -n "$moved_from" ]; then
       moves+=("$file ?>?")
     fi
   done <<< "$changed"
