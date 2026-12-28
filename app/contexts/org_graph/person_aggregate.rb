@@ -1285,7 +1285,7 @@ class OrgGraph::PersonAggregate
     restored.each do |unit_id|
       held = @leaving_ends.delete(unit_id)
       next unless held && (cleared[:touched].exclude?(unit_id) || cap_pair(unit_id)[:capped_by_id])
-      next cleared[:ends][unit_id] = held.merge(cleared_on: @membership_ends[unit_id]) if corrected_on
+      next cleared[:ends][unit_id] = held.merge(cleared_on: cap_pair(unit_id)[:uncapped_on]&.to_s || @membership_ends[unit_id]) if corrected_on
 
       on = cleared.dig(:ends, unit_id, :cleared_on) || [ pair.last.to_s, held[:last_change] ].max
       @ends_to_return[unit_id] = { on:, provider: held[:provider] }
