@@ -34,19 +34,19 @@ class BundlerAuditGateTest < ActiveSupport::TestCase
     Bundler::Audit::Results::UnpatchedGem.new(GemStub.new(name, Gem::Version.new("1.0")), advisory)
   end
 
-  def run_gate(results, dev_only: Set["lookbook_only"], annotate: false)
+  def run_gate(results, unshipped: Set["lookbook_only"], annotate: false)
     out = StringIO.new
-    status = BundlerAuditGate.new(results:, dev_only:, out:, annotate:).call
+    status = BundlerAuditGate.new(results:, unshipped:, out:, annotate:).call
     [ status, out.string ]
   end
 
   context "classifying findings" do
-    should "warn and pass on an advisory for a development only gem" do
+    should "warn and pass on an advisory for a gem the image leaves out" do
       status, output = run_gate([ unpatched("lookbook_only") ])
 
       assert_equal 0, status
       assert_match(/^WARN .*lookbook_only 1\.0: CVE-2099-0001/, output)
-      assert_equal "bundler-audit: 0 failing (shipped), 1 warning (development only)", output.lines.last.chomp
+      assert_equal "bundler-audit: 0 failing (shipped), 1 warning (not shipped)", output.lines.last.chomp
     end
 
     should "fail on an advisory for a production gem, at any severity" do
@@ -55,7 +55,7 @@ class BundlerAuditGateTest < ActiveSupport::TestCase
 
       assert_equal 1, status
       assert_match(/^FAIL: rails 1\.0/, output)
-      assert_equal "bundler-audit: 1 failing (shipped), 1 warning (development only)", output.lines.last.chomp
+      assert_equal "bundler-audit: 1 failing (shipped), 1 warning (not shipped)", output.lines.last.chomp
     end
 
     should "fail on an insecure gem source" do
@@ -96,12 +96,12 @@ class BundlerAuditGateTest < ActiveSupport::TestCase
     should "count a gem a production gem depends on as production, whatever its Gemfile group" do
       definition = DefinitionStub.new(shipped: %w[rails nokogiri], all: %w[rails nokogiri lookbook css_parser])
 
-      assert_equal Set["lookbook", "css_parser"], BundlerAuditGate.dev_only_gems(definition)
+      assert_equal Set["lookbook", "css_parser"], BundlerAuditGate.unshipped_gems(definition)
     end
 
     should "treat an unplaceable gem as production" do
       definition = DefinitionStub.new(shipped: %w[rails], all: %w[rails lookbook])
-      status, = run_gate([ unpatched("other_platform_gem") ], dev_only: BundlerAuditGate.dev_only_gems(definition))
+      status, = run_gate([ unpatched("other_platform_gem") ], unshipped: BundlerAuditGate.unshipped_gems(definition))
 
       assert_equal 1, status
     end
@@ -112,30 +112,34 @@ class BundlerAuditGateTest < ActiveSupport::TestCase
       def broken.specs_for(_groups) = raise(Bundler::GemNotFound, "boom")
       out = StringIO.new
 
-      assert_empty BundlerAuditGate.dev_only_gems(broken, out:)
+      assert_empty BundlerAuditGate.unshipped_gems(broken, out:)
       assert_match(/Could not read the gem groups \(Bundler::GemNotFound\); every advisory counts as production/, out.string)
     end
 
-    should "count the test group as shipped, since the image installs it" do
-      definition = DefinitionStub.new(shipped: %w[rails capybara], all: %w[rails capybara lookbook])
+    should "count the test group as unshipped, since the image leaves it out" do
+      definition = DefinitionStub.new(shipped: %w[rails], all: %w[rails capybara lookbook])
 
-      assert_equal Set["lookbook"], BundlerAuditGate.dev_only_gems(definition)
-      assert_equal %i[default production test], definition.asked_for
+      assert_equal Set["capybara", "lookbook"], BundlerAuditGate.unshipped_gems(definition)
+      assert_equal %i[default production], definition.asked_for
     end
 
-    should "leave out of the image exactly the groups the gate warns on" do
-      bundle_without = Rails.root.join("Dockerfile").read[/BUNDLE_WITHOUT="([^"]*)"/, 1]
+    should "leave out of every production build exactly the groups the gate warns on" do
+      dockerfile = Rails.root.join("Dockerfile").read[/BUNDLE_WITHOUT="([^"]*)"/, 1]
+      build_script = Rails.root.join("bin/render-build").read[/^bundle config set --local without "([^"]*)"$/, 1]
 
-      assert_equal BundlerAuditGate::UNSHIPPED_GROUPS, bundle_without.split(/[:\s]+/).map(&:to_sym)
+      { "Dockerfile" => dockerfile, "bin/render-build" => build_script }.each do |file, groups|
+        assert groups, "#{file} names no groups to leave out"
+        assert_equal BundlerAuditGate::UNSHIPPED_GROUPS, groups.split(/[:\s]+/).map(&:to_sym), file
+      end
     end
 
-    should "place today's lockfile: css_parser is development only; phlex and capybara ship" do
-      dev_only = BundlerAuditGate.dev_only_gems(Bundler.definition, out: StringIO.new)
+    should "place today's lockfile: css_parser and capybara stay out; phlex and rails ship" do
+      unshipped = BundlerAuditGate.unshipped_gems(Bundler.definition, out: StringIO.new)
 
-      assert_includes dev_only, "css_parser"
-      assert_not_includes dev_only, "phlex"
-      assert_not_includes dev_only, "rails"
-      assert_not_includes dev_only, "capybara"
+      assert_includes unshipped, "css_parser"
+      assert_not_includes unshipped, "phlex"
+      assert_not_includes unshipped, "rails"
+      assert_includes unshipped, "capybara"
     end
   end
 

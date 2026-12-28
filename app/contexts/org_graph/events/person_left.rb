@@ -14,6 +14,7 @@
 #   @option data [String, nil] :plan_change_id the plan change it was applied from
 #   @option data [String, nil] :marked_by_id person_id of whoever marked it in Espalia, absent when a provider supplied it
 #   @option data [String, nil] :marked_by_user_id the account that marked it in Espalia, when it had no person
+#   @option data [String, nil] :upcoming_since ISO date of the sync that sent this date early, when it arrived early ({OrgGraph::Events::UpcomingLeavingDateRecorded})
 #
 class OrgGraph::Events::PersonLeft < RubyEventStore::Event
 end
