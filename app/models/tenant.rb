@@ -650,7 +650,9 @@ class Tenant < ApplicationRecord
   def saved_hris_connection_digest = saved_hris_sync.connection_digest
 
   # {#saved_hris_connection_digest}, with whether the HRIS sync is on
-  # ({HrisConfig#configured?}), from the same read of the saved row.
+  # ({HrisConfig#configured?}), from the same read of the saved row. Both
+  # settings saves ({#update_hris!}, {#disconnect_hris!}) hold the row
+  # FOR UPDATE, so this read waits for one in flight.
   #
   # @return [HrisSync]
   def saved_hris_sync
