@@ -118,6 +118,27 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
     assert rights.root_choice?
   end
 
+  should "allow a move dated into a structure since withdrawn only with the right to change it and the one it leaves (#988)" do
+    group = SecureRandom.uuid_v7
+    as_tenant do
+      handler = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person))
+      handler.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                 conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+      handler.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
+    end
+    checkout = as_tenant { OrgUnit.find(@org[:checkout]) }
+
+    assert rights_for(@org[:platform]).conversion_parent?(checkout, @org[:checkout])
+    payments = as_tenant { OrgUnit.find(@org[:payments]) }
+    assert_not rights_for(@org[:checkout]).conversion_parent?(payments, @org[:checkout]), "a unit beneath the one it moves"
+    [ [ ->(unit) { unit.nil? }, "the one it leaves" ], [ ->(unit) { unit.present? }, "the one it joins" ] ].each do |right, missing|
+      rights = rights_for(@org[:platform])
+      rights.instance_variable_get(:@policy).stub(:edit_structure_of?, right) do
+        assert_not rights.conversion_parent?(checkout, @org[:checkout]), "Allowed a move without the right to change #{missing}"
+      end
+    end
+  end
+
   context "with a unit's own structure (#494)" do
     setup do
       group = SecureRandom.uuid_v7
