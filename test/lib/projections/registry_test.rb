@@ -67,6 +67,7 @@ class Projections::RegistryTest < ActiveSupport::TestCase
         PersonDevelopment::SyncHandlers::ForgottenRequesteeSync,
         OrgGraph::SyncHandlers::LeaverMcpAccess,
         OrgGraph::SyncHandlers::PersonDevelopmentFeed,
+        OrgGraph::SyncHandlers::UnwrittenLeavingClear,
         FeedbackExchange::AssignmentRetry
       ]
       assert_empty(Projections::Registry.classes & forbidden)
