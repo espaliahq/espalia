@@ -33,8 +33,12 @@ for commit in "$@"; do
   [ "$(git rev-list --parents -n 1 "$commit" | wc -w)" -eq 2 ] && commits+=("$commit")
 done
 
-added=$(for commit in ${commits[@]+"${commits[@]}"}; do git diff --name-only --no-renames --diff-filter=A "$commit^" "$commit"; done)
-fork=$(git merge-base "$base" "$head" || true)
+added=""
+for commit in ${commits[@]+"${commits[@]}"}; do
+  names_added=$(git diff --name-only --no-renames --diff-filter=A "$commit^" "$commit")
+  added+="$names_added"$'\n'
+done
+fork=$(git merge-base "$base" "$head") || { status=$?; [ "$status" -eq 1 ] || exit "$status"; fork=""; }
 
 only_bumps() {
   git diff --no-color --no-ext-diff --no-textconv --text --no-renames -U0 "$1^" "$1" -- "$2" | awk '
@@ -52,25 +56,33 @@ only_bumps() {
 # A file the PR itself added moves nothing main holds; if main holds it too, from BASE or where the
 # PR forked, only a change that swaps CODE_VERSION lines one for one is let through.
 moved=""
+names=$(mktemp)
+blob=$(mktemp)
+trap 'rm -f "$names" "$blob"' EXIT
 for commit in ${commits[@]+"${commits[@]}"}; do
+  git diff -z --name-only --no-renames "$commit^" "$commit" > "$names"
   while IFS= read -r -d '' file; do
-    git grep -q -e '^[[:space:]]*CODE_VERSION = ' "$commit^" -- "$file" 2> /dev/null || continue
+    entry=$(git ls-tree "$commit^" -- "$file")
+    [ -n "$entry" ] || continue
+    git cat-file blob "$commit^:$file" > "$blob"
+    grep -q '^[[:space:]]*CODE_VERSION = ' "$blob" || continue
     if ! grep -qxF "$file" <<< "$added"; then
       moved=yes
     elif git cat-file -e "$base:$file" 2> /dev/null ||
       { [ -n "$fork" ] && git cat-file -e "$fork:$file" 2> /dev/null; }; then
       only_bumps "$commit" "$file" || moved=yes
     fi
-  done < <(git diff -z --name-only --no-renames "$commit^" "$commit")
+  done < "$names"
 done
 
 files=()
 moves=()
 created=()
 for commit in ${commits[@]+"${commits[@]}"}; do
+  new_files=$(git diff --name-only --no-renames --diff-filter=A "$commit^" "$commit" -- app/contexts)
   while IFS= read -r file; do
     [ -n "$file" ] && created+=("$file")
-  done <<< "$(git diff --name-only --no-renames --diff-filter=A "$commit^" "$commit" -- app/contexts)"
+  done <<< "$new_files"
 done
 for commit in ${commits[@]+"${commits[@]}"}; do
   changed=$(git diff --name-only --no-renames -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)

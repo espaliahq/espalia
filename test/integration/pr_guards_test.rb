@@ -284,6 +284,21 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_not status.success?, log
     end
 
+    should "fail when it cannot read a file a PR commit changed" do
+      FileUtils.mkdir_p("#{@repo}/lib")
+      File.write("#{@repo}/lib/thing.rb", "class Thing\n  CODE_VERSION = 4\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "a projection")
+      blob = git("rev-parse", "HEAD:lib/thing.rb")
+      File.delete("#{@repo}/lib/thing.rb")
+      git("add", "-A")
+      moved = commit("move it out and bump", "app/contexts/x/projections/moved.rb" => 5)
+      File.delete("#{@repo}/.git/objects/#{blob[0, 2]}/#{blob[2..]}")
+
+      log, status = check(moved, moved, moved)
+      assert_not status.success?, log
+    end
+
     should "fail a duplicate bump to a second CODE_VERSION in a file" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\nend\nclass Other\n  CODE_VERSION = 7\nend\n")
       git("commit", "-qam", "a second class")
