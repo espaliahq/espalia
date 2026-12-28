@@ -63,7 +63,20 @@ class PrGuardsTest < ActiveSupport::TestCase
 
       log, status = check(@root, revert, revert, bump)
       assert status.success?, log
-      assert_includes log, "CODE_VERSION back at 4"
+      assert_includes log, "CODE_VERSION left where the PR found it"
+    end
+
+    should "pass a PR that bumps and sets back a CODE_VERSION after merging a main that bumped it" do
+      bump = commit("bump", PROJECTION => 5)
+      revert = commit("set it back", PROJECTION => 4)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", "-X", "theirs", main)
+      merged = git("rev-parse", "HEAD")
+
+      log, status = check(main, merged, revert, bump)
+      assert status.success?, log
     end
 
     should "pass a PR that only re-indents a CODE_VERSION line" do

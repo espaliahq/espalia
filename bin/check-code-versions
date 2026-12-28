@@ -4,8 +4,7 @@
 # For every projection whose CODE_VERSION line one of COMMITs changes, the value at HEAD must
 # be above the value at BASE. COMMITs are the PR's own; comparing values, not diffs, catches
 # two PRs that both take 4 to 5, where the second one's merge leaves the line untouched. A file
-# whose value at HEAD is the one it had before the PR's first commit to touch the line has no
-# net change and is skipped.
+# the PR's own commits leave at the value they found has no net change and is skipped.
 set -euo pipefail
 
 base=$(git rev-parse --verify "$1^{commit}")
@@ -14,14 +13,23 @@ shift 2
 
 version_at() { git show "$1:$2" | sed -n 's/^[[:space:]]*CODE_VERSION = \([0-9][0-9]*\)[[:space:]]*\(#.*\)\{0,1\}$/\1/p' | head -n 1; }
 
+# The PR's net change to a file's line: the value before its first commit to touch the line,
+# against the value at its last, so a merge of main's newer value doesn't count as the PR's.
 unchanged_since_first_touch() {
-  local before="${first[$1]}^"
-  git cat-file -e "$before:$1" 2> /dev/null || return 1
-  [ "$(version_at "$before" "$1")" = "$2" ]
+  local first="" last="" entry commit
+  for entry in "${touches[@]}"; do
+    [ "${entry% *}" = "$1" ] || continue
+    commit=${entry##* }
+    if [ -z "$first" ] || git merge-base --is-ancestor "$commit" "$first"; then first=$commit; fi
+    if [ -z "$last" ] || git merge-base --is-ancestor "$last" "$commit"; then last=$commit; fi
+  done
+  git cat-file -e "$first^:$1" 2> /dev/null || return 1
+  git cat-file -e "$last:$1" 2> /dev/null || return 1
+  [ "$(version_at "$first^" "$1")" = "$(version_at "$last" "$1")" ]
 }
 
 files=()
-declare -A first
+touches=()
 for commit in "$@"; do
   git rev-parse --quiet --verify "$commit^{commit}" > /dev/null || { echo "::error::Could not read commit $commit."; exit 1; }
   parents=$(git rev-list --parents -n 1 "$commit")
@@ -30,7 +38,7 @@ for commit in "$@"; do
   while IFS= read -r file; do
     [ -n "$file" ] || continue
     files+=("$file")
-    if [ -z "${first[$file]:-}" ] || git merge-base --is-ancestor "$commit" "${first[$file]}"; then first[$file]=$commit; fi
+    touches+=("$file $commit")
   done <<< "$changed"
 done
 
@@ -47,8 +55,8 @@ for file in $(printf '%s\n' "${files[@]}" | sort -u); do
   elif [ -z "$now" ]; then
     echo "::error file=$file::Could not read CODE_VERSION in $file."
     status=1
-  elif unchanged_since_first_touch "$file" "$now"; then
-    echo "$file: CODE_VERSION back at $now, as before the PR touched it"
+  elif unchanged_since_first_touch "$file"; then
+    echo "$file: CODE_VERSION left where the PR found it"
   elif [ "$now" -le "$was" ]; then
     echo "::error file=$file::$file changes CODE_VERSION, but it is $now here and $was on the branch it merges into. Take the next number above $was."
     status=1
