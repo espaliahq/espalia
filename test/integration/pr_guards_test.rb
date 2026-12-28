@@ -483,6 +483,17 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "Could not read CODE_VERSION in app/contexts/x/projections/odd.rb"
     end
 
+    should "fail a PR that adds two classes with a CODE_VERSION to a projection file that had none" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\nend\n")
+      git("commit", "-qam", "no version yet")
+      bare = git("rev-parse", "HEAD")
+      added = classes("two classes", "Thing" => 1, "Other" => 1)
+
+      log, status = check(bare, added, added)
+      assert_not status.success?, log
+      assert_includes log, "thing.rb holds 2 CODE_VERSION lines. Give each projection class with a CODE_VERSION its own file."
+    end
+
     should "pass a PR that repairs a CODE_VERSION the branch's copy cannot read" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 1_0\nend\n")
       git("commit", "-qam", "odd literal")

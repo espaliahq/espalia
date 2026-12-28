@@ -192,13 +192,18 @@ while IFS= read -r -d '' file; do
     continue
   fi
   # A value the branch's copy won't give up reads as none, so a PR that repairs it can pass.
+  IFS=, read -r -a after <<< "$values"
+  count=${#after[@]}
   if [ -z "$was" ] || [ "$was" = "?" ]; then
-    echo "$file: CODE_VERSION added at ${values%,}"
+    if [ "$count" -gt 1 ]; then
+      echo "::error file=$file::$file holds $count CODE_VERSION lines. Give each projection class with a CODE_VERSION its own file."
+      status=1
+    else
+      echo "$file: CODE_VERSION added at ${values%,}"
+    fi
     continue
   fi
   IFS=, read -r -a before <<< "$was"
-  IFS=, read -r -a after <<< "$values"
-  count=${#after[@]}
   if [ "$count" -gt "${#before[@]}" ]; then
     echo "::error file=$file::$file holds $count CODE_VERSION lines here and ${#before[@]} on the branch it merges into. Give each projection class with a CODE_VERSION its own file."
     status=1
