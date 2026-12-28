@@ -859,6 +859,8 @@ class OrgGraph::PersonAggregate
 
   def touch_return_ends(units) = [ *@return_ends, *@withdrawn.map { it[1] } ].each { it[:touched].merge(units) }
 
+  def untouch_withdrawn_ends(units) = @withdrawn.each { it[1][:touched].subtract(units) }
+
   # The leaving a withdrawn return followed binds a correction only while
   # one of the ends it made couldn't be restored, as that end won't move,
   # and never once a leaving has stood before it.
@@ -1353,11 +1355,13 @@ class OrgGraph::PersonAggregate
       # A retirement's cap, or its change back, isn't the leaving's to undo. A
       # leaving's own move a retirement holds back carries a cap too, but
       # never moves the end earlier, as a cap does. A change back that hands
-      # the end back to the leaving holding it leaves it the leaving's.
+      # the end back to the leaving holding it leaves it the leaving's, and
+      # takes back the mark its cap left on the returns a leaving withdrew.
       retirement_cap = event.data[:capped_by_id] && event.data[:effective_on].to_s < event.data[:was_on].to_s
       @leaving_cap_ids << event.event_id if event.data[:capped_by_id] && !retirement_cap
       lifts_to_leaving = @leaving_cap_ids.include?(event.data[:changed_back_id]) || @leaving_ends.key?(event.data[:unit_id])
       touch_return_ends(units) if retirement_cap || (event.data[:changed_back_id] && !lifts_to_leaving)
+      untouch_withdrawn_ends(units) if event.data[:changed_back_id] && lifts_to_leaving
       return
     end
 

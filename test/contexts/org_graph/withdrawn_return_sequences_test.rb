@@ -45,7 +45,9 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -95 ], [ :leave, -30 ] ],
     [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -80 ], [ :retire, -92 ], [ :leave, -50 ], [ :change_back ] ],
     [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :leave, -93 ], [ :leave, -50 ], [ :leave, -61 ],
-      [ :leave, -50 ], [ :change_back ] ]
+      [ :leave, -50 ], [ :change_back ] ],
+    [ true, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :retire, -95 ], [ :change_back ], [ :leave, -98 ] ],
+    [ true, [ :leave, -90 ], [ :retire, -95 ], [ :return, -60 ], [ :leave, -61 ], [ :change_back ], [ :leave, -98 ] ]
   ].freeze
 
   should "hold every sequence a fix came with to the same rules" do
