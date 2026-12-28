@@ -689,13 +689,17 @@ class OrgGraph::PersonAggregate
   # @param connection_digest [String, nil] the tenant's HRIS account now. A
   #   date another account sent is dropped as disconnected; one that carries
   #   no account counts as the current one's.
-  # @return [Symbol, nil] :applied, :refused, :disconnected, or nil when no upcoming date is due
-  def apply_upcoming_leaving(today:, provider_holds: true, connection_digest: nil)
+  # @param writes [Boolean] false while the tenant's HRIS sync is off: the
+  #   date is dropped as refused only once its provider no longer holds, and
+  #   otherwise waits
+  # @return [Symbol, nil] :applied, :refused, :disconnected, or nil when no upcoming date is due or written
+  def apply_upcoming_leaving(today:, provider_holds: true, connection_digest: nil, writes: true)
     return if forgotten? || !left? || !@upcoming_leaving
 
     today = normalize_date(today, :effective_on)
     left_on = @upcoming_leaving[:left_on]
     return if left_on > today
+    return provider_holds ? nil : refuse_upcoming_leaving(today) unless writes
 
     sent_by = @upcoming_leaving[:connection_digest]
     if sent_by && sent_by != connection_digest
@@ -703,10 +707,8 @@ class OrgGraph::PersonAggregate
       return :disconnected
     end
 
-    unless provider_holds && !before_start?(left_on) && !before_return?(left_on)
-      drop_upcoming_leaving(today, "refused")
-      return :refused
-    end
+    return refuse_upcoming_leaving(today) unless provider_holds && !before_start?(left_on) && !before_return?(left_on)
+
     correct_leaving_date(left_on, @upcoming_leaving[:provider], upcoming_since: @upcoming_leaving[:upcoming_since])
     :applied
   end
@@ -1048,6 +1050,11 @@ class OrgGraph::PersonAggregate
     return false unless @upcoming_leaving&.values_at(:left_on, :provider) == [ left_on, provider ]
 
     [ nil, connection_digest ].include?(@upcoming_leaving[:connection_digest])
+  end
+
+  def refuse_upcoming_leaving(today)
+    drop_upcoming_leaving(today, "refused")
+    :refused
   end
 
   def drop_upcoming_leaving(effective_on, reason)

@@ -65,6 +65,30 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
   end
 
+  should "still drop and report, while the sync is off, a due date whose provider no longer supplies the person's status" do
+    tenant = create(:tenant, :with_hibob_config)
+    person = ActsAsTenant.with_tenant(tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                       .claim_facts(OrgGraph::StructureAggregate::FACTS, "hibob", effective_on: "2025-01-01")
+      create(:person, tenant:, hris_source: "hibob", external_id: "hb-1").tap do |person|
+        handler.sync_person(person.id, provider: "hibob", effective_on: "2025-06-01", employment_status: "employed", started_on: "2025-06-01")
+        handler.sync_person(person.id, provider: "hibob", employment_status: "left", effective_on: "2026-03-01", left_on: "2026-03-31")
+      end
+    end
+    person.update_columns(external_id: nil)
+    tenant.update!(hris_config: tenant.hris_config.tap { it.sync_enabled = false })
+    reported = []
+
+    result = Rails.error.stub(:report, ->(error, **) { reported << error.class }) do
+      travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+    end
+
+    assert_equal({ tenant.id => :skipped_while_sync_off }, result)
+    assert_equal [ OrgGraph::ApplyUpcomingLeavingsJob::Refused ], reported
+    assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
+    assert_empty ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.all }
+  end
+
   should "write a date the tenant's current HRIS account sent" do
     tenant, person = tenant_holding(sent_by: :hris_connection_digest.to_proc)
 
