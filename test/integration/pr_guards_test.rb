@@ -57,6 +57,37 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "it is 5 here and 5 on the branch it merges into"
     end
 
+    should "pass a PR that bumps a CODE_VERSION and sets it back" do
+      bump = commit("bump", PROJECTION => 5)
+      revert = commit("set it back", PROJECTION => 4)
+
+      log, status = check(@root, revert, revert, bump)
+      assert status.success?, log
+      assert_includes log, "CODE_VERSION back at 4"
+    end
+
+    should "pass a PR that only re-indents a CODE_VERSION line" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n    CODE_VERSION = 4\nend\n")
+      git("commit", "-qam", "re-indent")
+      moved = git("rev-parse", "HEAD")
+
+      log, status = check(@root, moved, moved)
+      assert status.success?, log
+    end
+
+    should "fail a bump once the PR has merged a main that holds the same bump" do
+      bump = commit("bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", main)
+      merged = git("rev-parse", "HEAD")
+
+      log, status = check(main, merged, bump)
+      assert_not status.success?
+      assert_includes log, "it is 5 here and 5 on the branch it merges into"
+    end
+
     should "fail a CODE_VERSION the PR lowers" do
       bump = commit("lower", PROJECTION => 3)
 
