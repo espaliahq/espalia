@@ -74,7 +74,10 @@ jobs:
         env:
           BASE: ${{ steps.range.outputs.base }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
-        run: xargs -r -a "$RUNNER_TEMP/commits" bin/check-code-versions "$BASE" "$HEAD_SHA"
+        # One run must see every commit, so a list too long for one command line fails, never splits.
+        run: |
+          mapfile -t commits < "$RUNNER_TEMP/commits"
+          bin/check-code-versions "$BASE" "$HEAD_SHA" ${commits[@]+"${commits[@]}"}
 
   do-not-merge:
     runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
