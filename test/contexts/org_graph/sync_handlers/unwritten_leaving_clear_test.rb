@@ -65,6 +65,16 @@ class OrgGraph::SyncHandlers::UnwrittenLeavingClearTest < ActiveSupport::TestCas
     assert_equal [ @ada.id, @grace.id ].sort, unwritten_ids
   end
 
+  should "leave the person's other issues alone" do
+    held = create(:hris_sync_issue, kind: "leaving_date_held", unit_id: nil, person_id: @ada.id,
+                                    hris_left_on: Date.new(2026, 10, 1), held_left_on: Date.new(2026, 11, 2))
+
+    @handler.record_absence(@ada.id, provider: "hibob", effective_on: "2026-11-02")
+
+    assert HrisSyncIssue.exists?(held.id)
+    assert_equal [ @grace.id ], unwritten_ids
+  end
+
   should "leave another organisation's row alone" do
     other = create(:tenant)
     other_row = ActsAsTenant.with_tenant(other) { unwritten(create(:person, tenant: other)) }
