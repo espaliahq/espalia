@@ -50,7 +50,7 @@ module Projections::GlobalReplayer
       # new ones commit. A full recovery is rare enough to afford its size.
       # Writes to the tenant's assessments and frameworks refuse until then.
       ActiveRecord::Base.transaction do
-        Projections::Replayer.with_replay_mode do
+        Projections::Replayer.with_replay_mode(event_store:) do
           ActsAsTenant.with_tenant(tenant) do
             # Truncate every projection's read models first. Order doesn't
             # matter — no projection's `reset!` cascades into another

@@ -47,7 +47,7 @@ class OrgLeaver < ApplicationRecord
     end
     return {} if replaced.empty?
 
-    events = Rails.configuration.event_store.read.events(replaced.map(&:last).uniq).index_by(&:event_id)
+    events = Projections::Replayer.event_store.read.events(replaced.map(&:last).uniq).index_by(&:event_id)
     left_on = where(person_id: replaced.map(&:first)).pluck(:person_id, :left_on).to_h
     replaced.group_by(&:first).filter_map do |person_id, rows|
       from = rows.map { |_, event_id| leaving_date(events.fetch(event_id)) }.max

@@ -714,6 +714,24 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
+  context "a replay from another event store" do
+    should "fold a return that replaces a return from the store it replays" do
+      returns_after_leaving("2026-08-01", "2026-09-01")
+      folded = statuses(@ada)
+      stream = EventStreamNaming.person_stream(@ada.id, tenant: @tenant)
+      elsewhere = RubyEventStore::Client.new(repository: RubyEventStore::InMemoryRepository.new)
+      elsewhere.append(Rails.configuration.event_store.read.stream(stream).to_a, stream_name: stream)
+      Rails.configuration.event_store.delete_stream(stream)
+
+      OrgGraph::Projections::History.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::History, tenant: @tenant, event_store: elsewhere)
+
+      assert_equal [ [ "2025-06-01", "2026-05-01", "employed" ], [ "2026-05-01", "2026-09-01", "left" ],
+                     [ "2026-09-01", nil, "employed" ] ], folded
+      assert_equal folded, statuses(@ada)
+    end
+  end
+
   context "a corrected return" do
     should "keep the first spell's start when it cancels a leaving that a start date followed" do
       start_after_return("2026-05-20", "2026-05-15", "2026-05-01")
