@@ -115,6 +115,19 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "it is 4 here and 4 on the branch it merges into"
     end
 
+    should "fail a CODE_VERSION line it cannot read on either side of a commit" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 1_0\nend\n")
+      git("commit", "-qam", "odd literal")
+      odd = git("rev-parse", "HEAD")
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 1_1\nend\n")
+      git("commit", "-qam", "odd bump")
+      bump = git("rev-parse", "HEAD")
+
+      log, status = check(odd, bump, bump)
+      assert_not status.success?, log
+      assert_includes log, "Could not read CODE_VERSION"
+    end
+
     should "pass a PR that only adds a comment to a CODE_VERSION line" do
       File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4 # reads the new column\nend\n")
       git("commit", "-qam", "explain the version")

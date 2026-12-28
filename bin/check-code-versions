@@ -23,7 +23,10 @@ for commit in "$@"; do
   changed=$(git diff --name-only -G '^[[:space:]]*CODE_VERSION = ' "$commit^" "$commit" -- app/contexts)
   while IFS= read -r file; do
     # A commit that moves the line or adds a comment to it, keeping its value, changes nothing.
-    if [ -n "$file" ] && [ "$(value_in "$commit^" "$file")" != "$(value_in "$commit" "$file")" ]; then files+=("$file"); fi
+    [ -n "$file" ] || continue
+    before=$(value_in "$commit^" "$file")
+    after=$(value_in "$commit" "$file")
+    if [ -z "$before" ] || [ -z "$after" ] || [ "$before" != "$after" ]; then files+=("$file"); fi
   done <<< "$changed"
 done
 
