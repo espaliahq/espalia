@@ -468,6 +468,9 @@ class OrgGraph::StructureAggregate
     raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies this level's units" unless provider == level_provider(level_id)
 
     effective_on = iso_date(effective_on)
+    if provider == ESPALIA && (supplier, day = supplied_otherwise(level_id, ESPALIA, from: effective_on))
+      raise "#{HrisConfig.provider_label(supplier)} supplied this level's units on #{day}"
+    end
     ensure_placeable!(provider, level_id, parent_id, on: effective_on)
 
     apply(OrgGraph::Events::UnitCreated.new(data: {
@@ -583,6 +586,9 @@ class OrgGraph::StructureAggregate
     last_change = @unit_kinds[unit_id].keys.max
     raise "The unit's type last changed on #{last_change}, so date this then or later" if effective_on < last_change
     raise "A unit's type can't change after today" if effective_on > today
+    if unit.provider == ESPALIA && (supplier, day = supplied_otherwise(level_id, ESPALIA, from: effective_on))
+      raise "#{HrisConfig.provider_label(supplier)} supplied #{level_name(level_id)} units on #{day}"
+    end
 
     ensure_kind_fits!(unit, level_id)
     ensure_kind_fitted_since!(unit, level_id, from: effective_on)
@@ -625,7 +631,7 @@ class OrgGraph::StructureAggregate
     ensure_all_espalia!(governed, unit)
 
     effective_on = structure_dated!(unit, governed, effective_on)
-    conversion = converted!(governed, conversion, into: OrgGraph::Taxonomy.new(levels), label: "#{unit.name}'s structure") do |parent_id|
+    conversion = converted!(governed, conversion, into: OrgGraph::Taxonomy.new(levels), label: "#{unit.name}'s structure", on: effective_on) do |parent_id|
       parent_id == unit.unit_id ? nil : parent_id
     end
     apply(OrgGraph::Events::TaxonomyDefined.new(data: {
@@ -652,7 +658,7 @@ class OrgGraph::StructureAggregate
     governed = governed_by(unit.unit_id)
     effective_on = structure_dated!(unit, governed, effective_on)
     above = structure_in_force(unit.unit_id)
-    conversion = converted!(governed, conversion, into: kinds_at(above), label: structure_label(above), &:itself)
+    conversion = converted!(governed, conversion, into: kinds_at(above), label: structure_label(above), on: effective_on, &:itself)
     ensure_joined!(unit.unit_id, above, effective_on)
     ensure_converted_since!(governed, conversion, effective_on, structure_unit_id: above)
     apply(withdrawal(unit, conversion:, effective_on:, withdrawn_by_id:))
@@ -679,7 +685,7 @@ class OrgGraph::StructureAggregate
     kind_of = restored_kinds!(governed, kinds, unit)
     effective_on = structure_dated!(unit, governed, effective_on)
     above = structure_in_force(unit.unit_id)
-    ensure_restorable!(governed, kind_of, into: kinds_at(above), label: structure_label(above), &:itself)
+    ensure_restorable!(governed, kind_of, into: kinds_at(above), label: structure_label(above), on: effective_on, &:itself)
     ensure_joined!(unit.unit_id, above, effective_on)
     ensure_fits_since!(governed.map(&kind_of).uniq, effective_on, structure_unit_id: above) do |rules, label|
       ensure_fits!(governed, into: rules, label:, kind_of:, &:itself)
@@ -732,7 +738,7 @@ class OrgGraph::StructureAggregate
     on = moved_across_dated!(moved, parent_id, from, into, effective_on)
     seated = parent_id == into ? nil : parent_id
     seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
-    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), &seat)
+    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), on:, &seat)
     ensure_not_withdrawn_since!(parent_id, on)
     ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label|
       ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
@@ -779,7 +785,12 @@ class OrgGraph::StructureAggregate
     held_back_dated!(moved, parent_id, into, on, kinds)
     seated = parent_id == into ? nil : parent_id
     seat = ->(above_id) { above_id == unit.parent_id ? seated : above_id }
-    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), &seat)
+    ensure_restorable!(moved, kind_of, into: kinds_at(into), label: structure_label(into), on: nil, &seat)
+    kinds.each_value do |changes|
+      changes.each_with_index do |change, index|
+        ensure_espalia_since!([ change[:level_id] ], change[:effective_on], before: changes[index + 1]&.fetch(:effective_on))
+      end
+    end
     ensure_not_withdrawn_since!(parent_id, on)
     ensure_fits_since!(moved.map(&kind_of).uniq, on, structure_unit_id: into) do |rules, label|
       ensure_fits!(moved, into: rules, label:, kind_of:, &seat)
@@ -1314,7 +1325,7 @@ class OrgGraph::StructureAggregate
     on = structure_dated!(unit, governed, effective_on)
     old.reject { level_ids(levels).include?(it[:level_id]) }.each { ensure_no_longer_held!(it, on) }
     held = governed.map(&:level_id).uniq
-    converted!(governed, held.zip(held).to_h, into: OrgGraph::Taxonomy.new(levels), label: "#{unit.name}'s structure") do |parent_id|
+    converted!(governed, held.zip(held).to_h, into: OrgGraph::Taxonomy.new(levels), label: "#{unit.name}'s structure", on:) do |parent_id|
       parent_id == unit.unit_id ? nil : parent_id
     end
     apply(OrgGraph::Events::TaxonomyDefined.new(data: {
@@ -1392,7 +1403,7 @@ class OrgGraph::StructureAggregate
     kind_of = restored_kinds!(governed, kinds, unit)
     effective_on = structure_dated!(unit, governed, effective_on, withdrawn_on:, returning:)
     into = OrgGraph::Taxonomy.new(levels.map { it.slice(:level_id, :name, :parent_level_ids, :top) })
-    ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure") do |parent_id|
+    ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure", on: effective_on) do |parent_id|
       parent_id == unit.unit_id ? nil : parent_id
     end
     apply(OrgGraph::Events::TaxonomyDefined.new(data: {
@@ -1464,7 +1475,7 @@ class OrgGraph::StructureAggregate
   # Checks a conversion against the units it covers and the structure they
   # move into, and keeps only the types they hold. The block gives the parent
   # whose type a unit answers to, nil for one at the top of the structure.
-  def converted!(governed, conversion, into:, label:)
+  def converted!(governed, conversion, into:, label:, on:)
     conversion = conversion_pairs!(conversion)
     unknown = conversion.values.uniq.reject { into.kind(it) }
     raise ArgumentError, "The conversion names a unit type #{label} doesn't hold" if unknown.any?
@@ -1472,6 +1483,7 @@ class OrgGraph::StructureAggregate
     if (mirrored = conversion.values.uniq.find { level_provider(it) != ESPALIA })
       raise "#{any_kind_name(mirrored)} comes from #{HrisConfig.provider_label(level_provider(mirrored))}, so no unit here can change to it"
     end
+    ensure_espalia_since!(conversion.values.uniq, on)
 
     missing = governed.map(&:level_id).uniq - conversion.keys
     raise "Say what #{missing.map { any_kind_name(it) }.sort.to_sentence} units become" if missing.any?
@@ -1509,7 +1521,7 @@ class OrgGraph::StructureAggregate
   # its date and on every later change to them.
   def ensure_converted_since!(governed, conversion, from, structure_unit_id: nil)
     ensure_fits_since!(conversion.values.uniq, from, structure_unit_id:) do |rules, label|
-      converted!(governed, conversion, into: rules, label:, &:itself)
+      converted!(governed, conversion, into: rules, label:, on: from, &:itself)
     end
   end
 
@@ -1553,12 +1565,13 @@ class OrgGraph::StructureAggregate
     ->(child) { kinds.fetch(child.unit_id)[:level_id] }
   end
 
-  def ensure_restorable!(governed, kind_of, into:, label:, &)
+  def ensure_restorable!(governed, kind_of, into:, label:, on:, &)
     targets = governed.map(&kind_of).uniq
     raise "A unit here would go back to a type #{label} no longer holds" unless targets.all? { into.kind(it) }
     if (mirrored = targets.find { level_provider(it) != ESPALIA })
       raise "#{any_kind_name(mirrored)} comes from #{HrisConfig.provider_label(level_provider(mirrored))}, so no unit here can change to it"
     end
+    ensure_espalia_since!(targets, on)
 
     ensure_fits!(governed, into:, label:, kind_of:, &)
   end
@@ -1693,7 +1706,7 @@ class OrgGraph::StructureAggregate
     conversion = conversion.slice(*moved.map(&:level_id))
     targets = conversion.values.uniq
     checked = nil
-    ensure_fits_since!(targets, on, structure_unit_id: into) { |rules, label| checked = converted!(moved, conversion, into: rules, label:, &seat) }
+    ensure_fits_since!(targets, on, structure_unit_id: into) { |rules, label| checked = converted!(moved, conversion, into: rules, label:, on:, &seat) }
     checked
   end
 
@@ -1878,6 +1891,14 @@ class OrgGraph::StructureAggregate
     if (mirrored = pairs.find { |from, to| from != to && level_provider(to) != ESPALIA }&.last)
       raise "#{any_kind_name(mirrored)} comes from #{HrisConfig.provider_label(level_provider(mirrored))}, so no unit here can change to it"
     end
+    held_runs(held).select { it.last.present? == declared }.each do |start, ending, _|
+      pairs.each do |from, to|
+        next if from == to
+
+        supplier, day = supplied_otherwise(to, ESPALIA, from: start, before: ending)
+        raise "#{any_kind_name(to)} came from #{HrisConfig.provider_label(supplier)} on #{day}, so no unit here can change to it" if day
+      end
+    end
 
     pairs = types.select { rules.kind(it) }.to_h { [ it, it ] }.merge(pairs) unless declared
     missing = types - pairs.keys
@@ -1896,6 +1917,11 @@ class OrgGraph::StructureAggregate
     raise "#{name} isn't a unit type of #{structure_label(structure_unit_id)}" unless rules.kind(level_id)
     if level_provider(level_id) != ESPALIA
       raise "#{HrisConfig.provider_label(level_provider(level_id))} supplies #{name} units, so no unit here can take it"
+    end
+    held_runs(held).select { it.last.present? == declared }.each do |start, ending, _|
+      if (supplier, day = supplied_otherwise(level_id, ESPALIA, from: start, before: ending))
+        raise "#{HrisConfig.provider_label(supplier)} supplied #{name} units on #{day}, so no unit here can take it"
+      end
     end
 
     level_id
@@ -2214,6 +2240,32 @@ class OrgGraph::StructureAggregate
 
   def level_provider(level_id)
     @level_providers.fetch(level_id, ESPALIA)
+  end
+
+  # Each type must have come from Espalia on every day from the change's
+  # date, up to `before` when the unit holds it only until then. A refusal
+  # names the earliest such day across every type.
+  def ensure_espalia_since!(level_ids, on, before: nil)
+    return unless on
+
+    supplied = level_ids.filter_map { |level_id| supplied_otherwise(level_id, ESPALIA, from: on, before:)&.then { [ level_id, *it ] } }
+    level_id, supplier, day = supplied.min_by(&:last)
+    raise "#{any_kind_name(level_id)} came from #{HrisConfig.provider_label(supplier)} on #{day}, so no unit here can change to it" if day
+  end
+
+  # The first day from `from` that a type came from anyone but `provider`, by
+  # its dated values: up to `before`, or through today when nil.
+  #
+  # @return [Array(String, String), nil] that provider and day
+  def supplied_otherwise(level_id, provider, from:, before: nil)
+    points = @kind_timelines.fetch(level_id, [])
+    held = points.select { it.first <= from }.last&.then { [ from, it.last ] }
+    later = points.select { it.first > from && (before.nil? || it.first < before) }
+    [ held, *later ].compact.each do |day, kind|
+      supplier = kind&.fetch(:provider, nil) || ESPALIA
+      return [ supplier, day ] unless supplier == provider
+    end
+    nil
   end
 
   # A unit retiring with others may still hold sub-units among them; those

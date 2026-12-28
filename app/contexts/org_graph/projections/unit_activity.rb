@@ -6,7 +6,9 @@
 # the declaring unit; the top structure belongs to no unit and has none.
 # Org Graph editor grants, from the TenantAccountGrants stream, and a leaving or
 # return someone marked in Espalia are entries of the whole organisation: they
-# belong to no unit. A leaving or return a provider supplied has no entry.
+# belong to no unit. A leaving or return a provider supplied has no entry. A
+# corrected return keeps the date it replaced only when that return has an
+# entry of its own, and loses it once the person is forgotten.
 #
 # Writes `org_unit_activities`, and nothing else writes it. Rows are only ever
 # added, except that an entry someone changes back is marked with the change
@@ -20,7 +22,7 @@ class OrgGraph::Projections::UnitActivity
 
   # Bump when `reset!` or any handler would write different state from the
   # same event payload than before.
-  CODE_VERSION = 3
+  CODE_VERSION = 4
 
   ACTOR_KEYS = %i[created_by_id renamed_by_id moved_by_id retired_by_id stated_by_id added_by_id removed_by_id
                   set_by_id ended_by_id handed_over_by_id kind_changed_by_id defined_by_id marked_by_id reinstated_by_id].freeze
@@ -35,7 +37,7 @@ class OrgGraph::Projections::UnitActivity
       OrgGraph::Events::MembershipMoved, OrgGraph::Events::UnitHandedOver, OrgGraph::Events::UnitKindChanged,
       OrgGraph::Events::TaxonomyDefined, AccountGrants::Events::OrgGraphEditorAdded,
       AccountGrants::Events::OrgGraphEditorRemoved, OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned,
-      OrgGraph::Events::MembershipEndMoved
+      OrgGraph::Events::MembershipEndMoved, OrgGraph::Events::PersonForgotten
     ]
   end
 
@@ -52,6 +54,7 @@ class OrgGraph::Projections::UnitActivity
       position = Rails.configuration.event_store.global_position(event.event_id)
       entries(event, event.data, position).each { |unit_id, attributes| record(event, position, unit_id, attributes) }
       mark_changed_back(event)
+      drop_replaced_returns(event.data[:person_id]) if event.is_a?(OrgGraph::Events::PersonForgotten)
     end
   end
 
@@ -89,7 +92,9 @@ class OrgGraph::Projections::UnitActivity
       [ [ nil, editor(data, after: { editor: true, already_held: data[:already_held] == true }) ] ]
     when AccountGrants::Events::OrgGraphEditorRemoved
       [ [ nil, editor(data, before: { editor: true }) ] ]
-    when OrgGraph::Events::PersonLeft, OrgGraph::Events::PersonReturned then status_entries(data)
+    when OrgGraph::Events::PersonLeft then status_entries(data)
+    when OrgGraph::Events::PersonForgotten then []
+    when OrgGraph::Events::PersonReturned then status_entries(data, **replaced_return(data[:replaces_return]))
     when OrgGraph::Events::MembershipMoved
       [ [ data[:from_unit_id], membership(data, data[:from_unit_id], position, after: nil, other_unit_id: data[:unit_id]) ],
         [ data[:unit_id], membership(data, data[:unit_id], position, after: terms(data), other_unit_id: data[:from_unit_id]) ] ]
@@ -125,10 +130,27 @@ class OrgGraph::Projections::UnitActivity
     { subject: "editor:#{data[:tenant_user_id]}", person_id: data[:person_id], **values }
   end
 
-  def status_entries(data)
-    return [] unless data[:marked_by_id] || data[:marked_by_user_id]
+  def status_entries(data, **values)
+    return [] unless marked?(data)
 
-    [ [ nil, { subject: "status:#{data[:person_id]}", person_id: data[:person_id] } ] ]
+    [ [ nil, { subject: "status:#{data[:person_id]}", person_id: data[:person_id], **values } ] ]
+  end
+
+  def marked?(data) = data[:marked_by_id].present? || data[:marked_by_user_id].present?
+
+  # The replaced return's date shows only where that return has an entry of its own, which already shows it.
+  # One that can't be read leaves the plain return.
+  def replaced_return(event_id)
+    return {} unless event_id
+
+    replaced = Rails.configuration.event_store.read.event(event_id)&.data
+    return {} unless replaced
+
+    { before: (replaced.slice(:effective_on) if marked?(replaced)), after: { replaces_return: event_id } }
+  end
+
+  def drop_replaced_returns(person_id)
+    OrgUnitActivity.where(subject: "status:#{person_id}", event_type: "PersonReturned").update_all(before: nil)
   end
 
   def membership(data, unit_id, position, after:, other_unit_id: nil)

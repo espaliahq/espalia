@@ -19,6 +19,7 @@ class OrgGraph::PersonAggregate
   PROVIDERS = (HrisConfig::PROVIDERS + %w[espalia]).freeze
   EMPLOYMENT_STATUSES = %w[pending employed left].freeze
   FORGETTING_REASONS = %w[retention request].freeze
+  UPCOMING_LEAVING_DROP_REASONS = %w[superseded refused].freeze
   # Where a leaving date worked out from a row came from, best evidence first.
   LEFT_ON_SOURCES = %w[hris_termination_date row_updated first_recorded].freeze
   FACT_KEYS = %i[title level manager_id cost_centre site country fte employment_type].freeze
@@ -79,6 +80,7 @@ class OrgGraph::PersonAggregate
     @leaving_cap_ids = Set.new
     @capped = {}
     @forgotten = false
+    @upcoming_leaving = nil
   end
 
   # Records the person for the first time, with the facts as they stood.
@@ -643,6 +645,16 @@ class OrgGraph::PersonAggregate
       end
     else raise "Can't move from #{@employment_status} to #{employment_status}"
     end
+  end
+
+  # A leaving date a provider sent before its day, which the stream holds for
+  # that day.
+  #
+  # @return [Hash{Symbol => Object}, nil] `left_on` and `upcoming_since` as dates, and the `provider` that sent it
+  def upcoming_leaving
+    return unless @upcoming_leaving
+
+    { left_on: @upcoming_leaving[:left_on].to_date, provider: @upcoming_leaving[:provider], upcoming_since: @upcoming_leaving[:upcoming_since].to_date }
   end
 
   # @return [Boolean] whether the person has left
@@ -1239,7 +1251,17 @@ class OrgGraph::PersonAggregate
         @facts_in_spell = [] unless replaces_return
       end
       @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
+      # PersonJoined moves only a pending hire, and only a leaver has an upcoming date.
+      @upcoming_leaving = nil unless event_class == OrgGraph::Events::PersonJoined
     end
+  end
+
+  on OrgGraph::Events::UpcomingLeavingDateRecorded do |event|
+    @upcoming_leaving = event.data.slice(:left_on, :provider).merge(upcoming_since: event.data[:effective_on])
+  end
+
+  on OrgGraph::Events::UpcomingLeavingDateDropped do |_event|
+    @upcoming_leaving = nil
   end
 
   # A leaving dated before a return, or the day before it, withdraws that
@@ -1313,6 +1335,7 @@ class OrgGraph::PersonAggregate
 
   on OrgGraph::Events::PersonForgotten do |_event|
     @forgotten = true
+    @upcoming_leaving = nil
   end
 
   on OrgGraph::Events::StartDateChanged do |event|

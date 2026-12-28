@@ -456,8 +456,9 @@ Tal decided all seven on 14 Nov 2026, each as recommended.
    planner who disagrees changes the assumption, so a forecast can never be approved by
    accident. Shapes 10.1.
 6. **People who leave or are forgotten mid-plan.** Decided: forgetting a person destroys
-   their key in every plan at once, so every value a plan held about them becomes
-   unreadable. They stay in each plan's history as a former member with no identity.
+   their key in every plan at once, so the values sealed under it, such as their pay,
+   level and capacity, become unreadable. A planned leaving date, placements and a
+   reporting line stay readable against an id with no name, as a former member.
    Notes and scenario descriptions use the plan's key, so one that names them stays
    readable to the plan's members until the plan is deleted.
    Someone who leaves stays in the plan and shows as conflicting wherever the plan still

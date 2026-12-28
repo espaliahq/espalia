@@ -134,6 +134,8 @@ org_fact_periods:
   owner: org_graph/history
 org_fact_providers:
   owner: org_graph/structure
+org_upcoming_leavings:
+  owner: org_graph/upcoming_leavings
 org_leavers:
   owner: org_graph/leavers
 org_memberships:

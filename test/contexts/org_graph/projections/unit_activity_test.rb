@@ -38,6 +38,15 @@ class OrgGraph::Projections::UnitActivityTest < ActiveSupport::TestCase
     as_tenant { OrgUnitActivity.for_unit(unit_id).to_a }
   end
 
+  def correct(on, current) = as_tenant { marking.correct_return(@ada.id, effective_on: on, current:) }
+
+  def returned_on(day) = as_tenant { marking.mark_returned(@ada.id, effective_on: day) }
+
+  def organisation_headlines
+    reader = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @lead)
+    as_tenant { OrgGraph::ActivityFeed.new(unit: nil, actor: reader).items.map(&:headline) }
+  end
+
   should "list a unit's changes newest first, saying who, what, and when it took effect and was learned" do
     travel_to START + 1.day
     as_tenant do
@@ -271,6 +280,99 @@ class OrgGraph::Projections::UnitActivityTest < ActiveSupport::TestCase
 
       assert_equal before, snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
       assert_equal 1, before[:unit_activities].count { it["unit_id"].nil? }
+    end
+  end
+
+  context "with a return someone corrected" do
+    setup do
+      travel_to Time.zone.parse("2026-06-01 09:00")
+      @tenant.update_columns(org_graph_people_projected_at: Time.current)
+      as_tenant { @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: @lead) }
+    end
+
+    should "keep the date it replaced and say what moved, with the earlier return's own entry beside it" do
+      as_tenant { marking.mark_left(@ada.id, effective_on: Date.new(2026, 2, 1)) }
+      returned_on(Date.new(2026, 3, 2))
+      first = organisation.first
+      correct(Date.new(2026, 3, 9), Date.new(2026, 3, 2))
+
+      corrected = organisation.first
+      assert_equal [ { "effective_on" => "2026-03-02" }, { "replaces_return" => first.event_id } ], [ corrected.before, corrected.after ]
+      assert corrected.corrected_return?
+      assert_not first.corrected_return?
+      assert_equal [ "Corrected #{@ada.name}'s return from 2 Mar 2026 to 9 Mar 2026", "Marked #{@ada.name} as returned on 2 Mar 2026" ],
+                   organisation_headlines.first(2)
+      assert_equal "corrected 1 return", OrgUnitActivity::Group.new([ corrected ]).summary
+    end
+
+    should "leave out the date of a return a provider supplied, which has no entry to show it" do
+      as_tenant do
+        @handler.leave(@ada.id, provider: "espalia", effective_on: "2026-02-01")
+        @handler.return_to_work(@ada.id, provider: "espalia", effective_on: "2026-03-02")
+      end
+      correct(Date.new(2026, 3, 9), Date.new(2026, 3, 2))
+
+      corrected, = organisation
+      assert_nil corrected.before
+      assert corrected.corrected_return?
+      assert_equal [ "Corrected #{@ada.name}'s return to 9 Mar 2026" ], organisation_headlines
+    end
+
+    should "fall back to a plain return when the return it replaced can't be read" do
+      as_tenant do
+        Rails.configuration.event_store.publish(
+          OrgGraph::Events::PersonReturned.new(data: { person_id: @ada.id, provider: "espalia", effective_on: "2026-03-09",
+                                                       marked_by_id: @lead.id, replaces_return: SecureRandom.uuid },
+                                               metadata: { tenant_id: @tenant.id }),
+          stream_name: EventStreamNaming.person_stream(@ada.id)
+        )
+      end
+
+      returned, = organisation
+      assert_equal [ nil, nil, false ], [ returned.before, returned.after, returned.corrected_return? ]
+      assert_equal "Marked #{@ada.name} as returned on 9 Mar 2026", organisation_headlines.first
+    end
+
+    context "once the person is forgotten" do
+      setup do
+        as_tenant { marking.mark_left(@ada.id, effective_on: Date.new(2026, 2, 1)) }
+        returned_on(Date.new(2026, 3, 2))
+        correct(Date.new(2026, 3, 9), Date.new(2026, 3, 2))
+        as_tenant do
+          @handler.leave(@ada.id, provider: "espalia", effective_on: "2026-04-30")
+          @handler.forget_person(@ada.id, effective_on: "2026-05-01", reason: "retention")
+        end
+      end
+
+      should "drop the date it replaced, still reading as a correction" do
+        corrected = organisation.find(&:corrected_return?)
+
+        assert_nil corrected.before
+        assert_equal "Corrected #{@ada.name}'s return to 9 Mar 2026", organisation_headlines.first
+      end
+
+      should "write no replaced date for them on reset! + replay" do
+        before = snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
+
+        OrgGraph::Projections::UnitActivity.reset!(tenant: @tenant)
+        Projections::Replayer.replay(projection_class: OrgGraph::Projections::UnitActivity, tenant: @tenant)
+
+        assert_equal before, snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
+        assert organisation.select(&:corrected_return?).one?
+        assert organisation.all? { it.before.nil? }
+      end
+    end
+
+    should "keep the replaced date across reset! + replay" do
+      as_tenant { marking.mark_left(@ada.id, effective_on: Date.new(2026, 2, 1)) }
+      returned_on(Date.new(2026, 3, 2))
+      correct(Date.new(2026, 3, 9), Date.new(2026, 3, 2))
+      before = snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
+
+      OrgGraph::Projections::UnitActivity.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::UnitActivity, tenant: @tenant)
+
+      assert_equal before, snapshot_read_models(OrgGraph::Projections::UnitActivity, @tenant)
     end
   end
 
