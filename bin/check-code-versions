@@ -9,8 +9,8 @@
 # Not covered: a PR that created a file now on BASE and changes that projection's output from
 # other files.
 set -euo pipefail
-# Unquoted names, so a path with non-ASCII characters reads the same in every command below.
-git() { command git -c core.quotePath=false "$@"; }
+# Unquoted names and literal pathspecs, so every path reads the same in every command below.
+git() { command git --literal-pathspecs -c core.quotePath=false "$@"; }
 
 base=$(git rev-parse --verify "$1^{commit}")
 head=$(git rev-parse --verify "$2^{commit}")
