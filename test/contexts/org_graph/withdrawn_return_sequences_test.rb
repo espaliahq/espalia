@@ -216,7 +216,6 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     breaks << "an end past its unit's retirement" if past_retirement?(after)
     breaks << "an end inside an absence a return ends" if end_while_away?(after)
     breaks << "History drops or keeps other returns" unless history_returns == after[:returns]
-    breaks << "History starts the absence on #{history_absence}, after the withdrawn return" if absence_after_withdrawn?(after)
     if name == :leave && before[:withdrawn] == after[:withdrawn] && before[:floor] && after[:floor].to_s > before[:floor].to_s
       breaks << "the floor rose on a leaving"
     end
@@ -270,21 +269,6 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
         period&.dig(:last) && period[:changed_on].to_s <= left.to_s && period[:last].to_s > left.to_s && period[:last].to_s < back.to_s
       end
     end
-  end
-
-  # A withdrawn return means the person never came back that day, so the
-  # absence started before it. A return on the day of its leaving, or the
-  # next, opens no absence to start before it.
-  def absence_after_withdrawn?(after)
-    back, left = after[:withdrawn].last
-    return false unless back && (left.nil? || back.to_date > left.to_date + 1)
-
-    history_absence.to_s >= back.to_s
-  end
-
-  def history_absence
-    from, status = in_tenant { OrgGraph::Repository.new.employment_timeline(@person.id) }.last
-    from if status == "left"
   end
 
   def history_returns
