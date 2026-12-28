@@ -4,7 +4,7 @@ require "test_helper"
 
 class OrgGraph::Projections::EventStoreReadsTest < ActiveSupport::TestCase
   READERS = (Dir[Rails.root.join("app/contexts/org_graph/projections/**/*.rb")] +
-             [ Rails.root.join("app/read_models/org_leaver.rb").to_s ]).freeze
+             %w[app/contexts/org_graph/membership_fold.rb app/read_models/org_leaver.rb].map { Rails.root.join(it).to_s }).freeze
 
   should "read the event store through the replay's, never the app's directly" do
     direct = READERS.select { File.read(it).include?("Rails.configuration.event_store") }
