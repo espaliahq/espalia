@@ -58,9 +58,9 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
     should "write no more units or memberships once another account is saved between two commands" do
       adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
       writes = 0
-      writing = lambda do |&write|
+      writing = lambda do |**options, &write|
         Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) if (writes += 1) == 2
-        adapter.send(:writing_as_began, &write)
+        adapter.send(:writing_as_began, **options, &write)
       end
 
       result = mirror_with({ @staff[0] => { division: "d1", team: "t1" } }, writing:)
@@ -75,9 +75,9 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
     should "list no unit it skipped, as split or inside a structure" do
       mirror(@staff[0] => { division: "d1" }, @staff[1] => { division: "d2" })
       declare_lane(unit("work.division/d1").id)
-      writing = lambda do |&write|
+      writing = lambda do |**options, &write|
         Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" })
-        @adapter.send(:writing_as_began, &write)
+        @adapter.send(:writing_as_began, **options, &write)
       end
       @adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
 
@@ -87,6 +87,27 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       assert_empty result[:split_units]
       assert_empty result[:units_in_structures]
       assert_not HrisSyncIssue.exists?
+    end
+
+    should "store no parent proposal, and drop none it holds, once another account is saved" do
+      mirror(@staff[0] => { division: "d1", team: "t1" }, @staff[1] => { division: "d1", team: "t2" })
+      mirror(@staff[0] => { division: "d1", team: "t1" }, @staff[1] => { division: "d2", team: "t2" })
+      held = HrisUnitParentProposal.sole
+
+      mirror_with({ @staff[0] => { division: "d2", team: "t1" }, @staff[1] => { division: "d1" } }, writing: changing_account)
+
+      assert_equal [ held ], HrisUnitParentProposal.all
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
+    should "replace no in-structure issue once another account is saved" do
+      replaced = false
+
+      HrisSyncIssue.stub(:replace_in_structure, ->(**) { replaced = true }) do
+        mirror_with({ @staff[0] => { division: "d1", team: "t1" } }, writing: changing_account)
+      end
+
+      assert_not replaced
     end
   end
 
@@ -506,6 +527,15 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
   end
 
   def mirror(readings) = mirror_with(readings)
+
+  # Saves another account before the mirror's first write.
+  def changing_account
+    adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
+    lambda do |**options, &write|
+      Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" })
+      adapter.send(:writing_as_began, **options, &write)
+    end
+  end
 
   def mirror_with(readings, **options)
     result = { errors: [], split_units: [], units_in_structures: [], org_graph_events: 0 }
