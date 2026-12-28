@@ -5,6 +5,7 @@ require_relative "../../../support/rebuild_lock"
 
 class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
   include RebuildLock
+  include ActiveJob::TestHelper
 
   setup do
     # A tenant that synced before the Org Graph, then cut its people over; Hris::FirstSyncTest covers a first sync.
@@ -22,6 +23,148 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
   teardown do
     ActsAsTenant.current_tenant = nil
+  end
+
+  context "newcomers a run saved before the HRIS account changed in Pass 2b (#1053)" do
+    setup do
+      @change_account = -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") }
+      @newcomers = -> { Person.where(external_id: %w[bob-001 bob-002 bob-003]).order(:external_id) }
+      @unrecorded = -> { @newcomers.().reject { recorded_in_org_graph?(it) } }
+    end
+
+    should "queue each to be recorded from their row, and record none from the response" do
+      result = changing_account_in_pass_2b(@fixture["employees"], @change_account)
+
+      assert_equal 3, result[:newcomers_recorded_from_rows]
+      assert_equal 3, @unrecorded.().size
+      assert_enqueued_jobs 3, only: OrgGraph::RecordSignedInPersonJob
+    end
+
+    should "be recorded from their rows, a leaver as having left, once the HRIS is disconnected" do
+      perform_enqueued_jobs(only: OrgGraph::RecordSignedInPersonJob) do
+        changing_account_in_pass_2b(@fixture["employees"], -> { Tenant.find(@tenant.id).disconnect_hris! })
+      end
+
+      assert_empty @unrecorded.()
+      assert_equal %w[employed employed left], @newcomers.().map { recorded(it)[:employment_status] }
+    end
+
+    should "be recorded, the leaver included, when the account saved no longer returns them" do
+      perform_enqueued_jobs(only: OrgGraph::RecordSignedInPersonJob) { changing_account_in_pass_2b(@fixture["employees"], @change_account) }
+      someone_else = @fixture["employees"].first.deep_dup.merge("id" => "other-001", "email" => "someone.else@example.com")
+
+      build_adapter([ someone_else ]).sync_people
+
+      assert_empty @unrecorded.()
+      assert(@newcomers.().all? { it.reload.status == "inactive" })
+    end
+
+    should "be recorded once by the next run under the account saved, when it gets there first" do
+      changing_account_in_pass_2b(@fixture["employees"], @change_account)
+      build_adapter(@fixture["employees"]).sync_people
+      recorded_by_the_run = @newcomers.().map { Rails.configuration.event_store.read.stream(stream_of(it)).count }
+
+      perform_enqueued_jobs(only: OrgGraph::RecordSignedInPersonJob)
+
+      assert_empty @unrecorded.()
+      assert_equal recorded_by_the_run, @newcomers.().map { Rails.configuration.event_store.read.stream(stream_of(it)).count }
+    end
+
+    should "leave a newcomer forgotten before their job runs unrecorded" do
+      changing_account_in_pass_2b(@fixture["employees"], @change_account)
+      forgotten = @newcomers.().first
+      forgotten.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current, status: "inactive")
+
+      perform_enqueued_jobs(only: OrgGraph::RecordSignedInPersonJob)
+
+      assert_not recorded_in_org_graph?(forgotten)
+      assert_equal 2, (@newcomers.().to_a - [ forgotten ]).count { recorded_in_org_graph?(it) }
+    end
+
+    should "report a newcomer it could not queue, and finish the sync" do
+      result = nil
+      reports = capture_error_reports(RuntimeError) do
+        OrgGraph::RecordSignedInPersonJob.stub(:perform_later, ->(*) { raise "queue unavailable" }) do
+          result = changing_account_in_pass_2b(@fixture["employees"], @change_account)
+        end
+      end
+
+      assert_equal 3, reports.size
+      assert(reports.all? { it.context[:job] == "OrgGraph::RecordSignedInPersonJob" })
+      assert_not_nil @tenant.reload.hris_config.last_synced_at
+      assert_equal 3, result[:newcomers_recorded_from_rows]
+    end
+
+    should "record a newcomer who starts later as pending from the start the run read" do
+      start = (@tenant.today + 30).iso8601
+      employees = @fixture["employees"].deep_dup.each { it["work"]["startDate"] = start if it["id"] == "bob-001" }
+
+      perform_enqueued_jobs(only: OrgGraph::RecordSignedInPersonJob) do
+        changing_account_in_pass_2b(employees, -> { Tenant.find(@tenant.id).disconnect_hris! })
+      end
+
+      starter = recorded(@newcomers.().first)
+      assert_equal [ "pending", start ], [ starter[:employment_status], starter[:started_on].to_s ]
+    end
+
+    should "queue each newcomer even when a later pass raises" do
+      adapter = build_adapter(@fixture["employees"])
+      change = @change_account
+      adapter.singleton_class.prepend(Module.new do
+        define_method(:record_org_graph_differences) { |*args| change.call.then { super(*args) } }
+        define_method(:apply_confirmed_leavings) { |*| raise "a later pass failed" }
+      end)
+
+      assert_raises(RuntimeError) { adapter.sync_people }
+
+      assert_enqueued_jobs 3, only: OrgGraph::RecordSignedInPersonJob
+    end
+
+    should "save no more rows once the account changes in Pass 1" do
+      adapter = build_adapter(@fixture["employees"])
+      change = @change_account
+      adapter.singleton_class.prepend(Module.new do
+        define_method(:save_person) do |*args|
+          change.call if (@saves = @saves.to_i + 1) == 2
+          super(*args)
+        end
+      end)
+
+      result = adapter.sync_people
+
+      assert_equal %w[bob-001], Person.where(external_id: %w[bob-001 bob-002 bob-003]).pluck(:external_id)
+      assert_equal 2, result[:people_skipped_after_account_change]
+      assert_empty result[:errors]
+      assert_enqueued_jobs 1, only: OrgGraph::RecordSignedInPersonJob
+    end
+  end
+
+  context "a run whose HRIS account changes before it finishes (#1053)" do
+    setup do
+      @tenant.hris_config.first_sync_stopped = "waited"
+      @tenant.hris_config.last_synced_at = nil
+      @tenant.save!
+    end
+
+    should "stamp no sync time, and keep the stop, once another account is saved" do
+      changing_account_in_pass_2b(@fixture["employees"], -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") })
+
+      assert_nil @tenant.reload.hris_config.last_synced_at
+      assert_equal "waited", @tenant.hris_config.first_sync_stopped
+    end
+
+    should "stamp no sync time once the HRIS is disconnected" do
+      changing_account_in_pass_2b(@fixture["employees"], -> { Tenant.find(@tenant.id).disconnect_hris! })
+
+      assert_nil @tenant.reload.hris_config.last_synced_at
+    end
+
+    should "stamp the sync time, and clear the stop, when only the sync is switched off" do
+      changing_account_in_pass_2b(@fixture["employees"], -> { Tenant.find(@tenant.id).tap { it.hris_config.sync_enabled = false }.save! })
+
+      assert_not_nil @tenant.reload.hris_config.last_synced_at
+      assert_nil @tenant.hris_config.first_sync_stopped
+    end
   end
 
   context "a stored field a level or fact may not read" do
@@ -1623,13 +1766,13 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           @upcoming = -> { new_events.select { it.is_a?(OrgGraph::Events::UpcomingLeavingDateRecorded) } }
         end
 
-        should "record no upcoming date read before another account was saved, though the leaving stands" do
+        should "record nothing read before another account was saved, the leaving included (#1053)" do
           adapter = build_adapter(@leaving_later)
           Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
-          adapter.sync_people
+          result = adapter.sync_people
 
-          assert_empty @upcoming.()
-          assert_includes new_events.map(&:class), OrgGraph::Events::PersonLeft
+          assert_empty new_events
+          assert_operator result[:org_graph_skipped_after_account_change], :>, 0
         end
 
         should "record no upcoming date read before the HRIS was disconnected" do
@@ -2331,6 +2474,17 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_equal "inactive", Person.find(refused).status }
     end
 
+    should "say the HRIS account changed, not that the confirmation was withdrawn, once another account is saved" do
+      build_adapter(@staff.first(4)).sync_people
+      confirm_held_leavings
+      saving_another = -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") }
+
+      result = voiding_after_first_absence(saving_another) { build_adapter(@staff.first(4)).sync_people }
+
+      assert_match(/\AThe HRIS account changed during this sync, so 1 of 6 confirmed leavings were written/,
+                   result[:errors].sole[:error])
+    end
+
     should "write no confirmed leaving after the confirmation is voided between two of them, and carry on with the sync" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
@@ -2409,7 +2563,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
     end
 
-    should "record what it wrote, and say the confirmation was withdrawn, after a disconnect between the last leaving and settling" do
+    should "record what it wrote, and say the HRIS account changed, after a disconnect between the last leaving and settling" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
       adapter = build_adapter(@staff.first(4))
@@ -2422,7 +2576,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = adapter.sync_people
 
       assert_equal 6, new_events.grep(OrgGraph::Events::PersonLeft).size
-      assert_match(/withdrawn during this sync, so 6 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      assert_match(/\AThe HRIS account changed during this sync, so 6 of 6 confirmed leavings were written/, result[:errors].sole[:error])
       confirmation.reload
       assert_equal [ "attempted", nil ], [ confirmation.outcome, confirmation.settled_counts ]
       assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
@@ -2949,6 +3103,21 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
   # The sync refuses a tenant the Org Graph does not feed. Most of these tests
   # cover passes that run the same either way, so they sync past the refusal.
+  def changing_account_in_pass_2b(employees, change)
+    adapter = build_adapter(employees)
+    adapter.singleton_class.prepend(Module.new do
+      define_method(:record_org_graph_differences) do |*args|
+        change.call
+        super(*args)
+      end
+    end)
+    adapter.sync_people
+  end
+
+  def recorded_in_org_graph?(person)
+    Rails.configuration.event_store.read.stream(stream_of(person)).count.positive?
+  end
+
   module PastTheRefusal
     def sync_people = Hris::SyncRefused.stub(:check!, nil) { super }
   end
