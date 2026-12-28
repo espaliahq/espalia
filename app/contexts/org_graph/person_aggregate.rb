@@ -1031,7 +1031,7 @@ class OrgGraph::PersonAggregate
     floored = before_start?(left_on) || before_return?(left_on)
     if left_on > today && !floored
       return unless records_upcoming
-      return if @upcoming_leaving && @upcoming_leaving.values_at(:left_on, :provider, :connection_digest) == [ left_on, provider, connection_digest ]
+      return if holds_upcoming_leaving?(left_on, provider, connection_digest)
       return drop_upcoming_leaving(today, "superseded") if left_on == @left_on
 
       data = provenance(provider, today).merge(left_on:, connection_digest:).compact
@@ -1040,6 +1040,14 @@ class OrgGraph::PersonAggregate
 
     correct_leaving_date(left_on, provider) unless floored || left_on > today
     drop_upcoming_leaving(today, "superseded")
+  end
+
+  # A date recorded before dates carried a digest counts as the current
+  # account's, so recording it again would only move `upcoming_since`.
+  def holds_upcoming_leaving?(left_on, provider, connection_digest)
+    return false unless @upcoming_leaving&.values_at(:left_on, :provider) == [ left_on, provider ]
+
+    [ nil, connection_digest ].include?(@upcoming_leaving[:connection_digest])
   end
 
   def drop_upcoming_leaving(effective_on, reason)

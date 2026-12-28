@@ -75,6 +75,14 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_equal %w[account-a account-b], events_of(OrgGraph::Events::UpcomingLeavingDateRecorded).map { it.data[:connection_digest] }
   end
 
+  should "leave a date recorded before dates carried an account, and the day it arrived, when a sync sends it again" do
+    sync("2026-03-05", left_on: "2026-03-31")
+    sync("2026-03-10", left_on: "2026-03-31", syncing_as: -> { "account-a" })
+
+    assert_equal [ nil ], events_of(OrgGraph::Events::UpcomingLeavingDateRecorded).map { it.data[:connection_digest] }
+    assert_equal Date.new(2026, 3, 5), person.upcoming_leaving[:upcoming_since]
+  end
+
   should "drop a date another account sent as disconnected on its day, and write one the current account sent" do
     sync("2026-03-05", left_on: "2026-03-31", syncing_as: -> { "account-a" })
 
