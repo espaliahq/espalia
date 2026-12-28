@@ -155,7 +155,8 @@ class Hris::LevelMirror
 
     level_plan.held.each do |key, values|
       ref = reference(level_plan, key)
-      at_one_moment do
+      held_before = units.key?(ref)
+      in_group(unit: ref, undo: -> { units.delete(ref) unless held_before }) do
         name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
         parent = parent_reading(level_plan, key)
 
@@ -170,6 +171,8 @@ class Hris::LevelMirror
           created ? units[ref] = created : in_structure = nil
         end
         @result[:units_in_structures] << in_structure if in_structure
+      rescue ActiveRecord::TransactionRollbackError
+        raise
       rescue => e
         report(e, unit_id: unit&.id || unit_id)
         @result[:errors] << { unit: ref, error: e.message }
@@ -270,7 +273,7 @@ class Hris::LevelMirror
       return if forgotten
 
       @parent_ids[unit.id] = parent
-      proposal.destroy!
+      writing_row { proposal.destroy! }
       counted
     else
       writing_row { (proposal || HrisUnitParentProposal.new(unit_id: unit.id)).update!(parent_id: parent, first_seen_on: @today) }
@@ -294,12 +297,14 @@ class Hris::LevelMirror
     changes = plans.flat_map { |level_plan| membership_changes(level_plan) }
     ends, others = changes.partition { |change| change[:action] == :end }
     held = OrgMembership.where(unit_id: OrgUnit.where(level_id: plans.map { it.level.id })).count
-    written = others.group_by { it[:to] }.flat_map { |_, joining| at_one_moment { joining.select { write_membership(it) } } }
+    written = others.group_by { it[:to] }.flat_map do |unit_id, joining|
+      in_group(unit_id:, people: true) { joining.select { write_membership(it) } } || []
+    end
 
     leaving = (written + ends).filter_map { |change| [ change[:person].id, change[:from] ] if change[:from] }.to_set
     retired_with = OrgMembership.where(unit_id: retiring.map(&:id)).pluck(:person_id, :unit_id).count { !leaving.include?(it) }
     braked = braked?(ends.size + retired_with, held, "memberships would end", "no membership was ended and no unit retired")
-    ends.group_by { it[:from] }.each_value { |leaving| at_one_moment { leaving.each { write_membership(it) } } } unless braked
+    ends.group_by { it[:from] }.each { |unit_id, leaving| in_group(unit_id:, people: true) { leaving.each { write_membership(it) } } } unless braked
     !braked
   end
 
@@ -336,6 +341,8 @@ class Hris::LevelMirror
 
     counted
     true
+  rescue ActiveRecord::TransactionRollbackError
+    raise
   rescue => e
     # A person's error can quote their own membership dates, so it is reported without its message.
     report(e.exception(""), person_id:)
@@ -399,18 +406,34 @@ class Hris::LevelMirror
   # One unit's own writes, or the people one unit gains or loses, are
   # learned at one time. Each statement in a group runs in a savepoint of its
   # own, so one that fails is rescued and the rest of its unit's writes still
-  # stand.
+  # stand. A failure that ends the group's transaction, such as a deadlock,
+  # a lock that times out or a failed commit, undoes the whole group and what
+  # it tallied, and is reported against its unit; the other groups go on.
   #
   # Locks go tenant, structure, people, as every other sync write takes
   # them: the account check takes the tenant first, so a save of another
   # account that then writes the structure can't deadlock with the group, and
   # a group begun after that save writes nothing, each of its writes counted
-  # as skipped.
-  def at_one_moment(&)
+  # as skipped. A group of people shares the structure lock, as each of their
+  # writes does, so it holds back no other person's write.
+  #
+  # @param people [Boolean] whether the group writes only memberships
+  # @param undo [Proc] puts back what the group set aside of its own
+  # @return [Object, nil] the block's value, nil when the group was undone
+  def in_group(people: false, undo: nil, **ids, &)
+    tally = [ @result[:org_graph_events], @result[:split_units].size, @result[:units_in_structures].size, @parent_ids.dup ]
     ActiveRecord::Base.transaction do
       @writing.call(skipped_as: :mirror_groups) { true }
-      structure.at_one_moment(&)
+      structure.at_one_moment(shared: people, &)
     end
+  rescue => e
+    @result[:org_graph_events], split, inside, @parent_ids = tally
+    @result[:split_units].pop(@result[:split_units].size - split)
+    @result[:units_in_structures].pop(@result[:units_in_structures].size - inside)
+    undo&.call
+    report(people ? e.exception("") : e, **ids)
+    @result[:errors] << { **ids, error: e.message }
+    nil
   end
 
   # @return [Boolean] false when the sync skipped the write
