@@ -54,6 +54,21 @@ class OrgGraph::StructureCrossingTest < ActiveSupport::TestCase
     assert_not crosses?(:checkout, nil)
   end
 
+  should "cross into a structure that stood declared on the move's date and stands withdrawn today (#988)" do
+    group = SecureRandom.uuid_v7
+    ActsAsTenant.with_tenant(@tenant) do
+      @admin.declare_structure(@org[:checkout], levels: [ { level_id: group, name: "Group", parent_level_ids: [ group ], top: true } ],
+                                                conversion: { @org[:squad] => group }, effective_on: Date.current - 10)
+      @admin.withdraw_structure(@org[:checkout], conversion: { group => @org[:squad] }, effective_on: Date.current - 5)
+    end
+    crossing = ->(on) { ActsAsTenant.with_tenant(@tenant) { OrgGraph::StructureCrossing.new(OrgUnit.find(@org[:platform]), @org[:checkout], on:).crosses? } }
+
+    assert crossing.((Date.current - 8).iso8601)
+    assert_not crossing.((Date.current - 3).iso8601)
+    assert_not crossing.(nil)
+    assert_not crossing.("not-a-date")
+  end
+
   should "leave a parent that isn't live to the move itself" do
     declare(:checkout, "Group")
     spare = SecureRandom.uuid_v7

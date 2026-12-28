@@ -67,7 +67,7 @@ class Tenant::OrgUnitsController < ApplicationController
       write(notice: "Renamed.") do
         Operations::OrgGraph::RenameUnit.call(context: pundit_user, params: with_date(unit_id: @unit.id, name: attrs[:name]))
       end
-    elsif policy(:org_graph).edit_unit?(@unit) && OrgGraph::StructureCrossing.new(@unit, attrs[:parent_id]).crosses?
+    elsif policy(:org_graph).edit_unit?(@unit) && OrgGraph::StructureCrossing.new(@unit, attrs[:parent_id], on: effective_on).crosses?
       redirect_to new_tenant_org_unit_structure_move_path(@unit, parent_id: attrs[:parent_id]&.downcase, on: drawer_on, **comparison_params),
                   status: :see_other
     else
