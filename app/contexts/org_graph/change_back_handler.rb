@@ -458,7 +458,6 @@ class OrgGraph::ChangeBackHandler
 
   # No earlier than the last inverse that touches the unit, the retirement of a sub-unit the request created,
   # or a part of the request already changed back on its own, whose change back the unit keeps as its last change.
-  # A dated-apart owner part's inverse withdraws its restoration, which the unit still keeps as its last change.
   # A unit the request also retired goes on its first day, as its later changes go on theirs, unless something
   # else keeps a later day: a sub-unit the request created that stays live past its own first day, or a part
   # already changed back on its own.
@@ -473,9 +472,7 @@ class OrgGraph::ChangeBackHandler
     end
     children = entries.select { it.event_type == "UnitCreated" && it.after&.dig("parent_id") == unit_id }
     done = OrgUnitActivity.caused_by(creation.cause_id).select(&touches).map(&:event_id) - entries.map(&:event_id)
-    restorations = entries.select(&touches).select { apart_from && it.subject.to_s.start_with?("owner:") && it.dated_apart? }
-    kept = [ *restorations.flat_map { it.change_backs.map(&:effective_on) },
-             *standing_change_backs(done).map(&:effective_on) ]
+    kept = standing_change_backs(done).map(&:effective_on)
     retired_children = children.to_h { [ it, creation_retired_on(it, entries, apart_from:) ] }
     unmade = retirements.any? && kept.all? { it.to_date <= first_day } &&
              entries.select(&touches).all? { inverse_on(it, apart_from:).to_date == it.effective_on.to_date } &&
@@ -485,12 +482,14 @@ class OrgGraph::ChangeBackHandler
     [ *entries.select(&touches).map { inverse_on(it, apart_from:) }, *kept, *retired_children.values ].max
   end
 
-  # The change backs of parts already changed back on their own, less those dated on their part's day, which
-  # withdraw it as if it had never been made.
+  # The change backs of parts already changed back on their own that still stand: a withdrawn one leaves no day.
   def standing_change_backs(part_ids)
-    backs = OrgUnitActivity.where(event_id: OrgUnitActivity.change_backs_of(part_ids)).to_a
-    days = OrgUnitActivity.where(event_id: backs.map(&:changes_back_id)).pluck(:event_id, :effective_on).to_h
-    backs.reject { OrgGraph::Withdrawal.withdraws?(it.effective_on, days[it.changes_back_id]) }
+    part_ids.flat_map do |part_id|
+      chain = OrgUnitActivity.where(event_id: [ part_id, *OrgUnitActivity.change_backs_of([ part_id ]) ])
+                             .order(:position).uniq(&:event_id)
+      withdrawn = OrgGraph::Withdrawal.withdrawn(chain.map { [ it.event_id, it.effective_on, it.changes_back_id ] })
+      chain.reject { it.event_id == part_id || withdrawn.include?(it.event_id) }
+    end
   end
 
   # Moves the request's units back on a structure loaded for this alone, then retires the units it created,

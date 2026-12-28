@@ -128,7 +128,7 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal @start, unit(@basket).retired_on
   end
 
-  should "retire a created unit no earlier than the later day an owner add's restoration took effect" do
+  should "retire a created unit on its first day when its owner add, restored on a later day, goes back on its own" do
     request do |structure|
       structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
       structure.add_unit_owner(@basket, @ada.id, effective_on: @start)
@@ -142,8 +142,9 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
 
     change_back_whole
 
-    assert_equal @start + 3, unit(@basket).retired_on
+    assert_equal @start, unit(@basket).retired_on
     assert_not_includes as_tenant { unit(@basket).own_owners.ids }, @ada.id
+    assert_empty basket_changes_between(@start + 1, @start + 4)
   end
 
   should "refuse to change back the change back that withdrew an owner add restored on a later day" do
@@ -166,7 +167,7 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(inverse_cause) }
     end
     assert_equal written, structure_events.to_a.size
-    assert_equal @start + 3, unit(@basket).retired_on
+    assert_equal @start, unit(@basket).retired_on
   end
 
   should "retire a creation changed back alone after the last change back of a part changed back more than once" do
@@ -429,6 +430,26 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
         assert_equal @start, unit(@basket).retired_on
         assert_empty basket_changes_between(@start - 1, @today + 1)
       end
+    end
+
+    should "leave no day the unit was live when a part the request made was changed back, restored and withdrawn" do
+      later_day_setup
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @core, effective_on: @start)
+        structure.rename_unit(@basket, "Trolley", effective_on: @start + 3)
+      end
+      as_tenant do
+        handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        handler.change_back(OrgUnitActivity.find_by!(unit_id: @basket, event_type: "UnitRenamed", changes_back_id: nil))
+        back = OrgUnitActivity.where.not(changes_back_id: nil).find_by!(unit_id: @basket, event_type: "UnitRenamed")
+        handler.change_back(back, effective_on: @start + 6)
+        handler.change_back(OrgUnitActivity.find_by!(changes_back_id: back.event_id))
+      end
+      request { it.retire_unit(@basket, effective_on: @today) }
+      change_back_whole
+
+      assert_equal @start, unit(@basket).retired_on
+      assert_empty basket_changes_between(@start - 1, @today + 1)
     end
 
     should "leave no day for a sub-unit the request created and retired beneath it on a later day" do
