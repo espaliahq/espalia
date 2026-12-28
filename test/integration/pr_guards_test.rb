@@ -88,6 +88,32 @@ class PrGuardsTest < ActiveSupport::TestCase
       assert_includes log, "same as on the branch it merges into"
     end
 
+    should "pass a projection the PR created, now identical on the branch it merges into, beside a plain bump to another" do
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection, landed first", "app/contexts/x/projections/new.rb" => 3)
+      git("checkout", "-q", "main")
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => 3)
+      bump = commit("bump another", "app/contexts/x/projections/other.rb" => 2)
+
+      log, status = check(main, bump, bump, added)
+      assert status.success?, log
+      assert_includes log, "new.rb: same as on the branch it merges into"
+    end
+
+    should "fail a projection the PR created, now identical on the branch it merges into, beside a renamed class in another" do
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("the same projection, landed first", "app/contexts/x/projections/new.rb" => 3)
+      git("checkout", "-q", "main")
+      added = commit("add a projection", "app/contexts/x/projections/new.rb" => 3)
+      File.write("#{@repo}/app/contexts/x/projections/other.rb", "class Elsewhere\n  CODE_VERSION = 2\nend\n")
+      git("commit", "-qam", "rename another's class")
+      renamed = git("rev-parse", "HEAD")
+
+      log, status = check(main, renamed, renamed, added)
+      assert_not status.success?, log
+      assert_includes log, "new.rb"
+    end
+
     should "fail a duplicate bump made while renaming the projection" do
       body = (1..8).map { |n| "  def column_#{n} = true\n" }.join
       commit("grow", { PROJECTION => 4 }, body)
