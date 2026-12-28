@@ -168,6 +168,14 @@ class CiWorkflowTest < ActiveSupport::TestCase
       assert_includes log, "start the run on main by hand"
     end
 
+    should "keep a PR seen open as open when its later state reads fail" do
+      outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => [ "OPEN", nil ])
+
+      assert status.success?, log
+      assert_not_includes outputs, "merged=true"
+      assert_includes log, "still reads as OPEN after a minute"
+    end
+
     should "owe the parity run once the PR reads as merged" do
       outputs, log, status = run_auto_merge_step("merge", "--json state,headRefOid" => "OPEN abc", "--json state " => "MERGED")
 

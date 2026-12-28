@@ -505,6 +505,7 @@ jobs:
               # Under a queue the rules didn't show, gh pr merge only queues the PR, and main doesn't have the bump yet.
               state=""
               # GitHub can take a while to show a merge, so give it about a minute before deciding.
+              # A failed read keeps the last good one: a PR once seen open gets a warning, never a run on main without the bump.
               for read in 1 2 3 4 5 6 7 8 9 10 11 12; do
                 if seen=$(gh pr view "$PR_NUMBER" --repo "$REPO" --json state --jq .state); then
                   state=$seen
