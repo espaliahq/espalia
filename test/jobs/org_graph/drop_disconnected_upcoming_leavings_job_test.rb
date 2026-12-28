@@ -115,6 +115,18 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
     end
   end
 
+  should "report a drop the queue refuses, and still save the disconnect" do
+    reported = []
+    refuse = ->(*) { raise ActiveJob::EnqueueError, "queue down" }
+
+    Rails.error.stub(:report, ->(error, **) { reported << error.class }) do
+      OrgGraph::DropDisconnectedUpcomingLeavingsJob.stub(:perform_later, refuse) { Tenant.find(@tenant.id).disconnect_hris! }
+    end
+
+    assert_equal [ ActiveJob::EnqueueError ], reported
+    assert_not Tenant.find(@tenant.id).hris_config.sync_enabled
+  end
+
   should "queue the drop only once the save commits" do
     leaver
 

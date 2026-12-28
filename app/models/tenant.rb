@@ -655,7 +655,11 @@ class Tenant < ApplicationRecord
   def drop_upcoming_leavings_from(provider)
     return if provider.blank?
 
-    ActiveRecord.after_all_transactions_commit { OrgGraph::DropDisconnectedUpcomingLeavingsJob.perform_later(self, provider) }
+    ActiveRecord.after_all_transactions_commit do
+      OrgGraph::DropDisconnectedUpcomingLeavingsJob.perform_later(self, provider) { |job| raise job.enqueue_error if job.enqueue_error }
+    rescue *ApplicationJob::ENQUEUE_ERRORS => e
+      Rails.error.report(e, handled: true, context: { tenant_id: id, job: OrgGraph::DropDisconnectedUpcomingLeavingsJob.name })
+    end
   end
 
   # The settings are saved by now, so a failed claim is reported rather than
