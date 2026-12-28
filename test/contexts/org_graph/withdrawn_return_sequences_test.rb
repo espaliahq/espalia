@@ -95,6 +95,30 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal day(-35).iso8601, ends[@unit]
   end
 
+  context "the count of people whose streams hold an earlier period's lift" do
+    setup do
+      require Rails.root.join("script/org_graph/changed_back_lift_count").to_s
+      OrgGraph::PersonAggregate.prepend(EarlierLiftAsBefore) unless OrgGraph::PersonAggregate <= EarlierLiftAsBefore
+    end
+
+    teardown { EarlierLiftAsBefore.on = false }
+
+    should "count a correction that left the unit's end behind, and no stream written since" do
+      tails = [ [ [ :leave, -31 ], [ :retire, -80 ] ], [ [ :leave, -40 ], [ :retire, -97 ] ] ]
+      sequence = ->((leave, retire)) { [ [ :move, -75 ], [ :move, -45 ], leave, [ :return, -20 ], retire, [ :change_back ], [ :leave, -21 ] ] }
+      EarlierLiftAsBefore.on = true
+      tails.each { run_steps(sequence.(it)) }
+      attempt([ :leave, -35 ])
+
+      assert_equal 1, ChangedBackLiftCount.count(@tenant)
+
+      EarlierLiftAsBefore.on = false
+      tails.each { run_steps([ *sequence.(it), [ :leave, -35 ] ]) }
+
+      assert_equal 1, ChangedBackLiftCount.count(@tenant)
+    end
+  end
+
   should "keep the ends a withdrawn return gave back, and its floor, as the return cleared them" do
     random = Random.new(SEED)
     breaks = Array.new(SEQUENCES) { walk(Array.new(LENGTH) { draw(random) }) }.flatten
@@ -190,6 +214,22 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   rescue RuntimeError => e
     warn "refused #{name}: #{e.message}" if ENV["ORG_GRAPH_SEQUENCE_REFUSALS"]
     false
+  end
+
+  # Writes as the aggregate did before an earlier period's lift was told apart,
+  # so a test can hold streams written then.
+  module EarlierLiftAsBefore
+    mattr_accessor :on, default: false
+
+    private
+
+    def lift_capped(unit_id, cap_id, lifted_on, lifted) = super(unit_id, cap_id, lifted_on, (lifted unless EarlierLiftAsBefore.on))
+  end
+
+  # Runs each step, every one of which must be accepted, in a fresh sequence.
+  def run_steps(steps)
+    start_sequence
+    steps.each { assert attempt(it), it.inspect }
   end
 
   def structure_events = Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream(tenant: @tenant))
