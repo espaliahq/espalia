@@ -205,11 +205,12 @@ Two of them close review threads, and they are not the same thing.
   no thread is unresolved, no "changes requested" stands, and it meets the
   `/code-review` bar with no finding left open. A maintainer merges it
   through GitHub's merge queue, never its author. The queue builds the PR
-  merged with current main and merges it only once the required checks pass
-  on that build, so that green run is the check against main. A PR that
-  conflicts with main takes main in with `bin/merge-main` first, and a merge
-  resolved by hand needs the CodeRabbit review, the `/code-review` pass and
-  the precommit again at the new head. CI approves trusted Dependabot PRs,
+  on main and the PRs queued ahead of it, and merges it only once the
+  required checks pass on that build; checks that skip in a group, such as
+  `mcp-cli-test` and `contract-change`, are not run against main there. A PR
+  that conflicts with main takes main in with `bin/merge-main` first, and
+  that merge needs the CodeRabbit review, the `/code-review` pass and the
+  precommit again at the new head. CI approves trusted Dependabot PRs,
   and a maintainer adds them to the queue (see
   [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome and is not a
   condition. A "changes requested" verdict that stays after its threads are
