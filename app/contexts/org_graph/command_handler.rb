@@ -737,7 +737,7 @@ class OrgGraph::CommandHandler
   # first sync put it.
   def drops_leaving_date?(person, left_on, started_on, effective_on)
     return false if person.left_before_held_start? || !leaves_before_start?(left_on, person.recorded_start)
-    return false if !person.left? && !person.pending? && !person.leaves_before_start_on_sync?(left_on, today: effective_on)
+    return false if !person.left? && !person.pending? && person.returned_on.nil? && !person.leaves_before_start_on_sync?(left_on, today: effective_on)
     return false if person.started? && left_on.to_date > effective_on.to_date
 
     (person.returned_on.nil? || leaves_before_start?(left_on, started_on)) && !person.before_return?(left_on)
