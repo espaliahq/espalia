@@ -24,6 +24,12 @@ class PrGuardsTest < ActiveSupport::TestCase
     git("rev-parse", "HEAD")
   end
 
+  def classes(message, versions)
+    File.write("#{@repo}/#{PROJECTION}", versions.map { |name, version| "class #{name}\n  CODE_VERSION = #{version}\nend\n" }.join)
+    git("commit", "-qam", message)
+    git("rev-parse", "HEAD")
+  end
+
   def check(base, head, *commits)
     Open3.capture2e(SCRIPT, base, head, *commits, chdir: @repo)
   end
@@ -358,6 +364,163 @@ class PrGuardsTest < ActiveSupport::TestCase
 
       log, status = check(bump, bump, bump)
       assert_not status.success?, log
+    end
+
+    should "pass a bump to the second of two CODE_VERSIONs in a file" do
+      base = classes("two classes", "Thing" => 4, "Other" => 7)
+      bump = classes("bump the second", "Thing" => 4, "Other" => 8)
+
+      log, status = check(base, bump, bump)
+      assert status.success?, log
+      assert_includes log, "CODE_VERSION 2 of 2 7 -> 8"
+    end
+
+    should "fail the second of two CODE_VERSIONs taking the number main took after it branched" do
+      base = classes("two classes", "Thing" => 4, "Other" => 7)
+      bump = classes("bump the second", "Thing" => 4, "Other" => 8)
+      git("checkout", "-q", "-b", "other", base)
+      main = classes("someone else's bump", "Thing" => 4, "Other" => 8)
+
+      log, status = check(main, bump, bump)
+      assert_not status.success?, log
+      assert_includes log, "changes CODE_VERSION 2 of 2, but it is 8 here and 8 on the branch it merges into"
+    end
+
+    should "fail a PR that lowers the second of two CODE_VERSIONs" do
+      base = classes("two classes", "Thing" => 4, "Other" => 7)
+      lowered = classes("lower the second", "Thing" => 4, "Other" => 6)
+
+      log, status = check(base, lowered, lowered)
+      assert_not status.success?, log
+      assert_includes log, "it is 6 here and 7 on the branch it merges into"
+    end
+
+    should "count a swap of two CODE_VERSIONs as a change to both" do
+      base = classes("two classes", "Thing" => 4, "Other" => 7)
+      swapped = classes("swap them", "Thing" => 7, "Other" => 4)
+
+      log, status = check(base, swapped, swapped)
+      assert_not status.success?, log
+      assert_includes log, "CODE_VERSION 1 of 2 4 -> 7"
+      assert_includes log, "changes CODE_VERSION 2 of 2, but it is 4 here and 7 on the branch it merges into"
+    end
+
+    should "fail a PR that adds a second class with a CODE_VERSION to a projection file" do
+      added = classes("a second class", "Thing" => 4, "Other" => 1)
+
+      log, status = check(@root, added, added)
+      assert_not status.success?, log
+      assert_includes log, "holds 2 CODE_VERSION lines here and 1 on the branch it merges into"
+      assert_includes log, "its own file"
+    end
+
+    should "fail a bump whose position main shifted by adding a class above it" do
+      bump = commit("bump", PROJECTION => 5)
+      git("checkout", "-q", "-b", "other", @root)
+      main = classes("a class above", "Above" => 9, "Thing" => 4)
+      git("checkout", "-q", "-")
+      git("merge", "-q", "--no-edit", main)
+      merged = git("rev-parse", "HEAD")
+
+      log, status = check(main, merged, bump)
+      assert_not status.success?, log
+      assert_includes log, "changes CODE_VERSION 1 of 2, but it is 9 here and 9 on the branch it merges into"
+    end
+
+    should "fail a PR that moves a class out of a two-class file with a message of its own" do
+      base = classes("two classes", "Thing" => 4, "Other" => 7)
+      File.write("#{@repo}/app/contexts/x/projections/other_thing.rb", "class Other\n  CODE_VERSION = 7\nend\n")
+      git("add", "-A")
+      moved = classes("give Other its own file", "Thing" => 4)
+
+      log, status = check(base, moved, moved)
+      assert_not status.success?, log
+      assert_includes log, "holds 1 CODE_VERSION lines here and 2 on the branch it merges into, so the check can't match them by position"
+    end
+
+    should "pass a PR that adds a class to a projection file and moves it out again" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 4\n  def new_column = true\nend\nclass Other\n  CODE_VERSION = 1\nend\n")
+      git("commit", "-qam", "a second class")
+      added = git("rev-parse", "HEAD")
+      moved = commit("give Other its own file", { PROJECTION => 4, "app/contexts/x/projections/other_thing.rb" => 1 }, "  def new_column = true\n")
+
+      log, status = check(@root, moved, added, moved)
+      assert status.success?, log
+    end
+
+    should "fail a duplicate bump made while a class was added and moved out again" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 5\nend\nclass Other\n  CODE_VERSION = 1\nend\n")
+      git("commit", "-qam", "bump and a second class")
+      added = git("rev-parse", "HEAD")
+      moved = commit("give Other its own file", PROJECTION => 5, "app/contexts/x/projections/other_thing.rb" => 1)
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+
+      log, status = check(main, moved, added, moved)
+      assert_not status.success?, log
+      assert_includes log, "it is 5 here and 5 on the branch it merges into"
+    end
+
+    should "fail a PR that creates a projection file holding two CODE_VERSIONs" do
+      File.write("#{@repo}/app/contexts/x/projections/pair.rb", "class A\n  CODE_VERSION = 1\nend\nclass B\n  CODE_VERSION = 1\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "two classes in a new file")
+      created = git("rev-parse", "HEAD")
+
+      log, status = check(@root, created, created)
+      assert_not status.success?, log
+      assert_includes log, "pair.rb holds 2 CODE_VERSION lines. Give each projection class with a CODE_VERSION its own file."
+    end
+
+    should "fail a PR that creates a projection file with a CODE_VERSION it cannot read" do
+      File.write("#{@repo}/app/contexts/x/projections/odd.rb", "class Thing\n  CODE_VERSION = 1_0\nend\n")
+      git("add", "-A")
+      git("commit", "-qm", "an odd literal in a new file")
+      created = git("rev-parse", "HEAD")
+
+      log, status = check(@root, created, created)
+      assert_not status.success?, log
+      assert_includes log, "Could not read CODE_VERSION in app/contexts/x/projections/odd.rb"
+    end
+
+    should "fail a PR that adds two classes with a CODE_VERSION to a projection file that had none" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\nend\n")
+      git("commit", "-qam", "no version yet")
+      bare = git("rev-parse", "HEAD")
+      added = classes("two classes", "Thing" => 1, "Other" => 1)
+
+      log, status = check(bare, added, added)
+      assert_not status.success?, log
+      assert_includes log, "thing.rb holds 2 CODE_VERSION lines. Give each projection class with a CODE_VERSION its own file."
+    end
+
+    should "pass a PR that repairs a CODE_VERSION the branch's copy cannot read" do
+      File.write("#{@repo}/#{PROJECTION}", "class Thing\n  CODE_VERSION = 1_0\nend\n")
+      git("commit", "-qam", "odd literal")
+      odd = git("rev-parse", "HEAD")
+      repaired = commit("repair it", PROJECTION => 11)
+
+      log, status = check(odd, repaired, repaired)
+      assert status.success?, log
+      assert_includes log, "CODE_VERSION added at 11"
+    end
+
+    should "pass a CODE_VERSION that goes round three steps back to the branch's value" do
+      steps = [ 5, 6, 4 ].map { |version| commit("take #{version}", PROJECTION => version) }
+
+      log, status = check(@root, steps.last, *steps)
+      assert status.success?, log
+      assert_includes log, "same as on the branch it merges into"
+    end
+
+    should "fail three steps that end on the number main took after it branched" do
+      steps = [ 5, 6, 5 ].map { |version| commit("take #{version}", PROJECTION => version) }
+      git("checkout", "-q", "-b", "other", @root)
+      main = commit("someone else's bump", PROJECTION => 5)
+
+      log, status = check(main, steps.last, *steps)
+      assert_not status.success?, log
+      assert_includes log, "it is 5 here and 5 on the branch it merges into"
     end
 
     should "pass a projection the PR created and bumped, now identical on the branch it merges into" do
