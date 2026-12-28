@@ -233,16 +233,24 @@ class OrgGraphPolicy::UnitRights
     @overview.in_tree_order.select do |parent|
       next false if offered.include?(parent)
 
-      held, above = structure.structures_held_across(@unit.id, parent.id, on)
+      held, above = held_across(structure, parent, on)
       held && held != from && [ held, above ].compact.all? { @overview.unit(it) } && conversion_parent?(parent, held) &&
         fits_held?(structure, parent, on)
     end
   end
 
+  # A history the aggregate can't read for this parent leaves it out, rather
+  # than taking the drawer down.
+  def held_across(structure, parent, on)
+    structure.structures_held_across(@unit.id, parent.id, on)
+  rescue RuntimeError, ArgumentError
+    []
+  end
+
   def fits_held?(structure, parent, on)
     held = structure.declared_rules_held_across(@unit.id, parent.id, on)
     held.present? && held.changeable_kind_ids.intersect?(held.fitting_kind_ids)
-  rescue RuntimeError
+  rescue RuntimeError, ArgumentError
     false
   end
 

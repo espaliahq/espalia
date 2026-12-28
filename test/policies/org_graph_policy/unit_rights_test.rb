@@ -234,6 +234,21 @@ class OrgGraphPolicy::UnitRightsTest < ActiveSupport::TestCase
       assert rights.move?(@on)
     end
 
+    should "leave out a parent whose history the structure can't read, and still offer the rest" do
+      payments = @org[:payments]
+      OrgGraph::StructureAggregate.alias_method :real_structures_held_across, :structures_held_across
+      OrgGraph::StructureAggregate.define_method(:structures_held_across) do |unit_id, parent_id, on|
+        raise "unreadable" if parent_id == payments
+
+        real_structures_held_across(unit_id, parent_id, on)
+      end
+
+      assert_equal %w[Checkout], as_tenant { rights_for(@org[:platform]).dated_parent_choices(@on).map(&:name) }
+    ensure
+      OrgGraph::StructureAggregate.alias_method :structures_held_across, :real_structures_held_across
+      OrgGraph::StructureAggregate.remove_method :real_structures_held_across
+    end
+
     should "offer nothing to someone who may put a unit there but not change Checkout's structure" do
       checkout = @org[:checkout]
       OrgGraphPolicy.alias_method :real_edit_structure_of?, :edit_structure_of?
