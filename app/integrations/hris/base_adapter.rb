@@ -470,7 +470,8 @@ class Hris::BaseAdapter
     return if !confirmed_leavings_withdrawn? && settle_confirmed_leavings(confirmation, counts, written)
 
     confirmation.record_written!(correlation_id: sync_correlation_id, counts: written)
-    message = "The confirmation was withdrawn during this sync, so #{written['would_leave']} of " \
+    cause = Tenant.find(tenant.id).hris_account_as?(@began_as) ? "The confirmation was withdrawn" : "The HRIS account changed"
+    message = "#{cause} during this sync, so #{written['would_leave']} of " \
       "#{counts['would_leave']} confirmed leavings were written."
     Rails.logger.warn("[Hris] Absence brake for tenant #{tenant.id}: #{message}")
     result[:errors] << { error: message }

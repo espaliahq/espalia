@@ -2445,6 +2445,17 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_equal "inactive", Person.find(refused).status }
     end
 
+    should "say the HRIS account changed, not that the confirmation was withdrawn, once another account is saved" do
+      build_adapter(@staff.first(4)).sync_people
+      confirm_held_leavings
+      saving_another = -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") }
+
+      result = voiding_after_first_absence(saving_another) { build_adapter(@staff.first(4)).sync_people }
+
+      assert_match(/\AThe HRIS account changed during this sync, so 1 of 6 confirmed leavings were written/,
+                   result[:errors].sole[:error])
+    end
+
     should "write no confirmed leaving after the confirmation is voided between two of them, and carry on with the sync" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
@@ -2523,7 +2534,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
     end
 
-    should "record what it wrote, and say the confirmation was withdrawn, after a disconnect between the last leaving and settling" do
+    should "record what it wrote, and say the HRIS account changed, after a disconnect between the last leaving and settling" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
       adapter = build_adapter(@staff.first(4))
@@ -2536,7 +2547,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       result = adapter.sync_people
 
       assert_equal 6, new_events.grep(OrgGraph::Events::PersonLeft).size
-      assert_match(/withdrawn during this sync, so 6 of 6 confirmed leavings were written/, result[:errors].sole[:error])
+      assert_match(/\AThe HRIS account changed during this sync, so 6 of 6 confirmed leavings were written/, result[:errors].sole[:error])
       confirmation.reload
       assert_equal [ "attempted", nil ], [ confirmation.outcome, confirmation.settled_counts ]
       assert_equal({ "would_leave" => 6, "missing" => 6, "inactive" => 0, "employed" => 10 }, confirmation.attempts.sole["written"])
