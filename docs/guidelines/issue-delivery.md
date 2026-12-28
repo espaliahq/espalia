@@ -209,7 +209,8 @@ Two of them close review threads, and they are not the same thing.
   on that build, so that green run is the check against main. A PR that
   conflicts with main takes main in with `bin/merge-main` first, and a merge
   resolved by hand needs the CodeRabbit review, the `/code-review` pass and
-  the precommit again at the new head. CI merges trusted Dependabot PRs (see
+  the precommit again at the new head. CI approves trusted Dependabot PRs,
+  and a maintainer adds them to the queue (see
   [.github/AGENTS.md](../../.github/AGENTS.md)). An approval is welcome and is not a
   condition. A "changes requested" verdict that stays after its threads are
   closed goes through the `approve` rule below.
