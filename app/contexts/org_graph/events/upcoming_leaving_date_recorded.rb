@@ -18,6 +18,9 @@
 #   @option data [String] :connection_digest the keyed digest of the HRIS account
 #     the sync ran under ({Tenant#hris_connection_digest}); absent for a date
 #     recorded before syncs carried it, or by a provider with no account
+#   @option data [String] :upcoming_since ISO date the date first arrived, only
+#     when a sync stamps a date recorded without a digest with its account;
+#     absent otherwise, when it is `effective_on`
 #
 class OrgGraph::Events::UpcomingLeavingDateRecorded < RubyEventStore::Event
 end

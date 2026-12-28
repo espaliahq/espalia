@@ -812,7 +812,10 @@ A sync records no upcoming date once the HRIS settings it began with have change
 asks, under the tenant's lock, inside the person's transaction. Each date it records carries
 the keyed digest of the HRIS account it ran under (`connection_digest`). On the date's day
 the job drops one another account sent, with reason `disconnected`, rather than write it;
-a date recorded before syncs carried the digest counts as the current account's.
+a date recorded before syncs carried the digest counts as the current account's. The first
+sync to send that date again under an account records it once more with the digest, keeping the
+day it first arrived (`upcoming_since` on the event). Once the new account has sent it, a drop
+for the old account keeps it.
 
 `OrgGraph::ApplyUpcomingLeavingsJob` runs hourly and writes each date on its tenant's own
 day (`Tenant#today`). It writes through `CommandHandler#apply_upcoming_leaving`, the same
