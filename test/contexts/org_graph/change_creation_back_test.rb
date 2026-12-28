@@ -208,6 +208,30 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_equal @start + 3, unit(@basket).retired_on
   end
 
+  should "count no day a unit was live once its creation is changed back on its day" do
+    guild = SecureRandom.uuid_v7
+    core = create_unit("Core", @tribe)
+    as_tenant { @system.add_level(guild, "Guild", effective_on: @start) }
+    request { it.create_unit(@basket, "Basket", level_id: @squad, parent_id: core, effective_on: @start) }
+    change_back_whole
+
+    as_tenant { @system.change_unit_kind(core, guild, effective_on: @start.to_s) }
+    assert_equal guild, as_tenant { OrgUnit.find(core).level_id }
+  end
+
+  should "date a parent's last change without a sub-unit's retirement that was changed back" do
+    core = create_unit("Core", @tribe)
+    lane = create_unit("Lane", @squad, parent_id: core)
+    request { it.retire_unit(lane, effective_on: @today) }
+    change_back_whole
+    as_tenant do
+      @system.retire_unit(lane, effective_on: (@start + 1).to_s)
+      @system.retire_unit(core, effective_on: (@start + 1).to_s)
+    end
+
+    assert_equal @start + 1, unit(core).retired_on
+  end
+
   should "show no change to the unit between days around a creation changed back on its own day" do
     create_basket
     change_back_whole
