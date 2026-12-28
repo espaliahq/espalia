@@ -432,7 +432,7 @@ class Hris::LevelMirror
     @result[:units_in_structures].pop(@result[:units_in_structures].size - inside)
     undo&.call
     report(people ? e.exception("") : e, **ids)
-    @result[:errors] << { **ids, error: e.message }
+    @result[:errors] << { **ids, error: people ? "This unit's people could not be written" : e.message }
     nil
   end
 
