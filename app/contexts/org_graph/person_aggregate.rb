@@ -613,8 +613,11 @@ class OrgGraph::PersonAggregate
   # a returner's provider may still hold the first start. No status change is
   # dated after `effective_on`; a leaving the provider dates later is written
   # by the first sync on or after that date. An employed person whose
-  # leaving falls before a start still ahead leaves on `effective_on`, and
-  # moves to the provider's date on its day. A leaver whose termination date
+  # leaving falls before a start still ahead, such as a returner whose later
+  # start is held, leaves on `effective_on`; a provider date after it waits
+  # as an upcoming date and is written on its day. A hire who never started
+  # leaves on `effective_on` and stays there when the provider's date falls
+  # before their start. A leaver whose termination date
   # changes gets a PersonLeft on that date once it has come. A later date,
   # sent with the leaving or after it, waits until then
   # ({#apply_upcoming_leaving}). A
