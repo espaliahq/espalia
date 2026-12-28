@@ -475,11 +475,17 @@ class OrgGraph::ChangeBackHandler
     kept = standing_change_backs(done).map(&:effective_on)
     retired_children = children.to_h { [ it, creation_retired_on(it, entries, apart_from:) ] }
     unmade = retirements.any? && kept.all? { it.to_date <= first_day } &&
-             entries.select(&touches).all? { inverse_on(it, apart_from:).to_date == it.effective_on.to_date } &&
+             entries.select(&touches).all? { undone_on_own_day?(it, entries, apart_from:) } &&
              retired_children.all? { |child, on| on == child.effective_on.to_date }
     return first_day if unmade
 
     [ *entries.select(&touches).map { inverse_on(it, apart_from:) }, *kept, *retired_children.values ].max
+  end
+
+  # One the trials skip, as replaced since or retired beneath, leaves its day for the check that names why.
+  def undone_on_own_day?(entry, entries, apart_from:)
+    inverse_on(entry, apart_from:).to_date == entry.effective_on.to_date &&
+      !retired_since(entry, entries.select { it.event_type == "UnitRetired" }) && entry_latest?(entry, entries, apart_from:)
   end
 
   # The change backs of parts already changed back on their own that still stand: a withdrawn one leaves no day.

@@ -452,6 +452,23 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       assert_empty basket_changes_between(@start - 1, @today + 1)
     end
 
+    should "name the later change, not the day, when another request moved on a unit the request moved through it" do
+      later_day_setup
+      parent = unit(@checkout).parent_id
+      request do |structure|
+        structure.create_unit(@basket, "Basket", level_id: @tribe, effective_on: @start)
+        structure.move_unit(@checkout, @basket, effective_on: @start + 2)
+        structure.move_unit(@checkout, parent, effective_on: @start + 3)
+        structure.retire_unit(@basket, effective_on: @today)
+      end
+      as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "other").move_unit(@checkout, @hall, effective_on: @start + 5) }
+
+      assert_equal OrgGraph::ChangeBackHandler::LATER, as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::LATER) do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      end
+    end
+
     should "leave no day for a sub-unit the request created and retired beneath it on a later day" do
       later_day_setup
       request do |structure|
