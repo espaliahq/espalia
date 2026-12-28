@@ -269,7 +269,7 @@ class OrgGraph::StructureCommandHandler
     plan, options = OrgGraph::PlanReference.extract(options)
     ActiveRecord::Base.transaction do
       authorize_unit!(unit_id)
-      with_structure_checked(plan, -> { authorize_unit!(unit_id) }) do |structure|
+      with_structure_checked(plan, -> { authorize_unit!(unit_id) }, one_moment: true) do |structure|
         unless_kinds_rebuilding_for(structure, [ unit_id ]) { structure.retire_unit(unit_id, **attributed(options, :retired_by_id)) }
       end
     end
@@ -282,7 +282,7 @@ class OrgGraph::StructureCommandHandler
     plan, options = OrgGraph::PlanReference.extract(options)
     ActiveRecord::Base.transaction do
       authorize_succession!([ options[:predecessor_ids], options[:successor_ids] ])
-      with_structure_checked(plan, -> { authorize_succession!([ options[:predecessor_ids], options[:successor_ids] ]) }) do |structure|
+      with_structure_checked(plan, -> { authorize_succession!([ options[:predecessor_ids], options[:successor_ids] ]) }, one_moment: true) do |structure|
         retiring = options[:retire_predecessors] ? Array(options[:predecessor_ids]) : []
         unless_kinds_rebuilding_for(structure, retiring) { structure.record_succession(succession_id, **attributed(options, :stated_by_id)) }
       end
@@ -317,13 +317,15 @@ class OrgGraph::StructureCommandHandler
       ActiveRecord::Base.transaction do
         @repository.lock_structure # before any person's, the order retire_unit takes them in
         with_actor_reread { authorize_succession!([ predecessor_ids, successor_ids ]) }
-        applied = OrgUnitSuccession.exists?(succession_id: succession_id.to_s.downcase)
-        moves = placement_moves(placements, Array(predecessor_ids), Array(successor_ids), applied:)
-        place(moves, effective_on, plan, moved_by_id: options[:stated_by_id])
-        with_structure(plan) do |structure|
-          unless_kinds_rebuilding_for(structure, Array(predecessor_ids)) do
-            structure.record_succession(succession_id, predecessor_ids:, successor_ids:, effective_on:,
-                                                       **options, retire_predecessors: true)
+        @repository.one_moment do
+          applied = OrgUnitSuccession.exists?(succession_id: succession_id.to_s.downcase)
+          moves = placement_moves(placements, Array(predecessor_ids), Array(successor_ids), applied:)
+          place(moves, effective_on, plan, moved_by_id: options[:stated_by_id])
+          with_structure(plan) do |structure|
+            unless_kinds_rebuilding_for(structure, Array(predecessor_ids)) do
+              structure.record_succession(succession_id, predecessor_ids:, successor_ids:, effective_on:,
+                                                         **options, retire_predecessors: true)
+            end
           end
         end
       end
@@ -416,8 +418,8 @@ class OrgGraph::StructureCommandHandler
   # the database holds them now. So an owner removed while the command waited
   # is refused, and so is a caller deactivated, demoted or stripped of a grant.
   # The reread only reads, so it takes no lock of its own.
-  def with_structure_checked(plan, check, grouped: false)
-    with_structure(plan, grouped:) do |structure|
+  def with_structure_checked(plan, check, grouped: false, one_moment: grouped)
+    with_structure(plan, grouped:, one_moment:) do |structure|
       with_actor_reread(&check)
       yield structure
     end
@@ -425,10 +427,11 @@ class OrgGraph::StructureCommandHandler
 
   # A change that converts units is `grouped`: it shares one cause with their
   # type changes even outside a request, so change back sees one change, and
-  # one timestamp, so the history never shows it half made.
-  def with_structure(plan, grouped: false, &block)
+  # one timestamp, so the history never shows it half made. A retirement takes
+  # `one_moment` alone: its members' writes share its time, not a new cause.
+  def with_structure(plan, grouped: false, one_moment: grouped, &block)
     cause_id = @cause_id
     cause_id ||= Rails.configuration.event_store.metadata[:correlation_id] || SecureRandom.uuid_v7 if grouped
-    @repository.with_structure(plan:, cause_id:, one_moment: grouped, &block)
+    @repository.with_structure(plan:, cause_id:, one_moment:, &block)
   end
 end
