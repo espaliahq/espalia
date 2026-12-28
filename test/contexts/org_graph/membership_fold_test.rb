@@ -62,19 +62,29 @@ class OrgGraph::MembershipFoldTest < ActiveSupport::TestCase
     brought_back = event(OrgGraph::Events::MembershipSet, "2026-02-01", changed_back_id: taken.event_id)
     taken_again = event(OrgGraph::Events::MembershipEnded, "2026-02-01", changed_back_id: brought_back.event_id)
     brought_back_again = event(OrgGraph::Events::MembershipSet, "2026-02-01", changed_back_id: taken_again.event_id)
-    ended = event(OrgGraph::Events::MembershipEnded, "2026-03-01")
+    removed = event(OrgGraph::Events::MembershipEnded, "2026-02-05", changed_back_id: added.event_id)
+    restored = event(OrgGraph::Events::MembershipSet, "2026-02-07", changed_back_id: removed.event_id)
+    restored_later = event(OrgGraph::Events::MembershipSet, "2026-03-01", changed_back_id: taken.event_id)
+    withdrawal = event(OrgGraph::Events::MembershipEnded, "2026-02-01", changed_back_id: added.event_id)
+    withdrawn = event(OrgGraph::Events::MembershipSet, "2026-02-01", changed_back_id: withdrawal.event_id)
 
-    { [ added, taken, brought_back ] => brought_back, [ added, taken, brought_back, taken_again, brought_back_again ] => brought_back_again }
-      .each do |chain, named|
-      moved = event(OrgGraph::Events::MembershipEndMoved, "2026-03-15", was_on: "2026-03-01", period_entered_by: named.event_id)
+    {
+      "one step" => [ [ added, taken, brought_back ], brought_back ],
+      "two steps" => [ [ added, taken, brought_back, taken_again, brought_back_again ], brought_back_again ],
+      "restored on a later day before the withdrawal" => [ [ added, removed, restored, withdrawal, withdrawn ], withdrawn ],
+      "withdrawn change restored on a later day" => [ [ added, taken, restored_later, withdrawal, withdrawn ], withdrawn ]
+    }.each do |shape, (chain, named)|
+      ended = event(OrgGraph::Events::MembershipEnded, "2026-04-01")
+      moved = event(OrgGraph::Events::MembershipEndMoved, "2026-04-15", was_on: "2026-04-01", period_entered_by: named.event_id)
       fold = OrgGraph::MembershipFold.new
 
       Rails.configuration.event_store.stub(:read, -> { raise "the fold read the event store" }) do
         [ *chain, ended, moved ].each { fold.apply(it) }
       end
 
-      assert_equal "2026-03-15", fold.ends[@unit_id], "#{chain.size} steps"
-      assert_equal "2026-03-15", fold.periods[@unit_id].last[:last], "#{chain.size} steps"
+      assert_equal "2026-04-15", fold.ends[@unit_id], shape
+      assert_equal "2026-04-15", fold.periods[@unit_id].last[:last], shape
+      assert_equal 1, fold.periods[@unit_id].count { it[:last] == "2026-04-15" }, shape
     end
   end
 
