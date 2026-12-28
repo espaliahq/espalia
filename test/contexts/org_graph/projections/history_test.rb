@@ -546,6 +546,24 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
+  context "returns withdrawn by two leavings in turn" do
+    should "drop each leaving that follows a withdrawn return, the later return withdrawn first" do
+      record(@ada, started_on: "2025-06-01")
+      [ -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-09-29") },
+        -> { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-10-09") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-10-29") },
+        -> { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-11-18") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-11-17") },
+        -> { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-10-08") } ].each do |step|
+        later
+        as_tenant { step.() }
+      end
+
+      assert_equal [ [ "2025-06-01", "2026-09-30", "employed" ], [ "2026-09-30", nil, "left" ] ], statuses(@ada)
+      assert_folds_as_projected(@ada)
+    end
+  end
+
   context "a return a leaving withdrew" do
     setup do
       record(@ada, started_on: "2025-06-01")
