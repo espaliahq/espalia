@@ -628,8 +628,10 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       original.bind_call(self, &block)
     end
 
-    result = mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] })
+    result = nil
+    reported = assert_error_reported(ActiveRecord::LockWaitTimeout) { result = mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] }) }
 
+    assert_not_includes reported.context.values, "work.department/t1"
     assert unit("work.division/d1")
     assert_nil OrgUnit.find_by(external_ref: "work.department/t1")
     assert_equal [ { unit: "work.department/t1", error: "lock timed out" } ], result[:errors]

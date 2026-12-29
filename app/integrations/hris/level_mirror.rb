@@ -156,7 +156,7 @@ class Hris::LevelMirror
     level_plan.held.each do |key, values|
       ref = reference(level_plan, key)
       held_before = units.key?(ref)
-      in_group(unit: ref, undo: -> { units.delete(ref) unless held_before }) do
+      in_group(unit_id: units[ref]&.id, level_id: level_plan.level.id, listed_as: { unit: ref }, undo: -> { units.delete(ref) unless held_before }) do
         name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
         parent = parent_reading(level_plan, key)
 
@@ -420,8 +420,10 @@ class Hris::LevelMirror
   #
   # @param people [Boolean] whether the group writes only memberships
   # @param undo [Proc] puts back what the group set aside of its own
+  # @param listed_as [Hash, nil] what names the group in the run's errors, in
+  #   place of the ids it is reported with
   # @return [Object, nil] the block's value, nil when the group failed
-  def in_group(people: false, undo: nil, **ids, &)
+  def in_group(people: false, undo: nil, listed_as: nil, **ids, &)
     tally = [ @result[:org_graph_events], @result[:split_units].size, @result[:units_in_structures].size, @parent_ids.dup, @read_parents.dup ]
     committed = false
     ActiveRecord::Base.transaction do
@@ -437,7 +439,7 @@ class Hris::LevelMirror
       undo&.call
     end
     report(people ? e.exception("") : e, **ids)
-    @result[:errors] << { **ids, error: people ? "This unit's people could not be written" : e.message }
+    @result[:errors] << { **(listed_as || ids), error: people ? "This unit's people could not be written" : e.message }
     nil
   end
 
