@@ -27,8 +27,20 @@ class Hris::LevelMirrorHandbackRaceTest < ActiveSupport::TestCase
       TwoConnectionRace::Midway.reached!(options[:level_id]) if options[:level_id]
       super
     end
+
+    def mirror_rows(unit, ...)
+      TwoConnectionRace::Midway.reached!(unit.level_id)
+      super
+    end
   end
   Hris::LevelMirror.prepend(PauseInMirror)
+
+  module PauseInHandback
+    def forget_parent_readings(...)
+      super.tap { TwoConnectionRace::Midway.reached!(:readings_forgotten) }
+    end
+  end
+  Hris::LevelMirror.singleton_class.prepend(PauseInHandback)
 
   setup do
     @tenant = create(:tenant, :with_hibob_config)
@@ -79,7 +91,50 @@ class Hris::LevelMirrorHandbackRaceTest < ActiveSupport::TestCase
     @writers_unconfirmed = false if [ mirroring, handing_back ].compact.map { stopped?(it) }.all?
   end
 
+  # A unit moved to a parent that already exists takes no group, so only the
+  # shared structure lock keeps its reading out of a handback's moment.
+  should "store no proposal when a handback holds the structure while the mirror stores a reading" do
+    @writers_unconfirmed = true
+    reached, resume = Queue.new, Queue.new
+    other = ActsAsTenant.with_tenant(@tenant) do
+      create(:person, tenant: @tenant, hris_source: "hibob", external_id: "hb-1").tap do |person|
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).record_person(person.id, provider: "hibob", effective_on: "2026-11-01", employment_status: "employed")
+      end
+    end
+    ActsAsTenant.with_tenant(@tenant) { mirror_readings({ @person => %w[d1 t1], other => %w[d2 t2] }) }
+    handing_back = in_thread do
+      Thread.current.thread_variable_set(:midway, [ :readings_forgotten, reached, resume ])
+      hand_back_team
+      :committed
+    end
+    reached.pop(timeout: 15) or flunk("the handback never forgot the readings: #{handing_back.join(1)&.value.inspect}")
+    mirroring = Thread.new do
+      ActiveRecord::Base.connection_pool.with_connection do |connection|
+        Thread.current.thread_variable_set(:backend_pid, connection.select_value("SELECT pg_backend_pid()"))
+        ActsAsTenant.with_tenant(Tenant.find(@tenant.id)) { mirror_readings({ @person => %w[d2 t1], other => %w[d2 t2] }, refusing: false) }
+      end
+      :committed
+    end
+    wait_until_blocked(mirroring, behind: handing_back.thread_variable_get(:backend_pid))
+    resume << true
+    outcomes = [ handing_back, mirroring ].map { |thread| thread.join(15) ? thread.value : flunk("a write never finished") }
+
+    assert_equal %i[committed committed], outcomes
+    assert_handed_back_without_proposal
+  ensure
+    resume << true
+    @writers_unconfirmed = false if [ mirroring, handing_back ].compact.map { stopped?(it) }.all?
+  end
+
   private
+
+  def mirror_readings(readings, refusing: true)
+    catalogue = [ list_field("work.division", "Division", %w[d1 Product], %w[d2 Platform]), list_field("work.department", "Department", %w[t1 Payments], %w[t2 Ledger]) ]
+    result = { errors: [], split_units: [], units_in_structures: [], org_graph_events: 0 }
+    readings = readings.transform_values { |(division, team)| reading("work.division" => division, "work.department" => team) }
+    Hris::LevelMirror.new(provider: "hibob", catalogue:, readings:, result:, today: TODAY).call
+    raise "the mirror refused: #{result[:errors].inspect}" if refusing && result[:errors].any?
+  end
 
   def assert_handed_back_without_proposal
     ActsAsTenant.with_tenant(@tenant) do

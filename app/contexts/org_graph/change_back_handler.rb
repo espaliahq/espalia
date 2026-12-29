@@ -920,16 +920,43 @@ class OrgGraph::ChangeBackHandler
           "#{counted_again_from(restored).iso8601}, so change this back on that day or later"
   end
 
-  # Dated history brings back what a withdrawal took once that withdrawal is itself withdrawn, at any depth, so
-  # once such a chain exists a change back named on any day but its latest step's own can leave a step standing.
+  # Dated history brings back what a withdrawal took once that withdrawal is itself withdrawn, at any depth. On such
+  # a chain a change back dated after its latest step's own day but before the last step history dates would undo
+  # the fact under a restoration history still counts, so only those days are refused. Any other kind of change
+  # keeps to its latest step's own day.
   def ensure_on_or_after_brought_back!(entries, effective_on)
     entries.each do |entry|
-      latest = entry.change_backs.last || entry
-      next if effective_on.to_date == latest.effective_on || !withdrawal_withdrawn_in_chain?(entry)
+      next unless withdrawal_withdrawn_in_chain?(entry)
 
+      latest = entry.change_backs.last || entry
+      day = effective_on.to_date
+      next if day == latest.effective_on
+
+      root = chain_root(entry)
+      floor = [ root.last_dated_on, latest.effective_on ].compact.max if later_day_settles?(root)
+      next if floor && day >= floor
+
+      days = if floor.nil? then "on #{latest.effective_on.iso8601}"
+      elsif floor == latest.effective_on then "on #{floor.iso8601} or later"
+      else "on #{latest.effective_on.iso8601}, on #{floor.iso8601} or later"
+      end
       raise "A change to #{unit_name(unit_for(entry.unit_id))} had a change back withdrawn and brought back, so change " \
-            "this back on #{latest.effective_on.iso8601} or name no day"
+            "this back #{days}, or name no day"
     end
+  end
+
+  # The kinds of change whose later-day change back on such a chain is shown to settle as dated history does.
+  SETTLES_ON_LATER_DAY = %w[MembershipSet UnitOwnerRemoved UnitRenamed UnitMoved].freeze
+  private_constant :SETTLES_ON_LATER_DAY
+
+  def later_day_settles?(root) = SETTLES_ON_LATER_DAY.include?(root.event_type) && !across?(root)
+
+  def chain_root(entry)
+    root = entry
+    while root.changes_back_id && (target = OrgUnitActivity.find_by(event_id: root.changes_back_id))
+      root = target
+    end
+    root
   end
 
   def withdrawal_withdrawn_in_chain?(entry)
