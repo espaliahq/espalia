@@ -70,6 +70,17 @@ class TenantPlanningInputs::Projections::TablesTest < ActiveSupport::TestCase
     assert_equal live, everything
   end
 
+  should "write the rows another event store's stream ends on, in a rebuild from that store" do
+    write_one_of_each
+    then_rows = everything
+    elsewhere = store_holding(EventStreamNaming.tenant_planning_inputs_stream(tenant: @tenant))
+    as_tenant { save_planning_input!(:pay_bands, band("Later")) }
+
+    Projections::Replayer.rebuild(projection_class: PROJECTION, tenant: @tenant, event_store: elsewhere)
+
+    assert_equal then_rows, everything
+  end
+
   should "refuse a read during a rebuild in words that name pay and cost inputs" do
     error = ProjectionVersion.stub(:unless_rebuilding, ->(*) { raise ProjectionVersion::Rebuilding }) do
       assert_raises(ProjectionVersion::Rebuilding) { TenantPlanningInputs::Projections::Tables.unless_rebuilding { flunk } }
