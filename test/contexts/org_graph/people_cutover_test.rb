@@ -301,15 +301,17 @@ class OrgGraph::PeopleCutoverTest < ActiveSupport::TestCase
       assert_equal({ "row_updated" => 1 }, report.left_on_sources)
     end
 
-    should "pass over a termination date after the cut-over" do
-      as_tenant do
-        @by_hand.update_columns(hris_raw_data: { "internal" => { "terminationDate" => (Date.current + 30).iso8601 } },
-                                updated_at: Time.zone.parse("2025-06-30 10:00"))
-      end
+    should "date the leaving by the row and hold a termination date after the cut-over as upcoming" do
+      terminates = (@tenant.today + 30).iso8601
+      @tenant.update!(hris_config: HrisConfig.new(provider: "hibob", sync_enabled: true),
+                      hris_credentials: { "service_user_id" => "test-service-user", "api_token" => "test-api-token" })
+      as_tenant { @by_hand.update_columns(hris_raw_data: { "internal" => { "terminationDate" => terminates } }, updated_at: Time.zone.parse("2025-06-30 10:00")) }
 
       @cutover.run(apply: true)
 
-      assert_equal [ "2025-06-30", "row_updated" ], stream(@by_hand).sole.data.values_at(:left_on, :left_on_source)
+      recorded, held = stream(@by_hand)
+      assert_equal [ "2025-06-30", "row_updated" ], recorded.data.values_at(:left_on, :left_on_source)
+      assert_equal [ OrgGraph::Events::UpcomingLeavingDateRecorded, terminates ], [ held.class, held.data[:left_on].to_s ]
     end
 
     should "count leavers by source, best evidence first" do

@@ -58,7 +58,11 @@ class TenantUser < ApplicationRecord
 
   NO_ONE_HERE = "This account belongs to someone who is no longer here, so it can't be changed."
   NO_PERSON_YET = "This account has no person here yet, so it can't hold framework roles. " \
-                  "It links to its person once their email matches the one it signs in with."
+                  "It gets one when it signs in, unless another account already holds the person with its email."
+  LEFT_ADDRESS = "The person whose email this account signs in with has left, so it can't sign in here. " \
+                 "Link it to someone here to let it back in."
+  NO_PERSON_TIED = "This account has no person here yet, so it can't hold framework roles. " \
+                   "It links to the person it stood for once their email matches the one it signs in with."
 
   TIED_TO_UNADMITTED = <<~SQL.squish.freeze
     tenant_users.person_id IS NULL AND tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
@@ -157,18 +161,31 @@ class TenantUser < ApplicationRecord
   #
   # @return [String]
   def no_person_reason
-    reload.refused_for_tie? ? NO_ONE_HERE : NO_PERSON_YET
+    return NO_ONE_HERE if reload.refused_for_tie?
+    return LEFT_ADDRESS if left_address?
+
+    tied_person_id ? NO_PERSON_TIED : NO_PERSON_YET
   end
 
   # Why an account has no person, for the admin looking at it: :ended when
   # its tie names someone forgotten or gone, :refused when it names someone
-  # who has left, and :waiting when it waits for its person's address.
+  # who has left, :left_address when its login's address names someone who
+  # has left, :tied when it waits for the person it stood for to carry its
+  # address, and :waiting otherwise.
   #
-  # @return [Symbol] :ended, :refused or :waiting
+  # @return [Symbol] :ended, :refused, :left_address, :tied or :waiting
   def no_person_state
     return :ended if TenantUser.unscoped.where(id:).where(Arel.sql(TIED_FOR_GOOD)).exists?
+    return :refused if refused_for_tie?
 
-    refused_for_tie? ? :refused : :waiting
+    return :left_address if left_address?
+
+    tied_person_id ? :tied : :waiting
+  end
+
+  # @return [Boolean] whether the login's address names someone who has left
+  def left_address?
+    TenantUser.unscoped.where(id:).where(Arel.sql(LEAVER_ADDRESS)).exists?
   end
 
   # @return [Boolean]
