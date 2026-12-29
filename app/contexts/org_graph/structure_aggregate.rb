@@ -1313,6 +1313,18 @@ class OrgGraph::StructureAggregate
   # @return [Unit, nil] the unit, live or retired; nil for one the structure doesn't hold
   def unit(unit_id) = @units[unit_id]
 
+  # The types a retired unit's withdrawn structure would bring back that another
+  # structure held since, which its change back takes a choice for.
+  #
+  # @param unit_id [String]
+  # @param levels [Array<Hash>] the withdrawal's previous levels
+  # @param withdrawal_id [String]
+  # @return [Hash{String => String}] each such type's id to its name
+  def kinds_held_since_withdrawal(unit_id, levels, withdrawal_id)
+    unit = @units.fetch(unit_id)
+    kinds_held_since(declared_levels(levels, nil, home: unit_id), unit, withdrawal_id).transform_values(&:first)
+  end
+
   # The date of a unit's last change, the one it can't retire before: its
   # own edits, its owners, and sub-units arriving beneath it or leaving.
   #

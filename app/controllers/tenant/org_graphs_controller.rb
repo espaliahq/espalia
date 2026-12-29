@@ -40,7 +40,7 @@ class Tenant::OrgGraphsController < ApplicationController
     if params[:entry_id].present?
       Operations::OrgGraph::ChangeBack.call(context: pundit_user, params: { entry_id: params[:entry_id] })
     else
-      Operations::OrgGraph::ChangeBackGroup.call(context: pundit_user, params: { cause_id: params[:cause_id] })
+      Operations::OrgGraph::ChangeBackGroup.call(context: pundit_user, params: { cause_id: params[:cause_id], **held_types })
     end
     redirect_to activity_path, notice: "Changed back."
   rescue Operations::Base::ParameterError, OrgGraph::Authorization::Refused => e
@@ -48,6 +48,11 @@ class Tenant::OrgGraphsController < ApplicationController
   end
 
   private
+
+  def held_types
+    held = params[:held_types]
+    held.is_a?(ActionController::Parameters) && held.present? ? { held_types: held.permit(*held.keys).to_h } : {}
+  end
 
   # A unit still retired after a change back reopens its own activity.
   def activity_path

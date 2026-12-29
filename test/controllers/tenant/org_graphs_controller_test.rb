@@ -208,6 +208,19 @@ class Tenant::OrgGraphsControllerTest < ActionDispatch::IntegrationTest
       assert entry.reload.changed_back?
     end
 
+    should "pass each held type's choice to a group's change back, and nothing for a choice that isn't a map" do
+      level_id = SecureRandom.uuid_v7
+      calls = []
+      record = ->(context:, params:) { calls << params }
+
+      Operations::OrgGraph::ChangeBackGroup.stub(:call, record) do
+        post change_back_tenant_org_graph_path, params: { cause_id: "plan-apply", held_types: { level_id => "new_id" } }
+        post change_back_tenant_org_graph_path, params: { cause_id: "plan-apply", held_types: "new_id" }
+      end
+
+      assert_equal [ { cause_id: "plan-apply", held_types: { level_id => "new_id" } }, { cause_id: "plan-apply" } ], calls
+    end
+
     should "return to the page of activity the change was made from" do
       org = build_org_graph(@tenant)
       entry = ActsAsTenant.with_tenant(@tenant) { OrgUnitActivity.for_unit(org[:platform]).first }

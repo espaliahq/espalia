@@ -200,8 +200,30 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
       if item.ends_kept.positive?
         p(class: "mt-1 text-xs text-muted") { "#{OrgGraph::ActivityFeed.last_days(item.ends_kept)} will stay where #{item.ends_kept == 1 ? 'it is' : 'they are'}." }
       end
+    elsif item.held_types.any?
+      held_types_form(item)
     else
       refusal(item.refusal)
+    end
+  end
+
+  HELD_CHOICES = { "new_id" => ->(name) { "Bring #{name} back under a new id" }, "leave_out" => ->(name) { "Leave #{name} out" } }.freeze
+
+  def held_types_form(item)
+    p(class: "mt-1 text-xs text-muted") { item.refusal.sub(OrgGraph::ChangeBackHandler::HELD_CHOICE, ".") }
+    change_back_form("Change it all back", cause_id: item.group.cause_id) do
+      item.held_types.each do |level_id, name|
+        fieldset(class: "mt-1") do
+          legend(class: "sr-only") { "#{name}, a type another structure held" }
+          HELD_CHOICES.each do |choice, text|
+            label(class: "flex items-center gap-2 py-1 text-xs text-default") do
+              input(type: "radio", name: "held_types[#{level_id}]", value: choice, checked: choice == "new_id",
+                    class: Components::Kit::Field::RADIO)
+              plain text.call(name)
+            end
+          end
+        end
+      end
     end
   end
 
@@ -211,7 +233,7 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
     part.changeable? ? change_back_form("Change this back", entry_id: part.entry.id) : refusal(part.refusal)
   end
 
-  def change_back_form(label, entry_id: nil, cause_id: nil)
+  def change_back_form(label, entry_id: nil, cause_id: nil, &choices)
     form(action: change_back_tenant_org_graph_path, method: "post", class: "mt-1") do
       input(type: "hidden", name: "authenticity_token", value: view_context.form_authenticity_token)
       input(type: "hidden", name: "unit", value: @open_unit&.id)
@@ -223,6 +245,7 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
       else
         input(type: "hidden", name: "cause_id", value: cause_id)
       end
+      choices&.call
       render Components::Kit::Button.new(variant: :link, tone: :brand, size: :sm, compact: true, type: :submit) { label }
     end
   end

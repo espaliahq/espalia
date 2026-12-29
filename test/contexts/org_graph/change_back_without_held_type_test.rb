@@ -156,6 +156,10 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
       assert_equal [ [ @start, @retired_on, @group ], [ @retired_on, nil, renamed ] ], basket_kinds
     end
 
+    should "name the held type the whole change takes a choice for" do
+      assert_equal({ @group => "Group" }, as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).held_types("plan-apply") })
+    end
+
     should "send either part on its own to the whole change, where the type is chosen" do
       as_tenant do
         OrgUnitActivity.caused_by("plan-apply").where(event_type: "UnitRetired").find_each do |entry|

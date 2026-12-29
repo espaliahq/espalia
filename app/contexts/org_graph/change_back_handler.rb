@@ -98,6 +98,22 @@ class OrgGraph::ChangeBackHandler
     previewing { reading_causes { cause_refusal(cause_id) } }
   end
 
+  # The types the retirements under a cause would bring back that another
+  # structure held since, each needing a choice from {#change_back_group}.
+  #
+  # @param cause_id [String]
+  # @return [Hash{String => String}] each type's id to its name
+  def held_types(cause_id)
+    previewing do
+      ProjectionVersion.unless_rebuilding(ACTIVITY) do
+        OrgUnitActivity.caused_by(cause_id).where(event_type: "UnitRetired").to_a.reduce({}) do |held, retirement|
+          withdrawal = withdrawal_of(retirement) or next held
+          held.merge(loaded_structure.kinds_held_since_withdrawal(retirement.unit_id, withdrawal.data[:previous_levels], withdrawal.event_id))
+        end
+      end
+    end
+  end
+
   # How many ends a retirement held back would stay where they are if
   # {#change_back_group} ran now, read as the write would lift them. A fault
   # reads as none, as the button it sits under is refused then too.
