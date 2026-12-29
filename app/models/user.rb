@@ -334,12 +334,14 @@ class User < ApplicationRecord
     token
   end
 
-  # A digest of the address and password hash, which changes whenever either
-  # does, and from which neither can be read back.
+  # An HMAC of the address and password hash, keyed from the app's secret, so
+  # it changes whenever either does and nobody reading the job table can
+  # recover or test a guess at either.
   #
   # @return [String]
   def credentials_stamp
-    OpenSSL::Digest::SHA256.hexdigest("#{email}\0#{encrypted_password}")
+    key = Rails.application.key_generator.generate_key("users/credentials_stamp")
+    OpenSSL::HMAC.hexdigest("SHA256", key, "#{email}\0#{encrypted_password}")
   end
 
   # The value for `<html data-scheme>`: the explicit choice, or nil for Auto

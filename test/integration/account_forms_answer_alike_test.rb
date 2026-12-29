@@ -42,6 +42,13 @@ class AccountFormsAnswerAlikeTest < ActionDispatch::IntegrationTest
       assert_nil @known.reload.reset_password_token
     end
 
+    should "queue a stamp keyed by the app's secret, not a plain digest of the credentials" do
+      plain = OpenSSL::Digest::SHA256.hexdigest("#{@known.email}\0#{@known.encrypted_password}")
+
+      assert_not_equal plain, @known.credentials_stamp
+      assert_not_includes @known.credentials_stamp, @known.encrypted_password
+    end
+
     should "send nothing when the password changes before the job runs" do
       request_reset("known@example.com")
       @known.reload.update!(password: "another-password-2", password_confirmation: "another-password-2")
