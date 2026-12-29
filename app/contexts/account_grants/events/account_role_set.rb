@@ -9,6 +9,7 @@
 #   @option data [String] :role "member" or "admin"
 #   @option data [String] :effective_on ISO 8601 date it took effect
 #   @option data [String, nil] :set_by_id person_id of the actor, nil when none
+#   @option data [String, nil] :set_by_user_id user_id of an actor with no person here; absent otherwise
 #   @option data [Boolean] :already_held true when recorded from a role held before roles were events
 #
 class AccountGrants::Events::AccountRoleSet < RubyEventStore::Event

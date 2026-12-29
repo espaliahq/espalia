@@ -8,6 +8,7 @@
 #   @option data [String] :person_id the account's person
 #   @option data [String] :effective_on ISO 8601 date it took effect
 #   @option data [String, nil] :removed_by_id person_id of the actor, nil when none
+#   @option data [String, nil] :removed_by_user_id user_id of an actor with no person here; absent otherwise
 #
 class AccountGrants::Events::OrgGraphEditorRemoved < RubyEventStore::Event
 end
