@@ -76,7 +76,7 @@ class CalibrationSessions::ArchiveSystemTest < ApplicationSystemTestCase
       assert_equal calibration_session_path(@closed_id), beside_restore
 
       click_selector_with_js_fallback "#{card(@closed_id)} > form[action$='/unarchive'] button",
-                                      expect_text: "restored"
+                                      expect_selector: "#{card(@closed_id)}:not(section[aria-labelledby='archived-sessions'] *)"
       assert_no_selector "section[aria-labelledby='archived-sessions']"
     end
   end
