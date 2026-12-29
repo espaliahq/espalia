@@ -162,12 +162,25 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
       assert scope.covers_unit?("platform")
     end
 
-    should "not be covered once renamed while outside, though it comes back" do
+    should "be covered by its current name once renamed while outside and brought back" do
       renamed = change(:unit_renamed, 27, person_id: nil, unit_id: "platform", before: { "name" => "Platform" }, after: { "name" => "Secret" })
       @scope.call([ @created.call(@engineering), @moved.call(@engineering, @sales, 25), renamed, @moved.call(@sales, @engineering, 30) ],
                   through: @through)
 
-      assert_not @scope.covers_unit?("platform")
+      assert_equal [ true, :current ], [ @scope.covers_unit?("platform"), @scope.name_of("platform") ]
+    end
+
+    should "be named by its last name inside the plan once it leaves and is renamed outside" do
+      renamed = change(:unit_renamed, 27, person_id: nil, unit_id: "platform", before: { "name" => "Platform" }, after: { "name" => "Secret" })
+      @scope.call([ @created.call(@engineering), @moved.call(@engineering, @sales, 25), renamed ], through: @through)
+
+      assert_equal "Platform", @scope.name_of("platform")
+    end
+
+    should "not be named when the plan never covered it" do
+      @scope.call([ @created.call(@sales) ], through: @through)
+
+      assert_nil @scope.name_of("platform")
     end
 
     should "be covered once a later change moves it in, without showing where it was" do

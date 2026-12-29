@@ -223,7 +223,7 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
     assert_not_includes report.names.keys, desk
   end
 
-  should "not name a unit the plan covers today once a change after today moves it out and renames it" do
+  should "name a unit the plan covers today by its last name inside, once a change after today moves it out and renames it" do
     hub = SecureRandom.uuid_v7
     scoped = SecureRandom.uuid_v7
     admin = OrgGraph::StructureCommandHandler.new(actor: context_for(@planner))
@@ -239,7 +239,7 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
     report = as_tenant { TeamPlanning::Drift.new(context: context_for(@planner), plan: TeamPlanningPlan.find(scoped), today: Date.new(2026, 4, 1)).call }
 
     assert_equal [ [ :unit_moved, hub ] ], report.changes.map { [ it.change.kind, it.change.unit_id ] }
-    assert_not_includes report.names.keys, hub
+    assert_equal "Hub", report.names[hub]
   end
 
   context "a structure declared and withdrawn since the base" do

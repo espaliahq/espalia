@@ -271,9 +271,14 @@ class TeamPlanning::Drift
 
   def names_for(changes, sources)
     ids = changes.flat_map { [ it.person_id, it.before&.dig("manager_id"), it.after&.dig("manager_id") ] }.compact.uniq
-    units = changes.flat_map { [ it.unit_id, it.from_unit_id, *structures_of(it) ] }.compact.uniq.select { covered?(it) }
-                   .filter_map { |id| (name = sources.unit_name(id)) && [ id, name ] }
+    units = changes.flat_map { [ it.unit_id, it.from_unit_id, *structures_of(it) ] }.compact.uniq
+                   .filter_map { |id| (name = unit_name(id, sources)) && [ id, name ] }
     units.to_h.merge(::Person.where(tenant_id: @plan.tenant_id, id: ids).pluck(:id, :name).to_h)
+  end
+
+  def unit_name(unit_id, sources)
+    name = @scope ? @scope.name_of(unit_id) : :current
+    name == :current ? sources.unit_name(unit_id) : name
   end
 
   def structures_of(change) = change.kind == :moved_between_structures ? [ change.before, change.after ].compact.pluck("structure_unit_id") : []

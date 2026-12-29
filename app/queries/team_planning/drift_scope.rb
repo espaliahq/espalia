@@ -30,11 +30,11 @@
 # coverage is judged from the base on, so the earlier value may have been set
 # while its subject was outside.
 #
-# A unit is named only if the plan covers it at the window's end: today's name
-# of one that has left may have been set while it was outside. One created
-# after the window's end is judged by where the last change leaves it and the
-# units above it. Neither is named once renamed outside the plan after the
-# window's end, since the name drift shows is the latest.
+# A unit's ids are shown if the plan covers it at the window's end, or, for one
+# created after that end, where the last change leaves it and the units above it.
+# A unit the plan covers once every known change is applied is named by its
+# current name. One that ends outside is named only if the plan covered it at
+# some point from the base on, by the last name it had while covered.
 class TeamPlanning::DriftScope
   PERSON_KINDS = %i[joined left fact_changed].freeze
   MEMBERSHIP_KINDS = %i[membership_started membership_ended membership_changed moved].freeze
@@ -64,7 +64,10 @@ class TeamPlanning::DriftScope
     @parents = parents.merge([ base, *maps ].flat_map { it.units + it.retired_units }.to_h { [ it.id, it.parent_id ] })
     @shown = based | @pinned | base.known_unit_ids | @roots
     @unseen = Set.new
-    @unseen_later = Set.new
+    @step = 0
+    @renames = Hash.new { |renames, id| renames[id] = [] }
+    @inside = (@parents.keys | @roots.to_a).select { covered_unit?(it) }.to_set
+    @left = {}
     @known = Set.new
     @settled = nil
   end
@@ -98,13 +101,21 @@ class TeamPlanning::DriftScope
 
   # @param unit_id [String]
   # @return [Boolean] whether the plan covers the unit at the window's end, once {#call} has walked it; a unit created
-  #   after that end is covered when the last change leaves it, and every unit above it, under the plan. Neither is,
-  #   once renamed outside the plan after that end, since the name it is given is the latest
+  #   after that end is covered when the last change leaves it, and every unit above it, under the plan
   def covers_unit?(unit_id)
-    return false if renamed_outside_later?(unit_id)
     return covered_unit?(unit_id, @settled || @parents) unless @settled && !@settled.key?(unit_id)
 
     covered_unit?(unit_id)
+  end
+
+  # @param unit_id [String]
+  # @return [Symbol, String, nil] :current for a unit the plan covers once {#call} has walked every known change, the
+  #   last name one that ends outside had while the plan covered it, or nil for one it never covered from the base on
+  def name_of(unit_id)
+    return :current if covered_unit?(unit_id)
+    return unless @left.key?(unit_id)
+
+    @renames[unit_id].find { it.first > @left[unit_id] }&.last || :current
   end
 
   private
@@ -130,7 +141,7 @@ class TeamPlanning::DriftScope
   def known_until(pending, day, facts: false)
     while (change = pending.first) && (change.effective_on < day || (change.effective_on == day && (facts || !NOTED.include?(change.kind))))
       pending.shift
-      next note(change) if NOTED.include?(change.kind)
+      next note(change).tap { renamed(change) } if NOTED.include?(change.kind)
 
       advance(change)
       @shown << change.person_id if change.kind == :joined && covered?(change.person_id)
@@ -151,7 +162,7 @@ class TeamPlanning::DriftScope
   def note(change)
     subject_id, inside = UNIT_KINDS.include?(change.kind) ? [ change.unit_id, covered_unit?(change.unit_id) ] : [ change.person_id, covered?(change.person_id) ]
     key = marker(change, subject_id)
-    return unseen_key(key) unless inside
+    return @unseen << key unless inside
 
     @unseen.delete(key)
     @known << key
@@ -182,8 +193,26 @@ class TeamPlanning::DriftScope
     when :membership_started then place(change.person_id) { it << change.unit_id }
     when :membership_ended then place(change.person_id) { it.delete(change.unit_id) }
     when :moved then place(change.person_id) { it.delete(change.from_unit_id) << change.unit_id }
-    when :unit_created, :unit_moved then @parents[change.unit_id] = change.after&.dig("parent_id")
+    when :unit_created, :unit_moved then regroup { @parents[change.unit_id] = change.after&.dig("parent_id") }
+    when :unit_renamed then renamed(change)
     end
+  end
+
+  # Marks when each unit the plan covered stops being covered, its own move or
+  # one above it.
+  def regroup
+    yield
+    @step += 1
+    now = (@parents.keys | @roots.to_a).select { covered_unit?(it) }.to_set
+    (@inside - now).each { @left[it] = @step }
+    @inside = now
+  end
+
+  # The name each rename replaced, in order, so a unit's name as it left is the one the next rename replaced.
+  def renamed(change)
+    return unless change.kind == :unit_renamed
+
+    @renames[change.unit_id] << [ @step += 1, change.before&.dig("name") ]
   end
 
   # Someone the plan covers who loses their last place stays, as unassigned,
@@ -224,18 +253,8 @@ class TeamPlanning::DriftScope
   # window or during it, is data about something outside, so the next change
   # to it once covered drops it as `before`.
   def unseen(change, subject_id)
-    unseen_key(marker(change, subject_id)) unless change.withdrawn
+    @unseen << marker(change, subject_id) unless change.withdrawn
     nil
-  end
-
-  def unseen_key(key)
-    @unseen << key
-    @unseen_later << key if @settled
-  end
-
-  def renamed_outside_later?(unit_id)
-    key = [ unit_id, :unit_renamed, nil ]
-    @unseen_later.include?(key) && @unseen.include?(key)
   end
 
   def seen?(change, subject_id)
