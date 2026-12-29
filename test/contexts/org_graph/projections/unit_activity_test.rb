@@ -284,6 +284,20 @@ class OrgGraph::Projections::UnitActivityTest < ActiveSupport::TestCase
       assert_not left.reversible?
     end
 
+    should "credit a leaving stored with only a login to an admin or editor, not to Espalia (#1253)" do
+      as_tenant do
+        Rails.configuration.event_store.publish(
+          OrgGraph::Events::PersonLeft.new(data: { person_id: @ada.id, **ESPALIA, marked_by_user_id: @admin.user.id },
+                                           metadata: { tenant_id: @tenant.id }),
+          stream_name: EventStreamNaming.person_stream(@ada.id)
+        )
+      end
+
+      left = organisation.sole
+      assert_equal [ "PersonLeft", nil, nil, false ], [ left.event_type, left.actor_id, left.actor_account_id, left.actor_as_platform_admin ]
+      assert_equal OrgGraph::ActivityFeed::ADMIN_OR_EDITOR, OrgGraph::ActivityFeed.by(left)
+    end
+
     should "leave out a leaving a sync wrote" do
       as_tenant { @handler.leave(@ada.id, provider: "espalia", effective_on: "2026-02-01") }
 
