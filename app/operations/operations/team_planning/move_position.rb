@@ -12,7 +12,7 @@ class Operations::TeamPlanning::MovePosition < Operations::Base
 
   description "Move a position to another unit in a scenario of a Team Planning plan, keeping its role, level, " \
               "FTE, basis, cost centre, hiring status and target start. The people in the position move with it. Written as one PositionSet. Refused on " \
-              "the baseline, and unless the caller is one of the plan's editors."
+              "the baseline, and unless the caller is one of the plan's editors. A position whose unit the scenario retired can move to a live unit."
   category :write
   approval :mcp_client
 
@@ -28,7 +28,7 @@ class Operations::TeamPlanning::MovePosition < Operations::Base
       map = Operations::TeamPlanning::ScenarioMap.call(context:, params: { plan_id: plan_id!, scenario_id: })
       position = map[:positions].find { it[:position_id] == uuid!(:position_id) } or
         raise Operations::Base::ParameterError, "This scenario has no such position"
-      raise Operations::Base::ParameterError, "This position is in no unit and can't be moved" unless map[:units].any? { it[:id] == position[:unit_id] }
+      raise Operations::Base::ParameterError, "This position is in no unit and can't be moved" unless known_unit?(map, position[:unit_id])
       raise Operations::Base::ParameterError, "This scenario has no such unit" unless map[:units].any? { it[:id] == uuid!(:to_unit_id) }
       raise Operations::Base::ParameterError, "The position is already in that unit" if position[:unit_id] == uuid!(:to_unit_id)
 
@@ -38,6 +38,12 @@ class Operations::TeamPlanning::MovePosition < Operations::Base
   end
 
   private
+
+  # A position whose unit the scenario retired waits in Unassigned, and moving it to a live unit is how it gets out.
+  def known_unit?(map, unit_id)
+    map[:units].any? { it[:id] == unit_id } ||
+      Operations::TeamPlanning::Units.call(context:, params: { plan_id: plan_id!, scenario_id: })[:retired_units].any? { it[:unit_id] == unit_id }
+  end
 
   def editor_scenario!
     plan = Operations::TeamPlanning::Plan.call(context:, params: { plan_id: plan_id! })
