@@ -10,6 +10,8 @@ class OneUnrecordedPersonHrisSyncIssuePerPerson < ActiveRecord::Migration[8.1]
   INDEX = "index_hris_sync_issues_one_unrecorded_person_per_person"
 
   def up
+    # Held to the commit, so no job writes a row between the merge and the index.
+    execute "LOCK TABLE hris_sync_issues IN SHARE ROW EXCLUSIVE MODE"
     execute <<~SQL.squish
       WITH ranked AS (
         SELECT id, tenant_id, person_id,
