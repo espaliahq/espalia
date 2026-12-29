@@ -560,6 +560,8 @@ class OrgGraph::CommandHandler
         [ ensure_live_unit!(unit_id), existing_unit!(from_unit_id) ]
       end
       provider = person.membership_provider(from.id) or raise "Not a member of this unit"
+      next hand_to_espalia(person, person_id, from, unit, provider, options) if from.retired? && !may_place?(unit, provider)
+
       # Espalia keeps a membership it holds as it moves between one provider's units.
       unless provider == OrgGraph::StructureAggregate::ESPALIA && from.provider == unit.provider
         ensure_provides_unit!(unit, provider, person_id, held: nil)
@@ -824,6 +826,23 @@ class OrgGraph::CommandHandler
               (held == provider.to_s || !known_to?(unit.provider, person_id))
 
     raise OrgGraph::ProviderRefused, "#{HrisConfig.provider_label(unit.provider)} supplies this unit; change its members there"
+  end
+
+  def may_place?(unit, provider) = unit.provider == provider || provider == OrgGraph::StructureAggregate::ESPALIA
+
+  # The holder of a retired unit's membership can't place people in the
+  # successor, so it ends the membership and Espalia places them there on the
+  # same terms: a retirement drops nobody out of every team.
+  def hand_to_espalia(person, person_id, from, unit, provider, options)
+    options = attributed(options, :moved_by_id)
+    moved_by_id = options.delete(:moved_by_id)
+    stays = person.left? || person.membership_provider(unit.id)
+    ensure_provides_unit!(unit, OrgGraph::StructureAggregate::ESPALIA, person_id, held: nil) unless stays
+    terms = person.membership_terms(from.id)
+    person.end_membership(from.id, provider:, ended_by_id: moved_by_id, **options)
+    return if stays
+
+    person.set_membership(unit.id, provider: OrgGraph::StructureAggregate::ESPALIA, **terms, set_by_id: moved_by_id, **options)
   end
 
   def known_to?(provider, person_id)

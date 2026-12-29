@@ -44,6 +44,37 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "place the person in an Espalia successor on the same terms, when the HRIS can't" do
+    hand_back_with_held_membership
+
+    as_tenant do
+      @admin.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ @billing ],
+                                                     effective_on: "2026-06-30", retire_predecessors: true)
+    end
+
+    ended, set = person_events.last(2)
+    assert_kind_of OrgGraph::Events::MembershipEnded, ended
+    assert_equal [ @payments, "hibob", "2026-06-30" ], ended.data.values_at(:unit_id, :provider, :effective_on)
+    assert_kind_of OrgGraph::Events::MembershipSet, set
+    assert_equal [ @billing, "espalia", 0.5, "Tech lead", "2026-06-30" ],
+                 set.data.values_at(:unit_id, :provider, :allocation, :role, :effective_on)
+    as_tenant { assert_equal [ @billing ], OrgMembership.where(person_id: @ada.id).pluck(:unit_id) }
+  end
+
+  should "keep a person's own place in the successor, ending only the HRIS's membership" do
+    hand_back_with_held_membership
+    as_tenant do
+      @people.set_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-02-01")
+      @admin.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ @billing ],
+                                                     effective_on: "2026-06-30", retire_predecessors: true)
+    end
+
+    assert_kind_of OrgGraph::Events::MembershipEnded, person_events.last
+    as_tenant do
+      assert_equal [ [ @billing, Date.new(2026, 2, 1) ] ], OrgMembership.where(person_id: @ada.id).pluck(:unit_id, :member_since)
+    end
+  end
+
   should "still refuse to end a membership of a live unit as anyone but the unit's provider" do
     hand_back_with_held_membership
 

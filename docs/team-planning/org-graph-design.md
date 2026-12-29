@@ -126,6 +126,9 @@ names the succession and its successors, and its members move rather than leave:
   changes type: the successor keeps its own, and a predecessor that declares a structure
   withdraws it as it retires. A merge needs the right to change every unit in it, and no
   right over either structure ([#521](https://github.com/espaliahq/espalia/issues/521)).
+  A membership whose provider can't place people in the successor ends as that
+  provider's, and Espalia places the person there on the same terms, so nobody drops
+  out of every team.
 - **Several successors (a split):** whoever issues the split may name a successor per
   person, and those people move. Anyone not named has their membership ended on that
   date, so they appear in the "in no team" tray for someone to place. The handler never
