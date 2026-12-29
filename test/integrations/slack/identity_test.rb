@@ -6,6 +6,17 @@ require_relative "../../support/slack_fixture"
 class Slack::IdentityTest < ActiveSupport::TestCase
   include SlackFixture
 
+  class CountingClient < SlackFixture::FakeClient
+    attr_reader :email_lookups, :emails
+
+    def initialize(...)
+      super
+      @email_lookups = 0
+    end
+
+    def user_email(slack_user_id) = (@email_lookups += 1; super)
+  end
+
   setup { build_slack_fixture }
 
   should "resolve a member by the cached Slack id without asking Slack" do
@@ -103,8 +114,97 @@ class Slack::IdentityTest < ActiveSupport::TestCase
     assert_nil membership.reload.person_id
   end
 
+  context "a Slack user who resolves to no one" do
+    setup { @cache = ActiveSupport::Cache::MemoryStore.new }
+
+    should "be remembered, so their next event makes no users.info call" do
+      fake = CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })
+
+      with_cache do
+        2.times { assert_not resolve("U_GHOST", fake).can_give? }
+      end
+
+      assert_equal 1, fake.email_lookups
+    end
+
+    should "be remembered when Slack holds no email for them" do
+      fake = CountingClient.new(emails: {})
+
+      with_cache { 2.times { assert_not resolve("U_BLANK", fake).can_give? } }
+
+      assert_equal 1, fake.email_lookups
+    end
+
+    should "be forgotten, and their address with it, once the window has passed" do
+      fake = CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })
+
+      with_cache do
+        resolve("U_GHOST", fake)
+        travel(Slack::Identity::MISS_WINDOW + 1.second) do
+          assert_nil @cache.read(Slack::Identity.send(:miss_key, @tenant, TEAM_ID, "U_GHOST"))
+          resolve("U_GHOST", fake)
+        end
+      end
+
+      assert_equal 2, fake.email_lookups
+    end
+
+    should "resolve to a member who joins with their address, with no wait" do
+      fake = CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })
+
+      with_cache do
+        resolve("U_GHOST", fake)
+        ActsAsTenant.with_tenant(@tenant) do
+          create(:tenant_user, tenant: @tenant, user: create(:user, email: "ghost@example.com"),
+                               person: create(:person, tenant: @tenant, email: "ghost@example.com"), role: :member)
+        end
+
+        assert resolve("U_GHOST", fake).member?
+      end
+
+      assert_equal 2, fake.email_lookups
+    end
+
+    should "resolve to a person added with their address, with no wait" do
+      fake = CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })
+
+      with_cache do
+        resolve("U_GHOST", fake)
+        ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "Ghost@example.com") }
+
+        assert resolve("U_GHOST", fake).person_only?
+      end
+    end
+
+    should "match a joiner on Slack's current address, not the remembered one" do
+      fake = CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })
+
+      with_cache do
+        resolve("U_GHOST", fake)
+        fake.emails["U_GHOST"] = "renamed@example.com"
+        ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "ghost@example.com") }
+
+        assert_not resolve("U_GHOST", fake).can_give?
+      end
+    end
+  end
+
+  should "remember no miss for a person without an account" do
+    fake = CountingClient.new(emails: { "U_NIA" => "newcomer@example.com" })
+
+    with_cache { 2.times { assert resolve("U_NIA", fake).person_only? } }
+
+    assert_equal 2, fake.email_lookups
+  end
+
   should "be unconnected for an unknown workspace" do
     identity = Slack::Identity.resolve(team_id: "T_NOPE", slack_user_id: "U_JORDAN", client: SlackFixture::FakeClient.new)
     assert_not identity.connected?
   end
+
+  private
+
+  def resolve(slack_user_id, client) = Slack::Identity.resolve(team_id: TEAM_ID, slack_user_id:, client:)
+
+  def with_cache(&) = Rails.stub(:cache, @cache ||= ActiveSupport::Cache::MemoryStore.new, &)
 end
