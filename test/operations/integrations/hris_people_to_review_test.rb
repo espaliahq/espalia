@@ -58,6 +58,13 @@ class Operations::Integrations::HrisPeopleToReviewTest < ActiveSupport::TestCase
     end
   end
 
+  should "name the facts HiBob still supplies while a Structure rebuild has emptied their rows" do
+    @tenant.disconnect_hris!
+    in_tenant { OrgFactProvider.delete_all }
+
+    assert_equal %w[employment_status], call[:groups].sole[:held_facts]
+  end
+
   should "list someone another HRIS supplied while HiBob is connected" do
     in_tenant { @org[:ezra].update_columns(external_id: "bhr-1", hris_source: "bamboohr") }
 
