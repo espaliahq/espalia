@@ -27,7 +27,7 @@ class Operations::KeysetCursor
     return nil if cursor.nil? || cursor == ""
 
     section, *key = JSON.parse(Base64.urlsafe_decode64(cursor.to_s))
-    unless sections[section] == key.size && key.all? { it.is_a?(String) && !it.include?("\0") } && key.last.match?(UUID)
+    unless sections[section] == key.size && key.all? { storable?(it) } && key.last.match?(UUID)
       raise Operations::Base::ParameterError, REFUSAL
     end
 
@@ -44,8 +44,15 @@ class Operations::KeysetCursor
   # @return [Time]
   # @raise [Operations::Base::ParameterError] when the value is not a time
   def self.parse_time(value)
-    Time.iso8601(value)
+    time = Time.iso8601(value)
+    raise Operations::Base::ParameterError, REFUSAL unless (1..9999).cover?(time.utc.year)
+
+    time
   rescue ArgumentError
     raise Operations::Base::ParameterError, REFUSAL
   end
+
+  # Postgres text holds neither a NUL nor bytes that are not UTF-8.
+  def self.storable?(part) = part.is_a?(String) && part.valid_encoding? && !part.include?("\0")
+  private_class_method :storable?
 end

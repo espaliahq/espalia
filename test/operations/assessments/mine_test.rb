@@ -184,6 +184,8 @@ class Operations::Assessments::MineTest < ActiveSupport::TestCase
         Operations::KeysetCursor.encode("team", [ "2026-01-01T00:00:00.000000Z", "not-a-uuid" ]),
         Operations::KeysetCursor.encode("team", [ "not-a-time", SecureRandom.uuid ]),
         Operations::KeysetCursor.encode("team", [ "2026-01-01T00:00:00\0", SecureRandom.uuid ]),
+        Operations::KeysetCursor.encode("team", [ "999999-01-01T00:00:00Z", SecureRandom.uuid ]),
+        Operations::KeysetCursor.encode("team", [ "-5000-01-01T00:00:00Z", SecureRandom.uuid ]),
         Operations::KeysetCursor.encode("direct", [ "2026-01-01T00:00:00.000000Z", SecureRandom.uuid ]) ].each do |cursor|
         assert_raises(Operations::Base::ParameterError, cursor) { call_page(cursor:) }
       end
