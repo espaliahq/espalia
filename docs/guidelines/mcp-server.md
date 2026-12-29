@@ -433,6 +433,16 @@ enumerates what's visible to the calling context (subject to acts_as_tenant
 + Pundit). Resources are for pinned context; tools are for actions —
 keep that line clear if expanding either surface.
 
+A list that grows with the caller's line pages. `resources/list` takes the
+MCP `cursor` and returns `nextCursor`, and `assessments_mine` pages its
+report lists with `limit`, `cursor` and `next_cursor`. Both build the cursor
+with `Operations::KeysetCursor`, which holds a position and nothing else:
+each page queries the caller's scope again, so a cursor someone else made,
+or edited, only moves where the walk starts, and a person who left the
+line is gone from the next page. A cursor the list did not give out is
+refused as invalid params. A web page never calls these with a limit, so
+its lists stay whole.
+
 ### 11. Drift prevention
 
 Two automated guards:
