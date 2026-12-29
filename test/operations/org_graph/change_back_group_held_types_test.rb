@@ -48,6 +48,16 @@ class Operations::OrgGraph::ChangeBackGroupHeldTypesTest < ActiveSupport::TestCa
     assert as_tenant { OrgUnit.find(@checkout).retired? }
   end
 
+  should "list the held type in the activity, for the change back to choose by" do
+    context = AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: nil)
+    activity = as_tenant { Operations::OrgGraph::Activity.call(context:, params: { unit_id: @checkout }) }
+    group = activity[:groups].find { it[:cause_id] == "plan-apply" }
+
+    assert_equal [ { level_id: @group, name: "Group" } ], group[:held_types_on_change_back]
+    choices = group[:held_types_on_change_back].to_h { [ it[:level_id], "new_id" ] }
+    assert_equal [ @basket, @checkout ].sort, run_op(cause_id: "plan-apply", held_types: choices)[:unit_ids].sort
+  end
+
   should "refuse a choice that is neither leave_out nor new_id" do
     error = assert_raises(Operations::Base::ParameterError) { run_op(cause_id: "plan-apply", held_types: { @group => "keep" }) }
 
