@@ -6,7 +6,9 @@
 # but the link: no fact an HRIS supplied, no manager and no report, no unit
 # membership, and no assessment, evidence or rating. Nothing records a
 # password sign-in, so the second count is an upper bound on accounts never
-# signed in to. A one-time check: it reads only, and prints only the counts.
+# signed in to. A link held before link events existed was recorded later
+# with no match, so a second row per tenant counts those links the same way.
+# A one-time check: it reads only, and prints only the counts.
 #
 #   bin/rails runner script/accounts/sign_in_link_count.rb
 module SignInLinkCount
@@ -15,18 +17,20 @@ module SignInLinkCount
                       assessment_cycle_enrollments person_framework_assignments person_development_comments].freeze
 
   # @param tenant [Tenant]
-  # @return [Array(Integer, Integer, Integer)] linked on sign-in, of those with no
+  # @param match [String, nil] the link's match: "sign_in", or nil for a link
+  #   recorded as already held
+  # @return [Array(Integer, Integer, Integer)] linked so, of those with no
   #   Google sign-in, and of those whose person holds nothing but the link
-  def self.counts(tenant)
+  def self.counts(tenant, match: "sign_in")
     ActsAsTenant.with_tenant(tenant) do
-      accounts = sign_in_linked(tenant)
+      accounts = linked(tenant, match)
       no_google = accounts.reject { |account| account.user&.uid.present? }
       [ accounts.size, no_google.size, no_google.count { |account| bare?(tenant, account.person) } ]
     end
   end
 
-  # @return [Array<TenantUser>] accounts still linked to the person a sign-in link named
-  def self.sign_in_linked(tenant)
+  # @return [Array<TenantUser>] accounts still linked to the person their latest link, of that match, named
+  def self.linked(tenant, match)
     streams = [ EventStreamNaming.tenant_account_grants_stream(tenant:), EventStreamNaming.account_grants_stream(tenant:) ]
     last_links = streams.flat_map do |stream|
       Rails.configuration.event_store.read.stream(stream).of_type([ AccountGrants::Events::AccountLinkedToPerson ]).to_a
@@ -34,7 +38,7 @@ module SignInLinkCount
 
     TenantUser.where(id: last_links.keys).includes(:user, :person).select do |account|
       link = last_links[account.id]
-      link.data[:match].to_s == "sign_in" && account.person_id.present? && account.person_id == link.data[:person_id]
+      link.data[:match] == match && account.person_id.present? && account.person_id == link.data[:person_id]
     end
   end
 
@@ -56,7 +60,8 @@ module SignInLinkCount
   end
 end
 
-puts "tenant\tlinked_on_sign_in\tno_google_sign_in\tholds_only_the_link"
+puts "tenant\tlink\tlinked\tno_google_sign_in\tholds_only_the_link"
 Tenant.order(:created_at, :id).each.with_index(1) do |tenant, index|
-  puts [ index, *SignInLinkCount.counts(tenant) ].join("\t")
+  puts [ index, "sign_in", *SignInLinkCount.counts(tenant) ].join("\t")
+  puts [ index, "held_before_events", *SignInLinkCount.counts(tenant, match: nil) ].join("\t")
 end
