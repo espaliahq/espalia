@@ -48,13 +48,13 @@ class OrgGraphPolicy::StatusRights
   def started_on = recorded? ? aggregate.recorded_start : nil
 
   # @return [Boolean] whether the viewer may move the return they are back at work on
-  def return? = status? && recorded? && aggregate.since_return?
+  def return? = status? && recorded? && aggregate.return_correctable?
 
   # @return [Date, nil] the return they are back at work on
   def returned_on = (aggregate.returned_on if return?)
 
   # @return [Date, nil] the leaving that return followed, the earliest a correction can take
-  def return_followed = (aggregate.return_followed if return?)
+  def return_followed = (aggregate.leaving_followed if return?)
 
   # @return [Boolean] whether they are a hire yet to start, who may have a start after today
   def pending? = recorded? && aggregate.pending?
