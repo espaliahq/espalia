@@ -20,7 +20,9 @@ class Live::AssessmentChannel < Live::TenantChannel
   end
 
   # Sends one signal per assessment for everything the block writes, however
-  # many events it stores. A block that raises sends none: its write rolled back.
+  # many events it stores. The signals are scheduled even when the block
+  # raises: a transaction that rolls back drops them, and a write outside one
+  # has already stored its events.
   #
   # @yield the write
   # @return [Object] the block's value
@@ -28,13 +30,12 @@ class Live::AssessmentChannel < Live::TenantChannel
     return yield if ActiveSupport::IsolatedExecutionState[:assessment_sync_pending]
 
     pending = ActiveSupport::IsolatedExecutionState[:assessment_sync_pending] = Set.new
-    result = begin
-      yield
-    ensure
+    yield
+  ensure
+    if pending
       ActiveSupport::IsolatedExecutionState[:assessment_sync_pending] = nil
+      pending.each { schedule_sync(it) }
     end
-    pending.each { schedule_sync(it) }
-    result
   end
 
   def self.schedule_sync(names)

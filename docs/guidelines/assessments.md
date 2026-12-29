@@ -531,7 +531,9 @@ on the next manual reload does not satisfy this rule.
 A write sends one signal per assessment, however many events it stores:
 `PersonDevelopment::Repository#with_person_development` wraps each write in
 `Live::AssessmentChannel.coalescing`, which collects the projections' calls
-and schedules one signal per assessment once the write's block returns.
+and schedules one signal per assessment once the write's block ends, even
+when it raises: a rolled-back transaction drops them, and a write outside one
+has already stored its events.
 
 ## Real-Time Sync
 

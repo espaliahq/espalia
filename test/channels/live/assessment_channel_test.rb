@@ -115,17 +115,32 @@ class Live::AssessmentChannelTest < ActionCable::Channel::TestCase
       assert_equal 1, sent.size
     end
 
-    should "send nothing for a block that raises, and leave the next write on the thread its own signal" do
+    should "send nothing for a write whose transaction rolls back, and leave the next write its own signal" do
       sent = capture_pings do
         assert_raises(RuntimeError) do
-          Live::AssessmentChannel.coalescing do
-            Live::AssessmentChannel.coalescing { Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id)) }
-            raise "rolled back"
+          ActiveRecord::Base.transaction(requires_new: true) do
+            Live::AssessmentChannel.coalescing do
+              Live::AssessmentChannel.coalescing { Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id)) }
+              raise "rolled back"
+            end
           end
         end
         assert_empty sent_so_far
 
         Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id))
+      end
+
+      assert_equal 1, sent.size
+    end
+
+    should "still signal a write that raises outside a transaction, as its events stand" do
+      sent = capture_pings do
+        assert_raises(RuntimeError) do
+          Live::AssessmentChannel.coalescing do
+            Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id))
+            raise "a later handler failed"
+          end
+        end
       end
 
       assert_equal 1, sent.size
