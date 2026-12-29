@@ -9,7 +9,8 @@
 #   assessment://<assignment_id> → Operations::Assessments::Get
 #
 # `list` enumerates the resources the calling context can see (subject
-# to acts_as_tenant + Pundit). `read` parses the URI and dispatches to
+# to acts_as_tenant + Pundit), a page at a time: frameworks by name, then
+# assessments oldest first. `read` parses the URI and dispatches to
 # the underlying Operation — so a resource is exactly the tool's payload,
 # no schema duplication. Pundit denial inside an Operation maps to
 # JSON-RPC -32603 by the request handler.
@@ -18,11 +19,31 @@ class Mcp::ResourceRegistry
   ASSESSMENT_PREFIX = "assessment://"
   private_constant :FRAMEWORK_PREFIX, :ASSESSMENT_PREFIX
 
+  # Resources a page holds.
+  PAGE_SIZE = 100
+
   class << self
+    # @return [Integer] resources a page holds; a seam for tests
+    def page_size = PAGE_SIZE
+
     # @param context [AuthorizationContext]
-    # @return [Array<Hash>] MCP resource descriptors
-    def list(context:)
-      frameworks(context) + assessments(context)
+    # @param cursor [String, nil] a previous page's nextCursor
+    # @return [Hash] `{ resources: [...] }`, with `nextCursor:` while more remain
+    # @raise [Operations::Base::ParameterError] for a cursor this list did not give out
+    def list(context:, cursor: nil)
+      position = Operations::KeysetCursor.decode(cursor, sections: { "framework" => 2, "assessment" => 2 })
+      size = page_size
+      rows = []
+      rows.concat(frameworks(context, after: position&.key, limit: size + 1)) if position.nil? || position.section == "framework"
+      if rows.size <= size
+        after = position&.key if position&.section == "assessment"
+        rows.concat(assessments(context, after:, limit: size + 1 - rows.size))
+      end
+
+      page = rows.first(size)
+      result = { resources: page.map(&:first) }
+      result[:nextCursor] = Operations::KeysetCursor.encode(*page.last.last) if rows.size > size
+      result
     end
 
     # @param uri [String]
@@ -42,47 +63,52 @@ class Mcp::ResourceRegistry
 
     private
 
-    def frameworks(context)
+    # @return [Array<Array(Hash, Array)>] each descriptor with its cursor position
+    def frameworks(context, after:, limit:)
       # Mirror Operations::Frameworks::List authorization so the resource
       # surface can't be a Pundit bypass for the equivalent tool.
       return [] unless FrameworkPolicy.new(context, FrameworkState::Framework).index?
 
-      FrameworkState::Framework.all.order(:name).map do |fw|
-        {
+      scope = FrameworkState::Framework.order(:name, :framework_id)
+      scope = scope.where("(framework_states.name, framework_states.framework_id) > (?, ?)", *after) if after
+      scope.limit(limit).map do |fw|
+        descriptor = {
           uri: "#{FRAMEWORK_PREFIX}#{fw.framework_id}",
           name: fw.name,
           description: "Framework v#{fw.current_published_version}",
           mimeType: "application/json"
         }
+        [ descriptor, [ "framework", [ fw.name, fw.framework_id ] ] ]
       end
     end
 
-    def assessments(context)
-      return [] if context.person.nil?
+    # The caller's own assessments and those of everyone below them in the
+    # line, read afresh on every page.
+    #
+    # @return [Array<Array(Hash, Array)>] each descriptor with its cursor position
+    def assessments(context, after:, limit:)
+      return [] if context.person.nil? || limit <= 0
 
-      assignments = own_and_reports(context)
-      # Single query for every report person referenced below — avoids
-      # an N+1 when iterating assignments to build display names.
-      report_person_ids = assignments
-        .reject { |a| a.person_id == context.person.id }
-        .map(&:person_id).uniq
+      scope = PersonFrameworkAssignment
+        .where(person_id: [ context.person.id, *context.person.line_below.pluck(:id) ])
+        .includes(:framework).order(:created_at, :id)
+      if after
+        at = Operations::KeysetCursor.parse_time(after.first)
+        scope = scope.where("(person_framework_assignments.created_at, person_framework_assignments.id) > (?, ?)", at, after.last)
+      end
+      assignments = scope.limit(limit).to_a
+      report_person_ids = assignments.map(&:person_id).uniq - [ context.person.id ]
       report_people = report_person_ids.empty? ? {} : Person.where(id: report_person_ids).index_by(&:id)
 
       assignments.map do |a|
-        {
+        descriptor = {
           uri: "#{ASSESSMENT_PREFIX}#{a.id}",
           name: assessment_name(a, context, report_people),
           description: "Assessment on #{a.framework&.name}",
           mimeType: "application/json"
         }
+        [ descriptor, [ "assessment", [ Operations::KeysetCursor.time_key(a.created_at), a.id ] ] ]
       end
-    end
-
-    def own_and_reports(context)
-      own = PersonFrameworkAssignment.for_person(context.person.id).includes(:framework).to_a
-      report_ids = context.person.line_below.pluck(:id)
-      reports = report_ids.empty? ? [] : PersonFrameworkAssignment.where(person_id: report_ids).includes(:framework).to_a
-      own + reports
     end
 
     def assessment_name(assignment, context, report_people)

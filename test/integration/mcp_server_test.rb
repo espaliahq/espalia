@@ -51,6 +51,21 @@ class McpServerTest < ActionDispatch::IntegrationTest
     JSON.parse(response.body)
   end
 
+  # Walks resources/list to its end, each page's uris with the cursor it gave.
+  def list_pages(page_size:)
+    pages = []
+    cursor = nil
+    Mcp::ResourceRegistry.stub(:page_size, page_size) do
+      loop do
+        post_mcp({ jsonrpc: "2.0", id: 320 + pages.size, method: "resources/list", params: cursor ? { cursor: } : {} })
+        cursor = json_body.dig("result", "nextCursor")
+        pages << { resources: json_body.dig("result", "resources").map { it["uri"] }, next_cursor: cursor }
+        break if cursor.nil? || pages.size > 10
+      end
+    end
+    pages
+  end
+
   context "auth" do
     should "return 401 without a bearer token" do
       post mcp_server_path,
@@ -455,6 +470,67 @@ class McpServerTest < ActionDispatch::IntegrationTest
       assert_response :unauthorized
       assert_equal({ "jsonrpc" => "2.0", "id" => nil,
                      "error" => { "code" => -32603, "message" => "token error: membership_revoked" } }, json_body)
+    end
+
+    context "paging (#731)" do
+      setup do
+        @line = ActsAsTenant.with_tenant(@tenant) do
+          Array.new(3) do |i|
+            report = create(:person, tenant: @tenant, manager: @person)
+            create(:person_framework_assignment, tenant: @tenant, person_id: report.id,
+              framework_id: @resource_framework_id, created_at: (3 - i).minutes.from_now)
+          end
+        end
+      end
+
+      should "return a line longer than a page whole across pages, nothing repeated or missed" do
+        pages = list_pages(page_size: 2)
+
+        assert_equal 3, pages.size
+        assert pages[0..-2].all? { it[:resources].size == 2 }
+        uris = pages.flat_map { it[:resources] }
+        assert_equal uris.uniq, uris
+        assert_equal [ "framework://#{@resource_framework_id}", "assessment://#{@resource_assignment.id}",
+                       *@line.reverse.map { "assessment://#{it.id}" } ], uris
+        assert_nil pages.last[:next_cursor]
+      end
+
+      should "return one page and no cursor for a list that fits" do
+        post_mcp({ jsonrpc: "2.0", id: 310, method: "resources/list" })
+
+        assert_equal 5, json_body.dig("result", "resources").size
+        assert_not json_body["result"].key?("nextCursor")
+      end
+
+      should "refuse a cursor it did not give out" do
+        post_mcp({ jsonrpc: "2.0", id: 311, method: "resources/list", params: { cursor: "not-a-cursor" } })
+
+        assert_equal(-32602, json_body.dig("error", "code"))
+      end
+
+      should "list only the caller's own rows from a cursor someone else made" do
+        stranger = ActsAsTenant.with_tenant(@tenant) do
+          create(:person_framework_assignment, tenant: @tenant, person_id: create(:person, tenant: @tenant).id,
+            framework_id: @resource_framework_id)
+        end
+        forged = Operations::KeysetCursor.encode("assessment", [ "1970-01-01T00:00:00.000000Z", "00000000-0000-0000-0000-000000000000" ])
+        post_mcp({ jsonrpc: "2.0", id: 312, method: "resources/list", params: { cursor: forged } })
+
+        uris = json_body.dig("result", "resources").map { it["uri"] }
+        assert_equal 4, uris.size
+        assert_not_includes uris, "assessment://#{stranger.id}"
+      end
+
+      should "leave out a person who left the line before a later page" do
+        first = list_pages(page_size: 2).first
+        Person.find(@line.last.person_id).update_columns(manager_id: nil)
+        Mcp::ResourceRegistry.stub(:page_size, 2) do
+          post_mcp({ jsonrpc: "2.0", id: 313, method: "resources/list", params: { cursor: first[:next_cursor] } })
+        end
+
+        rest = json_body.dig("result", "resources").map { it["uri"] }
+        assert_equal @line[0..1].reverse.map { "assessment://#{it.id}" }, rest
+      end
     end
 
     should "read a framework:// resource and return the Frameworks::Get payload" do
