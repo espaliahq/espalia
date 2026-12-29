@@ -39,7 +39,7 @@ class OrgUnitActivityWithdrawnWithdrawalTest < ActiveSupport::TestCase
     assert_in_force_as_history(ending, fact: "membership", subject_id: @lead.id)
   end
 
-  should "give the same days in force either way for a chain whose withdrawals are never withdrawn" do
+  should "step every change of a chain whose withdrawals are never withdrawn, as folding them out would" do
     chains = [
       [ [ :added, "2026-02-15", 0 ] ],
       [ [ :added, "2026-02-15", 0 ], [ :removed, "2026-03-01", 1 ] ],
@@ -53,12 +53,17 @@ class OrgUnitActivityWithdrawnWithdrawalTest < ActiveSupport::TestCase
     chains.zip(@units.drop(1)).each do |steps, unit_id|
       ids = [ owner(unit_id, :removed, "2026-02-01") ]
       steps.each { |kind, on, back| ids << owner(unit_id, kind, on, ids[back]) }
-      stepped, withdrawn = as_tenant do
+      stepped, withdrawn, taken = as_tenant do
         entry = OrgUnitActivity.find_by!(event_id: ids.first)
+        all = [ [ entry, true ], *entry.send(:traced_steps) ].sort_by { it.first.position }
+        log = all.map { |(step)| [ step.event_id, step.effective_on.to_s, step.changes_back_id ] }
         refolded = OrgUnitActivity.find_by!(event_id: ids.first)
-        [ entry.send(:in_force_days), refolded.stub(:withdrawal_withdrawn?, true) { refolded.send(:in_force_days) } ]
+        out = OrgGraph::Withdrawal.withdrawn(log)
+        [ entry.send(:in_force_days), refolded.stub(:standing_steps, all.reject { |(step)| out.include?(step.event_id) }) { refolded.send(:in_force_days) },
+          OrgGraph::Withdrawal.withdrawn_withdrawals(log) ]
       end
 
+      assert_empty taken, steps.inspect
       assert_equal stepped, withdrawn, steps.inspect
     end
   end
