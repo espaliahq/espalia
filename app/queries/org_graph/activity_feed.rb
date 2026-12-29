@@ -92,7 +92,8 @@ class OrgGraph::ActivityFeed
   # @!attribute end_kept [Boolean] whether it is an end a retirement held back
   #   that stayed when the retirement was changed back
   # @!attribute stayed_out [Boolean] whether it is a member's removal that the
-  #   retirement's change back left in place, as they weren't here on every day since
+  #   retirement's change back left in place, as they weren't here on every day
+  #   since; only a reader who may change things back learns it
   Part = Data.define(:entry, :description, :by, :refusal, :end_kept, :stayed_out) do
     def initialize(end_kept: false, stayed_out: false, **) = super
 
@@ -322,12 +323,12 @@ class OrgGraph::ActivityFeed
 
   def item(group, unit_counts)
     kept = kept_ends(group)
-    stayed = stayed_out(group)
+    stayed = change_back? ? stayed_out(group) : Set.new
     parts = group.parts.map do |entry|
       end_kept = kept.include?(entry.event_id)
       stayed_out = stayed.include?(entry.event_id)
       description = describe(entry, end_kept:)
-      description += ", who stayed out when the unit came back" if stayed_out && change_back?
+      description += ", who stayed out when the unit came back" if stayed_out
       Part.new(entry:, description:, by: self.class.by(entry), refusal: refusal(entry), end_kept:, stayed_out:)
     end
     unit_count = unit_counts.fetch(group.cause_id, 1)
