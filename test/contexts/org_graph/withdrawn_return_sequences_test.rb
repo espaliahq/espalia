@@ -193,7 +193,26 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       assert_match(/cancelled it, so it has no date to correct/, error.message)
       assert_equal [ day(0), started ], [ person.returned_on, person.recorded_start ]
       assert_not in_tenant { handler.correct_return(@person.id, effective_on: day(0), current: day(0)) }.changed
-      assert_not person.return_correctable?
+      assert_not in_tenant { person.return_correctable? }
+    end
+  end
+
+  should "let a sync's return that cancelled a leaving be corrected once that leaving's date has passed, to that date or later" do
+    start_sequence
+    left, back, now = day(20), day(25), day(30)
+    in_tenant { append_leaving_only_older_streams_hold(@person.id, effective_on: left.iso8601) }
+    assert attempt([ :sync_return, 0 ])
+    returned = day(0)
+
+    travel_to(now) do
+      assert in_tenant { person.return_correctable? }
+      error = assert_raises(RuntimeError) { in_tenant { handler.correct_return(@person.id, effective_on: left - 1, current: returned) } }
+      assert_match(/They left on #{left.iso8601}, the earliest return date/, error.message)
+
+      assert in_tenant { handler.correct_return(@person.id, effective_on: back, current: returned) }.changed
+      assert_equal back, person.returned_on
+      assert_equal [ [ left, back ] ], person.times_away
+      assert_equal history_absences, person.times_away
     end
   end
 
