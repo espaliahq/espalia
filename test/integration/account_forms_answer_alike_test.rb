@@ -27,9 +27,32 @@ class AccountFormsAnswerAlikeTest < ActionDispatch::IntegrationTest
       assert_equal known, request_reset("not an address")
     end
 
-    should "send mail only for the address with an account" do
-      assert_no_emails { request_reset("nobody@example.com") }
-      assert_emails(1) { request_reset("known@example.com") }
+    should "queue mail only for the address with an account" do
+      assert_no_enqueued_emails { request_reset("nobody@example.com") }
+      assert_enqueued_email_with Devise::Mailer, :reset_password_instructions, args: ->(args) { args.first == User.find_by(email: "known@example.com") } do
+        request_reset("known@example.com")
+      end
+    end
+
+    should "queue mail whose link carries the token the account holds" do
+      request_reset("known@example.com")
+      perform_enqueued_jobs
+
+      token = ActionMailer::Base.deliveries.last.body.encoded[/reset_password_token=([^"&\s]+)/, 1]
+
+      assert token, "the mail carries no token"
+      assert_equal User.find_by(email: "known@example.com").reset_password_token,
+        Devise.token_generator.digest(User, :reset_password_token, token)
+    end
+
+    should "hold the mail until the transaction it was asked for in commits" do
+      User.transaction do
+        User.send_reset_password_instructions(email: "known@example.com")
+
+        assert_no_enqueued_emails
+      end
+
+      assert_enqueued_emails 1
     end
   end
 

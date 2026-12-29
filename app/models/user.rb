@@ -479,6 +479,14 @@ class User < ApplicationRecord
 
   private
 
+  # Queues Devise's mail, so a reset request for an address with an account
+  # takes about as long as one without. Inside a transaction the job waits for
+  # the commit, so it never runs ahead of the token it carries.
+  def send_devise_notification(notification, *args)
+    message = devise_mailer.send(notification, self, *args)
+    ActiveRecord.after_all_transactions_commit { message.deliver_later }
+  end
+
   def tenants_with_memberships
     Tenant.where(id: TenantUser.unscoped.where(user_id: id, forgotten_at: nil).select(:tenant_id)).to_a
   end
