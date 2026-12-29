@@ -42,10 +42,10 @@ class TeamPlanning::CapacityModels::Units::Graph
     @open = facts.open_fte
     @role_ids_of = facts.role_ids_of
     @manager_role_ids = manager_role_ids.to_set
-    @people = map.people.reject { map.gone_by_end?(it) }.index_by(&:id)
+    @people = map.started_people.reject { map.gone_by_end?(it) }.index_by(&:id)
     @units = map.units.index_by(&:id)
     @positions = map.positions.index_by(&:id)
-    @replacing = @people.values.filter_map(&:backfill_id).to_set
+    @replacing = map.backfills.select { |_, ids| ids.all? { @people.key?(it) } }
     @lines = Hash.new { |hash, key| hash[key] = [] }
     @unmanaged = []
     route_lines
@@ -120,6 +120,7 @@ class TeamPlanning::CapacityModels::Units::Graph
     filled, leaving = occupants_of(position_id).uniq(&:id).partition { !@map.gone_by_end?(it) }
     return filled.first.id if filled.one?
     return unless filled.empty?
+    return @replacing[position_id].then { it.first if it.one? } if replacing?(position_id)
 
     backfills = leaving.filter_map { @backfill_of[it.id] }.uniq
     return seat_of(backfills.first, seen) if backfills.one?
@@ -127,16 +128,17 @@ class TeamPlanning::CapacityModels::Units::Graph
     position_id if leaving.empty? && @open.key?(position_id)
   end
 
-  # A leaver backfilled in their own seat holds it while in post, ahead of
-  # anyone placed to replace them.
+  # Whoever is in post by the step's last day, or has left it: a leaver
+  # backfilled in their own seat among them, and a hire who hasn't started not.
   def occupants_of(position_id)
-    holding = @people.values.select { it.backfill_id == position_id && it.memberships.any? { |membership| membership.position_id == position_id } }
-    holding.presence || @occupants.fetch(position_id, []).map(&:first)
+    placed = @occupants.fetch(position_id, []).map(&:first).select { @people.key?(it.id) || @map.gone_by_end?(it) }
+    placed + @people.values.select { it.backfill_id == position_id && it.memberships.any? { |membership| membership.position_id == position_id } }
   end
 
-  # While the leaver it replaces is in post, a backfill is their seat, not a
-  # second one: it manages by role nobody and counts against nobody.
-  def replacing?(position_id) = @replacing.include?(position_id)
+  # While the leavers it replaces are in post, a backfill is their seat, not a
+  # second one: a line to it is a line to the one of them, it is no manager by
+  # role, and it counts against nobody.
+  def replacing?(position_id) = @replacing.key?(position_id)
 
   def manager_ids
     seats = @people.keys + @open.keys

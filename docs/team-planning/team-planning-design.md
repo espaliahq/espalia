@@ -843,9 +843,12 @@ flatters a scenario.
 - **A leaver gone by the step's last day is never a report.** Their reports pass to their
   backfill, or to nobody, whether the line names the leaver or a position only the leaver
   fills. A leaver still in post on that day keeps their line and their reports, as the seat
-  count keeps their seat. Backfilled in their own seat, they hold it ahead of anyone placed
-  to replace them. Until they go, their backfill is their seat, not a second one: it is no
-  manager seat by role and counts against nobody, so nobody pays for the same seat twice.
+  count keeps their seat. Until they go, their backfill is their seat, not a second one: a
+  line to it is a line to them, it is no manager seat by role, and it counts against nobody,
+  so nobody pays for the same seat twice. A backfill that also covers someone already gone
+  is a real vacancy and counts as one.
+- **A placeholder hire who starts after the step's last day is not in it**, as the seat
+  count leaves them out. Their seat reads as vacant for the step.
 - **A leaver keeps the positions they fill filled for the step**, so their capacity goes to
   their backfill or nowhere. Reopening those positions too would count the seat twice
   whenever a backfill exists.
