@@ -115,7 +115,10 @@ class Slack::IdentityTest < ActiveSupport::TestCase
   end
 
   context "a Slack user who resolves to no one" do
-    setup { @cache = ActiveSupport::Cache::MemoryStore.new }
+    setup do
+      @cache = ActiveSupport::Cache::MemoryStore.new
+      travel(Slack::Identity::MISS_MARGIN + 1.second) # past the fixture rows written in setup
+    end
 
     should "be remembered, so their next event makes no users.info call" do
       fake = CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })
@@ -139,7 +142,19 @@ class Slack::IdentityTest < ActiveSupport::TestCase
       freeze_time do
         with_cache { resolve("U_GHOST", CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })) }
 
-        assert_equal Time.current, @cache.read(miss_key("U_GHOST"))
+        assert_equal Time.current - Slack::Identity::MISS_MARGIN, @cache.read(miss_key("U_GHOST"))
+      end
+    end
+
+    should "resolve to a person whose row is dated just before the miss" do
+      fake = CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })
+
+      with_cache do
+        resolve("U_GHOST", fake)
+        # committed after the lookup, but stamped before it began
+        ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: "ghost@example.com", updated_at: 30.seconds.ago) }
+
+        assert resolve("U_GHOST", fake).person_only?
       end
     end
 
@@ -212,6 +227,7 @@ class Slack::IdentityTest < ActiveSupport::TestCase
   end
 
   should "remember no miss for a person without an account" do
+    travel(Slack::Identity::MISS_MARGIN + 1.second)
     fake = CountingClient.new(emails: { "U_NIA" => "newcomer@example.com" })
 
     with_cache { 2.times { assert resolve("U_NIA", fake).person_only? } }

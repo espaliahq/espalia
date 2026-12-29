@@ -17,6 +17,9 @@ class Slack::Identity
   # How long a Slack user who resolved to no one is remembered, so their next
   # events skip `users.info` and spare the workspace's rate limit.
   MISS_WINDOW = 15.minutes
+  # A miss is dated this far before its lookup began, so a row written just
+  # before it, but committed or clocked a little late, still drops it.
+  MISS_MARGIN = 1.minute
 
   # @return [Tenant, nil]
   attr_reader :tenant
@@ -49,9 +52,10 @@ class Slack::Identity
         Rails.cache.delete(miss_key)
       end
 
+      looked_up_at = Time.current
       email = (client || Slack::Client.new(bot_token: tenant.slack_bot_token)).user_email(slack_user_id)
       if email.blank?
-        remember_miss(miss_key)
+        remember_miss(miss_key, looked_up_at)
         return new(tenant: tenant)
       end
 
@@ -61,7 +65,7 @@ class Slack::Identity
         new(tenant: tenant, tenant_user: membership, person: person_of(membership), email: email)
       else
         person = person_for(email)
-        remember_miss(miss_key) if person.nil?
+        remember_miss(miss_key, looked_up_at) if person.nil?
         new(tenant: tenant, person: person, email: email)
       end
     end
@@ -101,8 +105,8 @@ class Slack::Identity
 
   # Holds only the time of the miss: the cache store does not purge an entry
   # at its expiry, so nothing personal may sit in it.
-  def self.remember_miss(key)
-    Rails.cache.write(key, Time.current, expires_in: MISS_WINDOW)
+  def self.remember_miss(key, looked_up_at)
+    Rails.cache.write(key, looked_up_at - MISS_MARGIN, expires_in: MISS_WINDOW)
   end
   private_class_method :remember_miss
 
