@@ -111,6 +111,19 @@ class OrgGraph::CreateHeldAcrossChangeBackTest < ActiveSupport::TestCase
     assert_equal @payments, structure.structure_in_force(@hub)
   end
 
+  should "refuse to change the change back back, as bringing the unit back would skip the held creation's checks" do
+    fold = create_fold
+    as_tenant { handler.change_back_group(cause_of(fold)) }
+    inverse = as_tenant { OrgUnitActivity.where(unit_id: fold).where.not(changes_back_id: nil).first }
+    refused = "This changed back a unit created across a withdrawal, so create it again instead"
+
+    assert_equal refused, as_tenant { handler.group_refusal(inverse.cause_id) }
+    written = event_store.read.count
+    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(inverse.cause_id) } }.message
+    as_tenant { OrgUnitActivity.where(cause_id: inverse.cause_id).find_each { assert_equal refused, handler.refusal(it) } }
+    assert_equal written, event_store.read.count
+  end
+
   should "refuse, in the structure, type changes or a date the creation didn't write" do
     fold = create_fold
     created, retyped = activity(fold)

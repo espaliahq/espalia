@@ -393,6 +393,7 @@ class OrgGraph::ChangeBackHandler
       raise "Part of this change has already been changed back; change the rest back one entry at a time"
     end
     raise WITHDREW_RESTORED if entries.any? { withdrew_later_restoration?(it) }
+    raise "This changed back a unit created across a withdrawal, so create it again instead" if entries.any? { unmade_held_creation?(it) }
 
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
@@ -1109,6 +1110,14 @@ class OrgGraph::ChangeBackHandler
   end
 
   def held_creation?(creation) = recorded(creation).data[:structure_held_across_id].present?
+
+  # Bringing it back would write its type changes without the held creation's checks.
+  def unmade_held_creation?(entry)
+    return false unless entry.changes_back_id
+
+    changed = recorded_id(entry.changes_back_id).data
+    changed[:created_id].present? || changed[:structure_held_across_id].present?
+  end
 
   def created_kind?(entry) = entry.event_type == "UnitKindChanged" && recorded(entry).data[:created_id].present?
 
