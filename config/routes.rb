@@ -45,6 +45,7 @@ Rails.application.routes.draw do
     resources :connected_clients, only: [ :index, :destroy ]
     resource :notifications, only: [ :show, :update ], controller: "notifications"
     resource :color_scheme, only: :update
+    resources :global_admin_changes, only: :index
   end
 
   # In-app approval surface for high-stakes MCP tools. The MCP server

@@ -125,7 +125,7 @@ A login's own address change works the same way in every other tenant. When a lo
 
 ### Global admin audit
 
-`global_admin` makes an account an admin in every tenant. Every change to it leaves a row in `global_admin_changes`: the account's id, the new value, where the change came from and when. `User` writes the row in the save that changes the flag, so the two commit together. Every check on the source runs before the write, so the row can fail only in the database, and Postgres then aborts the whole transaction, flag included. The save locks the account's row and reads the stored flag first, so a copy loaded before another change, saving the value already stored, records nothing: one change, one row.
+`global_admin` makes an account an admin in every tenant. Every change to it leaves a row in `global_admin_changes`: the account's id, the new value, where the change came from and when. `User` writes the row in the save that changes the flag, so the two commit together. Every check on the source runs before the write, so the row can fail only in the database, and Postgres then aborts the whole transaction, flag included. The save locks the account's row and reads the stored flag first, so a copy loaded before another change, saving the value already stored, records nothing: one change, one row. A copy that names a source and sets the flag back to the value it loaded, after another save changed it, would change nothing, so it is refused: a validated save fails on `global_admin` with a message to reload and try again, and one that skips validation raises `User::GlobalAdminChangedElsewhere` ([#630](https://github.com/espaliahq/espalia/issues/630)).
 
 A save that changes the flag must name its source first. Without one, a validated save fails with an error on `global_admin_source`, and a save that skips validation raises `User::GlobalAdminSourceMissing`. Either way the refusal comes before the write, so nothing is saved:
 
@@ -135,6 +135,8 @@ A save that changes the flag must name its source first. Without one, a validate
 | `seed` | `SeedAdmin.bootstrap!` |
 | `console` | An operator changing the flag by hand: `user.update!(global_admin: false, global_admin_source: "console")` |
 | `baseline` | Only the migration that created the table, one row for each account that held the flag then. The model refuses it. |
+
+Global admins read the rows, newest first, on the Global admin audit page (`/settings/global_admin_changes`, in the user menu only for them) and through the `system_global_admin_changes` tool, both through `Operations::System::GlobalAdminChanges` ([#618](https://github.com/espaliahq/espalia/issues/618)). A row names its account by the email on the `users` row, or as a deleted account with its id. Times are UTC, as the rows belong to no tenant.
 
 A saved row is read-only, so the model can't change, destroy or delete it. A row holds no tenant, name or email, and no foreign key, so it outlives its account. Forgetting a person unlinks their account in that tenant but keeps the global `users` row, so the audit still points at it and adds nothing of its own. Devise's cancel-account route (`DELETE /users`) deletes an account, as does a delete by hand; either way its rows keep an id that names nobody.
 

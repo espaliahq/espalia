@@ -1,0 +1,20 @@
+{
+  "name": "system_global_admin_changes",
+  "description": "List changes to global admin, newest first: the account, whether it became or stopped being a global admin, where the change came from, and when. 50 a page. Global admins only.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "page": {
+        "type": "integer"
+      }
+    },
+    "required": [],
+    "additionalProperties": false
+  },
+  "annotations": {
+    "readOnlyHint": true,
+    "destructiveHint": false,
+    "idempotentHint": true
+  },
+  "approval": "none"
+}
