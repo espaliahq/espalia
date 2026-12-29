@@ -141,6 +141,27 @@ class OrgGraph::Projections::MembersTest < ActiveSupport::TestCase
       assert_equal before, snapshot_read_models(OrgGraph::Projections::Members, @tenant)
     end
 
+    should "replay the same memberships from another event store" do
+      as_tenant do
+        @handler.set_membership(@grace.id, @payments, allocation: 0.5, provider: "espalia", effective_on: "2026-04-01")
+        request = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "request-1")
+        request.set_membership(@ada.id, @payments, allocation: 0.8, provider: "espalia", effective_on: "2026-09-01")
+        OrgGraph::ChangeBackHandler.new(actor: OrgGraph::Authorization::SYSTEM).change_back_group("request-1")
+      end
+      before = snapshot_read_models(OrgGraph::Projections::Members, @tenant)
+      elsewhere = RubyEventStore::Client.new(repository: RubyEventStore::InMemoryRepository.new)
+      [ @ada, @grace ].each do |person|
+        stream = EventStreamNaming.person_stream(person.id, tenant: @tenant)
+        elsewhere.append(Rails.configuration.event_store.read.stream(stream).to_a, stream_name: stream)
+        Rails.configuration.event_store.delete_stream(stream)
+      end
+
+      OrgGraph::Projections::Members.reset!(tenant: @tenant)
+      Projections::Replayer.replay(projection_class: OrgGraph::Projections::Members, tenant: @tenant, event_store: elsewhere)
+
+      assert_equal before, snapshot_read_models(OrgGraph::Projections::Members, @tenant)
+    end
+
     should "leave another tenant's memberships alone on reset!" do
       other = create(:tenant)
       ActsAsTenant.with_tenant(other) do

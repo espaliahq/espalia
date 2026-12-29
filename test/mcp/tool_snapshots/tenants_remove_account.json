@@ -1,0 +1,24 @@
+{
+  "name": "tenants_remove_account",
+  "description": "Remove an account with no person (account_id) from the active tenant, so it can no longer sign in here. Its role and grants end, and its MCP access and notifications here go. Use it for an account the tenant refuses since the person it stood for left, or one that should never have joined. An account with a person ends when that person leaves or is forgotten, so it can't be removed here. Refused unless the caller is a tenant admin, and refused when it would leave the tenant with no admin. Returns the account removed.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "account_id": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    },
+    "required": [
+      "account_id"
+    ],
+    "additionalProperties": false
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false
+  },
+  "approval": "in_app"
+}

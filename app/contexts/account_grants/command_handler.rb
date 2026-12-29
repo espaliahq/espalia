@@ -69,12 +69,12 @@ class AccountGrants::CommandHandler
   # @param effective_on [Date, nil]
   # @return [AccountGrants::Aggregate]
   # @raise [AccountGrants::Aggregate::LastAdmin] when it would demote the last admin
-  # @raise [AccountGrants::Aggregate::RoleRefused] for a membership tied to someone no longer admitted
+  # @raise [AccountGrants::Aggregate::RoleRefused] when promoting a membership tied to someone no longer admitted
   def set_role(account, role, set_by_id: nil, effective_on: nil)
     grants = @repository.with_grants do |grants|
       hold_live_accounts
-      raise AccountGrants::Aggregate::RoleRefused, "a refused membership's role can't change" if
-        personless?(account) && tied_to_unadmitted?(grants, account)
+      raise AccountGrants::Aggregate::RoleRefused, "a refused membership can't be promoted" if
+        role.to_s != "member" && personless?(account) && tied_to_unadmitted?(grants, account)
 
       AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
       # A leaving marked in the Org Graph counts admins under this same lock,
@@ -86,6 +86,33 @@ class AccountGrants::CommandHandler
     end
     HrisSyncIssue.check_no_admin
     grants
+  end
+
+  # Records an account with no person removed at an admin's hand: every grant
+  # it holds, then its role, each naming who removed it. Counts admins as
+  # {#set_role} does, so the tenant keeps an admitted admin. The caller ends
+  # the row in the same transaction, while this lock is held.
+  #
+  # @param account [TenantUser]
+  # @param removed_by_id [String, nil] person_id of the actor
+  # @return [AccountGrants::Aggregate]
+  # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or has a person
+  # @raise [AccountGrants::Aggregate::LastAdmin] when it is the last admitted admin
+  def remove_account(account, removed_by_id: nil)
+    @repository.with_grants do |grants|
+      hold_live_accounts
+      release_destroyed_links(grants, account.id, nil)
+      raise AccountGrants::Aggregate::AccountGone, "only a live account with no person can be removed" unless
+        live?(account) && personless?(account) && grants.person_of(account.id).nil?
+
+      AccountGrants::RoleReconciliation.new(ActsAsTenant.current_tenant, repository: @repository).reconcile(grants)
+      grants.ensure_an_admin_outlives!([ account.id ], admitted: TenantUser.admitted.pluck(:id))
+      AccountGrants::Aggregate::GRANTS.each do |grant|
+        settle(grants, grant, account.id, nil, nil)
+        grants.remove(grant, tenant_user_id: account.id, person_id: nil, effective_on: today, removed_by_id:)
+      end
+      grants.remove_role(tenant_user_id: account.id, person_id: nil, effective_on: today, removed_by_id:)
+    end
   end
 
   # Records the role of an account just inserted, in the transaction that
@@ -122,6 +149,7 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::MembershipRefused] when a sign-in names an account tied to someone not admitted
   # @raise [AccountGrants::Aggregate::TieChanged] when the account was tied during the link; retrying succeeds
   # @raise [AccountGrants::Aggregate::TiedElsewhere] when a link other than an admin's names someone the account isn't tied to, while they are admitted
+  # @raise [AccountGrants::Aggregate::PersonTiedElsewhere] when an admin's link names someone another account with no person is tied to
   def link_account(account, person, match:, linked_by_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
@@ -138,7 +166,9 @@ class AccountGrants::CommandHandler
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
         grants.link_account(tenant_user_id: account.id, person_id: person.id, effective_on: today,
-                            linked_by_id:, match: match.to_s, tie_released: tied_to_unadmitted?(grants, account))
+                            linked_by_id:, match: match.to_s, tie_released: tied_to_unadmitted?(grants, account),
+                            live: live_ties(grants, person.id),
+                            **held_in_column(account, person.id, ties: match.to_s == "admin"))
       end
     end
     HrisSyncIssue.check_no_admin
@@ -259,6 +289,25 @@ class AccountGrants::CommandHandler
     login = User.find_by(id: TenantUser.unscoped.where(id: account.id).where.not(tied_person_id: nil).select(:user_id))
     login&.end_mcp_access!(tenant: account.tenant)
     login.present?
+  end
+
+  # The accounts the stream ties to the person that are still here. Removal
+  # and every other ending keep the tie in the stream, so only these refuse
+  # an admin's link.
+  def live_ties(grants, person_id)
+    tied = grants.ties.filter_map { |id, tied_to| id if tied_to == person_id }
+    TenantUser.uncached { TenantUser.where(id: tied).pluck(:id) }
+  end
+
+  # Another account's link to the person, or with +ties+ its tie, that only
+  # the column holds, as a release before this stream wrote them there alone.
+  # No unique index on person_id stands behind this read.
+  def held_in_column(account, person_id, ties:)
+    others = TenantUser.unscoped.where(tenant_id: account.tenant_id, forgotten_at: nil).where.not(id: account.id)
+    TenantUser.uncached do
+      { linked_in_column: others.exists?(person_id:),
+        tied_in_column: ties && others.exists?(person_id: nil, tied_person_id: person_id) }
+    end
   end
 
   # Read again under the lock. A release before the stream writes a link only

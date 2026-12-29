@@ -138,6 +138,32 @@ class PersonlessMemberships
     end
   end
 
+  # Removes an account with no person at an admin's hand
+  # ([#1031](https://github.com/espaliahq/espalia/issues/1031)). The grants
+  # stream records its role and grants removed, by whom, then it ends as
+  # {#end_tied_for_good!} ends one, keeping its row. Its login closes as
+  # {#close_login} closes one. Takes the login's {User::CREDENTIALS_LOCK}
+  # itself, before the grants.
+  #
+  # @param account [TenantUser]
+  # @param removed_by_id [String, nil] person_id of the actor
+  # @param now [Time]
+  # @return [Array<String>] the login whose membership ended
+  # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or has a person
+  # @raise [AccountGrants::Aggregate::LastAdmin] when it is the last admitted admin
+  def remove!(account, removed_by_id: nil, now: Time.current)
+    TenantUser.transaction do
+      login = User.lock(User::CREDENTIALS_LOCK).find_by(id: account.user_id)
+      raise AccountGrants::Aggregate::AccountGone, "only a live account can be removed" unless login
+
+      ActsAsTenant.with_tenant(@tenant) { AccountGrants::CommandHandler.new.remove_account(account, removed_by_id:) }
+      retire(held { live.where(id: account.id, user_id: login.id) }, now) do
+        close_login(login)
+        drop_notifications_to(login)
+      end
+    end
+  end
+
   private
 
   LEAVER_AT = <<~SQL.squish.freeze
