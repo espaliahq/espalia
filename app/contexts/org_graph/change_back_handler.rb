@@ -26,6 +26,7 @@ class OrgGraph::ChangeBackHandler
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
   REPLACED = " replaced this; change that back first"
+  ALREADY = "This change has already been changed back"
   WITHDREW_RESTORED = "This change withdrew a change to a unit that was restored on a later day, so it can't be " \
                       "changed back; make the change again instead"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
@@ -383,6 +384,8 @@ class OrgGraph::ChangeBackHandler
   def ensure_reversible!(entries, apart_from:, named_day: nil)
     raise "Nothing to change back" if entries.empty?
     if apart_from && entries.any? { changed_back_still?(it) }
+      raise ALREADY if entries.all? { changed_back_still?(it) }
+
       raise "Part of this change has already been changed back; change the rest back one entry at a time"
     end
     raise WITHDREW_RESTORED if entries.any? { withdrew_later_restoration?(it) }
@@ -422,7 +425,7 @@ class OrgGraph::ChangeBackHandler
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
       raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       if entry.changed_back? && !(apart_from && entry.redone?)
-        raise entry.redone? ? "This was restored after its change back; change that restoration back instead" : "This change has already been changed back"
+        raise entry.redone? ? "This was restored after its change back; change that restoration back instead" : ALREADY
       end
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end

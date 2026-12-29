@@ -332,7 +332,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
       assert_nil as_tenant { page.call.group_refusal(cause) }
       change_back(latest(@payments))
-      assert_match "Part of this change", as_tenant { page.call.group_refusal(cause) }
+      assert_equal "This change has already been changed back", as_tenant { page.call.group_refusal(cause) }
     end
 
     should "refuse once one part has been changed back alone, and point to changing back the rest one at a time" do
@@ -939,6 +939,29 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       end
       assert membership(@ada, billing)
       assert_not(as_tenant { OrgUnitActivity.caused_by("approval-1").any?(&:changed_back?) })
+    end
+
+    should "say the whole group was changed back once every part has been, not that only part was (#784)" do
+      as_tenant do
+        request = OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.move_membership(@ada.id, @payments, @platform, effective_on: "2026-02-01")
+        request.move_membership(@grace.id, @payments, @platform, effective_on: "2026-02-01")
+      end
+      as_tenant { OrgUnitActivity.caused_by("request-1").where(unit_id: @platform).to_a }.each { change_back(it) }
+
+      assert_equal "This change has already been changed back", group_refusal("request-1")
+      assert_raises(RuntimeError, match: "This change has already been changed back") { change_back_group("request-1") }
+    end
+
+    should "still say only part was changed back while another part stands (#784)" do
+      as_tenant do
+        request = OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.move_membership(@ada.id, @payments, @platform, effective_on: "2026-02-01")
+        request.move_membership(@grace.id, @payments, @platform, effective_on: "2026-02-01")
+      end
+      change_back(as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @platform, person_id: @ada.id) })
+
+      assert_equal "Part of this change has already been changed back; change the rest back one entry at a time", group_refusal("request-1")
     end
 
     should "refuse the whole group once a change from outside it has overtaken any part" do
