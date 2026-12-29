@@ -144,6 +144,32 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
       assert_not @scope.covers_unit?("platform")
     end
 
+    should "not be covered once a later change moves a unit above it out" do
+      @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("x", @engineering) ])
+      scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
+      out = change(:unit_moved, 25, person_id: nil, unit_id: "x", before: { "parent_id" => @engineering }, after: { "parent_id" => @sales })
+      scope.call([ @created.call("x"), out ], through: @through)
+
+      assert_not scope.covers_unit?("platform")
+    end
+
+    should "be covered once a later change moves a unit above it in" do
+      @base = @base.with(units: [ Unit.new(@engineering, nil) ])
+      scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil, "x" => @sales })
+      inward = change(:unit_moved, 25, person_id: nil, unit_id: "x", before: { "parent_id" => @sales }, after: { "parent_id" => @engineering })
+      scope.call([ @created.call("x"), inward ], through: @through)
+
+      assert scope.covers_unit?("platform")
+    end
+
+    should "not be covered once renamed while outside, though it comes back" do
+      renamed = change(:unit_renamed, 27, person_id: nil, unit_id: "platform", before: { "name" => "Platform" }, after: { "name" => "Secret" })
+      @scope.call([ @created.call(@engineering), @moved.call(@engineering, @sales, 25), renamed, @moved.call(@sales, @engineering, 30) ],
+                  through: @through)
+
+      assert_not @scope.covers_unit?("platform")
+    end
+
     should "be covered once a later change moves it in, without showing where it was" do
       cuts = @scope.call([ @created.call(@sales), @moved.call(@sales, @engineering, 25) ], through: @through)
 
