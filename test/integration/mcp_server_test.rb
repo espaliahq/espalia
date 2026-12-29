@@ -503,9 +503,14 @@ class McpServerTest < ActionDispatch::IntegrationTest
       end
 
       should "refuse a cursor it did not give out" do
-        post_mcp({ jsonrpc: "2.0", id: 311, method: "resources/list", params: { cursor: "not-a-cursor" } })
+        [ "not-a-cursor",
+          Operations::KeysetCursor.encode("assessment", [ "2026-01-01T00:00:00.000000Z", "not-a-uuid" ]),
+          Operations::KeysetCursor.encode("assessment", [ "not-a-time", SecureRandom.uuid ]),
+          Operations::KeysetCursor.encode("framework", [ "Engineering", "not-a-uuid" ]) ].each do |cursor|
+          post_mcp({ jsonrpc: "2.0", id: 311, method: "resources/list", params: { cursor: } })
 
-        assert_equal(-32602, json_body.dig("error", "code"))
+          assert_equal(-32602, json_body.dig("error", "code"), cursor)
+        end
       end
 
       should "list only the caller's own rows from a cursor someone else made" do

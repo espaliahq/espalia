@@ -9,9 +9,10 @@ class Operations::KeysetCursor
   Position = Data.define(:section, :key)
 
   REFUSAL = "cursor is not one this list gave out"
+  UUID = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
 
   # @param section [String]
-  # @param key [Array<String>] the last row's sort key, as strings
+  # @param key [Array<String>] the last row's sort key, as strings, ending in its uuid
   # @return [String]
   def self.encode(section, key)
     Base64.urlsafe_encode64(JSON.generate([ section, *key ]), padding: false)
@@ -25,7 +26,7 @@ class Operations::KeysetCursor
     return nil if cursor.nil? || cursor == ""
 
     section, *key = JSON.parse(Base64.urlsafe_decode64(cursor.to_s))
-    unless sections[section] == key.size && key.all?(String)
+    unless sections[section] == key.size && key.all?(String) && key.last.match?(UUID)
       raise Operations::Base::ParameterError, REFUSAL
     end
 

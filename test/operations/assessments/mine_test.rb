@@ -172,7 +172,11 @@ class Operations::Assessments::MineTest < ActiveSupport::TestCase
     end
 
     should "refuse a cursor it did not give out" do
-      assert_raises(Operations::Base::ParameterError) { call_page(cursor: "not-a-cursor") }
+      [ "not-a-cursor",
+        Operations::KeysetCursor.encode("direct", [ "2026-01-01T00:00:00.000000Z", "not-a-uuid" ]),
+        Operations::KeysetCursor.encode("skip_level", [ "not-a-time", SecureRandom.uuid ]) ].each do |cursor|
+        assert_raises(Operations::Base::ParameterError, cursor) { call_page(cursor:) }
+      end
     end
 
     should "list only the caller's own line from a cursor someone else made" do
