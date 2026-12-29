@@ -750,7 +750,7 @@ class OrgGraph::PersonAggregate
   # @return [Object, nil] nil when there was nothing to stamp
   def restamp_upcoming_leaving(from:, today:, connection:)
     return unless @upcoming_leaving && from.present? && @upcoming_leaving[:connection_digest] == from
-    return if connection.names?(from)
+    return if from == connection.digest
 
     data = provenance(@upcoming_leaving[:provider], today).merge(@upcoming_leaving.slice(:left_on, :upcoming_since), connection_digest: connection.digest)
     apply(OrgGraph::Events::UpcomingLeavingDateRecorded.new(data:))
@@ -1132,7 +1132,7 @@ class OrgGraph::PersonAggregate
   # stamped with its digest now and keeps the day it first arrived.
   def restamped_since(left_on, provider, connection)
     sent_by = @upcoming_leaving&.dig(:connection_digest)
-    @upcoming_leaving[:upcoming_since] if same_upcoming_leaving?(left_on, provider) && (sent_by.nil? || sent_by == connection&.legacy_digest)
+    @upcoming_leaving[:upcoming_since] if same_upcoming_leaving?(left_on, provider) && (sent_by.nil? || connection&.legacy_digests&.include?(sent_by))
   end
 
   def same_upcoming_leaving?(left_on, provider) = @upcoming_leaving&.values_at(:left_on, :provider) == [ left_on, provider ]

@@ -37,9 +37,11 @@ class TenantHrisConnectionTest < ActiveSupport::TestCase
     assert_not current.names?(nil)
   end
 
-  should "stop matching a stored legacy digest once the token changes, as that digest held the old token" do
+  should "keep matching a stored legacy digest through every new API token, and no longer once the service user changes" do
     legacy = @tenant.hris_connection.legacy_digest
 
-    assert_not rotated(api_token: "tok-rotated").names?(legacy)
+    rotated(api_token: "tok-rotated")
+    assert rotated(api_token: "tok-rotated-again").names?(legacy)
+    assert_not rotated(service_user_id: "svc-other").names?(legacy)
   end
 end

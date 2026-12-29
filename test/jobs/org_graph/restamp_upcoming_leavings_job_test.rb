@@ -50,6 +50,27 @@ class OrgGraph::RestampUpcomingLeavingsJobTest < ActiveJob::TestCase
     assert_equal :applied, apply_on_its_day(sam)
   end
 
+  should "write a date stamped before a new API token when its day comes before the restamp runs" do
+    sam = leaver
+
+    2.times { |n| Tenant.find(@tenant.id).update_hris!(api_token: "tok-rotated-#{n}") }
+
+    assert_equal :applied, apply_on_its_day(sam)
+  end
+
+  should "keep the day a date arrived when a sync sends it after a new API token and before the restamp runs" do
+    sam = leaver
+    Tenant.find(@tenant.id).update_hris!(api_token: "tok-rotated")
+
+    as_tenant do
+      @handler.sync_person(sam.id, provider: "hibob", effective_on: "2026-03-10", employment_status: "left", left_on: "2026-03-31",
+                                   syncing_as: -> { @tenant.reload.hris_connection })
+    end
+
+    assert_equal @tenant.reload.hris_connection.digest, recorded(sam).last.data[:connection_digest]
+    assert_equal Date.new(2026, 3, 1), upcoming(sam)[:upcoming_since]
+  end
+
   should "stamp nothing once another service user is saved before it runs" do
     sam = leaver
     from = @tenant.reload.hris_connection.legacy_digest
