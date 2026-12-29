@@ -694,9 +694,10 @@ class OrgGraph::ChangeBackHandler
              rows.where(unit_id: [ *OrgUnit.where(id: retired_ids).pluck(:parent_id).compact,
                                    *OrgUnit.where(parent_id: retired_ids).ids ])
     end
+    governing = structure_id ? [ structure_id ] : OrgUnit.where(id: retirements.map(&:unit_id)).pluck(:parent_id).compact
     near.where(position: (entries.map(&:position).max + 1)..)
         .or(near.where(event_type: "UnitRetired", effective_on: retirements.map(&:effective_on).min..))
-        .order(:position).to_a
+        .order(:position).reject { it.event_type == "TaxonomyDefined" && governing.exclude?(it.unit_id) }
   end
 
   def since(later, unit, owner, structure_id)

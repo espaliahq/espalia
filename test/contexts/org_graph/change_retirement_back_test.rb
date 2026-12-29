@@ -2468,6 +2468,30 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal [ hub, crew ], [ structure.unit(@checkout).parent_id, structure.unit(bench).level_id ]
     end
 
+    should "give the request's own reason, not blame a structure declared since beneath the one it changed (#784)" do
+      hub_level, crew, pod = Array.new(3) { SecureRandom.uuid_v7 }
+      as_tenant do
+        @system.add_level(hub_level, "Hub", effective_on: @start)
+        @system.set_kind_parents(@squad, parent_ids: [ @tribe, hub_level ], top: false, effective_on: @start)
+      end
+      hub = create_unit("Hub", hub_level)
+      platform = create_unit("Platform", @tribe)
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.move_unit(@checkout, hub, effective_on: @retired_on)
+        planned.retire_unit(platform, effective_on: @retired_on)
+        @system.set_kind_parents(@squad, parent_ids: [ hub_level ], top: false, effective_on: @today)
+        @admin.declare_structure(bench, levels: [ { level_id: pod, name: "Pod", parent_level_ids: [], top: true } ],
+                                        conversion: {}, effective_on: @today)
+      end
+
+      assert_refused_whole "plan-apply", "Squad can't sit under Tribe"
+    end
+
     should "give a moved unit's own reason when the structure it moved into changed in the same request" do
       hub_level, crew = Array.new(2) { SecureRandom.uuid_v7 }
       as_tenant do
