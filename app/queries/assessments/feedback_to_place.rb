@@ -11,10 +11,11 @@
 #   ({Assessments::ReviewableAssignments#skip_level}).
 #
 # A view filter, never authority: EvidencePolicy#add_link? still lets an
-# ancestor place anything in their subtree. Items the person wrote are left
-# out; the hub lists them under the feedback they've given. So are items about
-# a forgotten person, whose links can no longer change; an item a forgotten
-# author wrote about someone else still waits to be placed.
+# ancestor place anything in their subtree. Items the person wrote about
+# someone else are left out; the hub lists them under the feedback they've
+# given. Their own self feedback stays, as a publish can strand it. Items
+# about a forgotten person are left out too, as their links can no longer
+# change; an item a forgotten author wrote about someone else still waits.
 class Assessments::FeedbackToPlace
   SCOPES = %w[team org].freeze
   DEFAULT_SCOPE = "team"
@@ -80,7 +81,9 @@ class Assessments::FeedbackToPlace
   private
 
   def unplaced
-    EvidenceItem.unplaced.where.not(author_id: @viewer.id).where.not(person_id: Person.forgotten.select(:id))
+    items = EvidenceItem.arel_table
+    EvidenceItem.unplaced.where(items[:author_id].not_eq(@viewer.id).or(items[:person_id].eq(@viewer.id)))
+      .where.not(person_id: Person.forgotten.select(:id))
       .includes(:author).order(:recorded_at, :id)
   end
 
