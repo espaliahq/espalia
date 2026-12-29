@@ -71,9 +71,10 @@ class TeamPlanning::CapacityModel
   # @!attribute ordinal_of [Hash{String => Integer}] level id => ordinal
   # @!attribute role_ids_of [Hash{String => Array<String>}] person or position id => the roles its places do
   # @!attribute open_fte [Hash{String => Rational}] position id => the FTE its occupants leave open
+  # @!attribute not_started [Set<String>] ids of the open positions with no part started by the step's last day
   # @!attribute cache [Hash] for a model to keep what it works out once per map
-  Facts = Data.define(:level_of, :ordinal_of, :role_ids_of, :open_fte, :cache) do
-    def initialize(level_of: {}, ordinal_of: {}, role_ids_of: {}, open_fte: {}, cache: {}) = super
+  Facts = Data.define(:level_of, :ordinal_of, :role_ids_of, :open_fte, :not_started, :cache) do
+    def initialize(level_of: {}, ordinal_of: {}, role_ids_of: {}, open_fte: {}, not_started: Set.new, cache: {}) = super
   end
 
   # @return [String] the name a rule chooses the model by, in snake_case
