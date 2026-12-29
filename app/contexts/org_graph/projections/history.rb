@@ -664,7 +664,7 @@ class OrgGraph::Projections::History
     return if rows.empty?
 
     OrgFactPeriod.where(id: rows.map(&:id))
-                 .update_all(superseded_at: @event.timestamp, superseded_by_event_id: @event.event_id)
+                 .update_all(superseded_at: learned_at, superseded_by_event_id: @event.event_id)
   end
 
   def insert(periods, **subject)
@@ -672,12 +672,27 @@ class OrgGraph::Projections::History
 
     OrgFactPeriod.insert_all!(periods.map do |from, to, value, provider, event_id|
       { id: SecureRandom.uuid_v7, tenant_id: ActsAsTenant.current_tenant.id, **subject, value:, provider:,
-        effective_from: from, effective_to: to, learned_at: @event.timestamp, event_id:,
+        effective_from: from, effective_to: to, learned_at:, event_id:,
         learned_by_event_id: @event.event_id }
     end)
   end
 
   # ── Event ──
+
+  # A corrected return and the start it settles are written in one append,
+  # microseconds apart, so the settle is learned at its return's moment and no
+  # cutoff falls between them. A settle written after anything else keeps its own.
+  def learned_at
+    @learned_at ||= settled_return&.timestamp || @event.timestamp
+  end
+
+  def settled_return
+    return unless @event.is_a?(OrgGraph::Events::StartDateChanged) && @data[:settles_return]
+
+    stream = event_store.read.stream(EventStreamNaming.person_stream(@data[:person_id]))
+    before = stream.backward.from(@event.event_id).limit(1).first
+    before if before&.event_id == @data[:settles_return]
+  end
 
   def already_learned?(event)
     OrgFactPeriod.where(learned_by_event_id: event.event_id).or(OrgFactPeriod.where(superseded_by_event_id: event.event_id))

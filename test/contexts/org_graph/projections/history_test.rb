@@ -97,6 +97,18 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
 
   def started_on(person) = as_tenant { OrgGraph::Repository.new.load_person(person.id).recorded_start.iso8601 }
 
+  # RES stamps each event of one append with its own clock call, so the store's
+  # clock is swapped to put a cutoff between two events written together.
+  def with_store_clock(*times)
+    store = Rails.configuration.event_store
+    clock = store.instance_variable_get(:@clock)
+    ticks = times.each
+    store.instance_variable_set(:@clock, -> { ticks.next })
+    yield
+  ensure
+    store.instance_variable_set(:@clock, clock)
+  end
+
   def start_after_return(returned_on, started_on, corrected_to)
     record(@ada, started_on: "2025-06-01")
     as_tenant do
@@ -733,6 +745,53 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
   end
 
   context "a corrected return" do
+    should "learn the start it settles at the same moment, so no cutoff falls between them" do
+      record(@ada, started_on: "2025-06-01")
+      as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+      end
+      change_start(@ada, "2026-05-25", today: "2026-06-01")
+      cutoff = Time.zone.parse("2026-02-01 12:00")
+      with_store_clock(cutoff - 0.00001, cutoff + 0.000004) do
+        as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-10") }
+      end
+
+      settle = as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).last }
+      assert settle.data[:settles_return]
+      assert_operator settle.timestamp, :>, cutoff
+      assert_equal statuses(@ada), statuses(@ada, known_at: cutoff)
+      assert_equal "2026-05-25", statuses(@ada, known_at: cutoff).last.first
+    end
+
+    should "learn a settled start written after another event at its own moment" do
+      record(@ada, started_on: "2025-06-01")
+      returned = as_tenant do
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-04-30")
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+        Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).last
+      end
+      travel 1.hour
+      as_tenant { @handler.change_title(@ada.id, "Staff Engineer", **ESPALIA, effective_on: "2026-06-01") }
+      travel 1.hour
+      settled_at = Time.current
+      as_tenant do
+        Rails.configuration.event_store.publish(
+          OrgGraph::Events::StartDateChanged.new(
+            data: { person_id: @ada.id, provider: "espalia", effective_on: "2026-06-01", started_on: "2026-05-25",
+                    settles_return: returned.event_id },
+            metadata: { tenant_id: @tenant.id }
+          ),
+          stream_name: EventStreamNaming.person_stream(@ada.id)
+        )
+      end
+
+      settle = as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).last }
+      assert_equal [ settled_at ], as_tenant { OrgFactPeriod.where(learned_by_event_id: settle.event_id).distinct.pluck(:learned_at) }
+      assert_equal "2026-06-01", statuses(@ada, known_at: settled_at - 1.second).last.first
+      assert_equal "2026-05-25", statuses(@ada).last.first
+    end
+
     should "keep the first spell's start when it cancels a leaving that a start date followed" do
       start_after_return("2026-05-20", "2026-05-15", "2026-05-01")
 
