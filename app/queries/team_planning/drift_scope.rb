@@ -207,7 +207,8 @@ class TeamPlanning::DriftScope
     @children[@parents[unit_id]].delete(unit_id) if @parents[unit_id]
     @parents[unit_id] = change.after&.dig("parent_id")
     @children[@parents[unit_id]] << unit_id if @parents[unit_id]
-    inside.each { @left[it] = @names[it] unless covered_unit?(it) }
+    left = inside.reject { covered_unit?(it) }
+    change.effective_on < @base_on ? left.each { @left.delete(it) } : left.each { @left[it] = @names[it] }
   end
 
   # The unit and every unit beneath it, which a move of the unit carries.

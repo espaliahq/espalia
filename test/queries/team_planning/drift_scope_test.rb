@@ -244,6 +244,15 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
     assert_equal "Field Ops", scope.name_of("field")
   end
 
+  should "not name a unit that left the plan before the base" do
+    @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("field", @engineering, "Field") ])
+    scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
+    out = change(:unit_moved, 1, person_id: nil, unit_id: "field", before: { "parent_id" => @engineering }, after: { "parent_id" => @sales })
+    scope.call([ out.with(effective_on: Date.new(2025, 12, 15)) ], through: Date.new(2026, 1, 10))
+
+    assert_nil scope.name_of("field")
+  end
+
   should "still cover a unit the plan covers today that was renamed outside before today and brought back" do
     @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("field", @engineering) ])
     scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
