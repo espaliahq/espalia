@@ -43,11 +43,11 @@ class PersonDevelopment::SuggestionCommandsTest < ActiveSupport::TestCase
     end
   end
 
-  def migrate(from, to)
+  def migrate(from, to, mapping_type: "evolved", new_version: 2)
     event_store.with_metadata(tenant_id: @tenant.id, person_id: @alex.id, framework_id: @framework_id) do
       event_store.publish(PersonDevelopment::Events::FrameworkVersionMigrated.new(data: {
-        framework_id: @framework_id, old_version: 1, new_version: 2,
-        mappings: [ { from_stable_id: from.stable_id, to_stable_id: to.stable_id, mapping_type: "evolved" } ]
+        framework_id: @framework_id, old_version: new_version - 1, new_version: new_version,
+        mappings: [ { from_stable_id: from.stable_id, to_stable_id: to&.stable_id, mapping_type: mapping_type } ]
       }), stream_name: stream)
     end
   end
@@ -92,6 +92,21 @@ class PersonDevelopment::SuggestionCommandsTest < ActiveSupport::TestCase
       assert_equal 0, suggest(proposal(@ownership, 3), proposal(@collaboration, 3))
       assert_equal 2, suggestion_ids.size
       assert_empty events_of(PersonDevelopment::Events::EvidencePlacementSuggestionsSuperseded)
+    end
+
+    should "store nothing on a capability a publish retired while the model was answering" do
+      migrate(@ownership, nil, mapping_type: "archived")
+
+      assert_equal 1, suggest(proposal(@ownership), proposal(@collaboration))
+      assert_equal [ @collaboration.stable_id ],
+        events_of(PersonDevelopment::Events::EvidencePlacementSuggested).map { it.data[:capability_stable_id] }
+    end
+
+    should "suggest a retired capability again once a later version maps onto it" do
+      migrate(@ownership, nil, mapping_type: "split")
+      migrate(@collaboration, @ownership, new_version: 3)
+
+      assert_equal 1, suggest(proposal(@ownership))
     end
 
     should "write nothing when nothing is pending and nothing is proposed" do

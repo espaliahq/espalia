@@ -76,6 +76,7 @@ class PersonDevelopment::Aggregate
     @evidence_requests = {} # request_id => { status:, requestee_person_id:, capability_stable_id:, level_ordinal: }
     @comments = {}       # comment_id => { commentable_type:, capability_stable_id:, level_ordinal:, evidence_id:, parent_id:, author_id:, status: }
     @suggestions = {}    # suggestion_id => { evidence_id:, cell: [capability_stable_id, level_ordinal], status:, generated_at: }
+    @retired_capabilities = Set.new # stable ids a publish archived or split, until a later one maps onto them
     @accepted_before_suggested = Set.new
     @last_migrated_to_version = nil # highest framework version this stream has been migrated to
     @assessed_framework_version = nil # framework version the CURRENT cycle is assessed against
@@ -246,7 +247,8 @@ class PersonDevelopment::Aggregate
   # Stores a model run's proposals for an evidence item. The item's pending
   # suggestions are superseded in one event; each proposal then becomes a
   # suggestion, keeping the id of the one already held for its cell. A cell
-  # someone accepted or dismissed is never proposed again.
+  # someone accepted or dismissed is never proposed again, nor one on a
+  # capability a publish retired.
   #
   # @param evidence_id [String]
   # @param proposals [Array<Hash>] each with :capability_stable_id, :level_ordinal,
@@ -267,6 +269,8 @@ class PersonDevelopment::Aggregate
     by_cell = held.to_h { |id, s| [ s[:cell], id ] }
     storable = proposals.select do |proposal|
       id = by_cell[[ proposal[:capability_stable_id], proposal[:level_ordinal] ]]
+      next false if @retired_capabilities.include?(proposal[:capability_stable_id])
+
       id.nil? || !FINAL_SUGGESTION_STATUSES.include?(held[id][:status])
     end
     return 0 if pending.empty? && storable.empty?
@@ -1790,7 +1794,9 @@ class PersonDevelopment::Aggregate
     # with the survivor stable_id and fail the ever-linked / parent-cell
     # checks against the pre-migration id still held here.
     (event.data[:mappings] || []).each do |mapping|
+      @retired_capabilities.delete(mapping[:to_stable_id]) if mapping[:to_stable_id]
       if RETIRING_MAPPINGS.include?(mapping[:mapping_type])
+        @retired_capabilities << mapping[:from_stable_id]
         drop_retired_links(mapping[:from_stable_id])
         close_retired_suggestions(mapping[:from_stable_id])
         next
