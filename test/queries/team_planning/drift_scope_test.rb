@@ -152,6 +152,15 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
     end
   end
 
+  should "cut the parent outside the plan from a covered unit's creation, and keep one inside" do
+    @base = @base.with(scope_ids: [ @engineering, "ledger" ])
+    beneath = ->(unit_id, parent_id) { change(:unit_created, 5, person_id: nil, unit_id:, after: { "parent_id" => parent_id, "name" => "Ledger" }) }
+    kept = cuts(beneath.call("ledger", @sales), beneath.call("field", @engineering), parents: { @sales => nil })
+
+    assert_equal [ [ "ledger", nil, [ "after" ] ], [ "field", @engineering, [] ] ],
+                 kept.map { [ it.change.unit_id, it.change.after["parent_id"], it.outside ] }
+  end
+
   should "not cover a unit created under the plan and moved out before the window's end" do
     scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
     created = change(:unit_created, 5, person_id: nil, unit_id: "platform", after: { "parent_id" => @engineering })

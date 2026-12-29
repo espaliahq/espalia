@@ -265,7 +265,7 @@ class TeamPlanning::DriftScope
     entering = %i[unit_created unit_moved].include?(change.kind) && covered_unit?(change.after&.dig("parent_id"))
     return unseen(change, change.unit_id) unless covered_unit?(change.unit_id) || entering
 
-    return shown(change, change.unit_id) if change.kind == :unit_created
+    return created(change) if change.kind == :unit_created
 
     case change.kind
     when :unit_renamed, :unit_kind_changed
@@ -279,6 +279,17 @@ class TeamPlanning::DriftScope
     when :owner_added, :owner_removed
       nameable?(change.person_id) ? Cut.new(change:, outside: []) : Cut.new(change: change.with(person_id: nil), outside: [ "person_id" ])
     else Cut.new(change:, outside: [])
+    end
+  end
+
+  # A unit the plan covers may be created beneath one it doesn't, as a scope
+  # root can be.
+  def created(change)
+    parent_id = change.after&.dig("parent_id")
+    shown(change, change.unit_id).then do |cut|
+      next cut if parent_id.nil? || covered_unit?(parent_id)
+
+      Cut.new(change: change.with(after: change.after.merge("parent_id" => nil)), outside: [ "after" ])
     end
   end
 

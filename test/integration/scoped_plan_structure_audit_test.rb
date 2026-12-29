@@ -224,6 +224,18 @@ class ScopedPlanStructureAuditTest < ActiveSupport::TestCase
       call(Operations::OrgGraph::MoveUnit, unit_id: @core, parent_id: @sales, conversion: { @group => @territory, @pod => @region })
     end
 
+    should "hide the parent outside the plan from the creation of a unit it covers (#524)" do
+      created = walk("team_planning_step_outcome" => "This step isn't closed").compact
+                .select { |_tool, json| json.include?('"kind":"unit_created"') }
+      assert_includes created.keys, "team_planning_drift"
+
+      created.each do |tool, json|
+        items = JSON.parse(json).then { it["drift"] || it }.fetch("changes").select { it["kind"] == "unit_created" && it["unit_id"] == @ledger }
+        assert_equal [ [ nil, [ "after" ] ] ], items.map { [ it.dig("after", "parent_id"), it["outside"] ] }, tool
+        assert_not_includes items.to_json, @core, tool
+      end
+    end
+
     should "count the unit it carried, and name neither the mover nor either structure" do
       crossing = walk("team_planning_step_outcome" => "This step isn't closed").compact
                  .select { |_tool, json| json.include?('"kind":"moved_between_structures"') }
