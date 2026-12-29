@@ -470,25 +470,20 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
     other_root = SecureRandom.uuid_v7
     units = [ unit(ROOT, nil), unit(LIVE, RETIRED), unit(other_root, GONE) ]
 
-    assert_equal [ "Its parent is a retired unit" ], reasons(map(units:, scope_ids: [ LIVE, other_root, RETIRED ]))
+    assert_equal [ "Its parent is a retired unit" ], reasons(map(units:, scope_ids: [ LIVE, other_root, RETIRED ], org_unit_levels: { GONE => LEVEL }))
   end
 
-  should "mark a scoped plan's root once the covered unit the plan put it under leaves the scenario" do
-    covered_gone, outside = SecureRandom.uuid_v7, SecureRandom.uuid_v7
-    units = [ unit(ROOT, nil), unit(LIVE, covered_gone) ]
-    scoped = map(units:, retired_units: [], scope_ids: [ LIVE ], cut_unit_ids: Set[outside])
+  should "mark a scoped plan's root once a unit the plan made for it leaves the scenario" do
+    scoped = map(units: [ unit(ROOT, nil), unit(LIVE, SecureRandom.uuid_v7) ], retired_units: [], scope_ids: [ LIVE ])
 
-    assert_equal [ "Its parent is a unit no longer in this scenario" ],
-                 TeamPlanning::Attention.new(scoped, {}, base_parents: { LIVE => outside }).call.map(&:reason)
+    assert_equal [ "Its parent is a unit no longer in this scenario" ], reasons(scoped)
   end
 
-  should "never judge a scoped plan's root under its baseline parent, though the Org Graph no longer has it, nor under another outside unit" do
-    gone_outside, other_outside = SecureRandom.uuid_v7, SecureRandom.uuid_v7
-    kept = map(units: [ unit(ROOT, nil), unit(LIVE, gone_outside) ], retired_units: [], scope_ids: [ LIVE ])
-    moved = map(units: [ unit(ROOT, nil), unit(LIVE, other_outside) ], retired_units: [], scope_ids: [ LIVE ], cut_unit_ids: Set[other_outside])
+  should "never judge a scoped plan's root under a unit the Org Graph holds or retired, as it may be outside the plan" do
+    outside = SecureRandom.uuid_v7
+    scoped = map(units: [ unit(ROOT, nil), unit(LIVE, outside) ], retired_units: [], scope_ids: [ LIVE ], org_unit_levels: { outside => LEVEL })
 
-    assert_empty TeamPlanning::Attention.new(kept, {}, base_parents: { LIVE => gone_outside }).call
-    assert_empty TeamPlanning::Attention.new(moved, {}, base_parents: { LIVE => gone_outside }).call
+    assert_empty reasons(scoped)
   end
 
   should "tell a retired unit from one no longer in the scenario" do
