@@ -445,7 +445,8 @@ class OrgGraph::ChangeBackHandler
 
   # A creation changes back with the rest of its request, and only while nothing else has changed the unit.
   def ensure_creation_reversible!(creation, retirements, entries, apart_from:, named_day:)
-    if !apart_from && OrgUnitActivity.caused_by(creation.cause_id).where.not(event_id: creation.event_id).reject { changed_back_still?(it) }.any?
+    own = held_creation?(creation) ? created_kinds(creation).map(&:event_id) : []
+    if !apart_from && OrgUnitActivity.caused_by(creation.cause_id).where.not(event_id: [ creation.event_id, *own ]).reject { changed_back_still?(it) }.any?
       raise whole_refusal(creation.cause_id, WHOLE_CREATION)
     end
     name = unit_name(unit_for(creation.unit_id))

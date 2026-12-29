@@ -153,6 +153,24 @@ class OrgGraph::CreateHeldAcrossChangeBackTest < ActiveSupport::TestCase
     assert structure.unit(fold).never_live
   end
 
+  should "change the creation back on its own once the rest of its request has been" do
+    request = OrgGraph::StructureCommandHandler.new(actor: @context, cause_id: "request-1")
+    fold = SecureRandom.uuid_v7
+    as_tenant do
+      request.create_unit(fold, "Fold", level_id: @group, parent_id: @payments, effective_on: @today + 2, withdrawn_level_id: @squad)
+      request.rename_unit(fold, "Folded", effective_on: @today + 4)
+    end
+    rows = as_tenant { OrgUnitActivity.caused_by("request-1").to_a }
+    as_tenant { handler.change_back(rows.find { it.event_type == "UnitRenamed" }) }
+    creation = rows.find { it.event_type == "UnitCreated" }.reload
+
+    assert_nil as_tenant { handler.refusal(creation) }
+    as_tenant { handler.change_back(creation) }
+
+    assert structure.unit(fold).never_live
+    assert as_tenant { OrgUnitActivity.caused_by("request-1").map(&:reload) }.all?(&:changed_back?)
+  end
+
   should "refuse a named date when the same request changed the unit later" do
     request = OrgGraph::StructureCommandHandler.new(actor: @context, cause_id: "request-1")
     fold = SecureRandom.uuid_v7
