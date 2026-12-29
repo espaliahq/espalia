@@ -33,6 +33,7 @@ class LetDismissedSuggestionsShareACellTest < ActiveSupport::TestCase
     assert_equal [ dismissed, pending ].sort, rows.map(&:first).sort
     assert_nothing_raised { insert_suggestion(@dismissed_cell, status: "dismissed", decided_at: 1.hour.ago) }
     assert_raises(ActiveRecord::RecordNotUnique) { insert_suggestion(@open_cell) }
+    assert_includes index_names, LetDismissedSuggestionsShareACell::LOOKUP_INDEX
   end
 
   should "roll back to one row a cell, keeping the earliest dismissal" do
@@ -72,6 +73,8 @@ class LetDismissedSuggestionsShareACellTest < ActiveSupport::TestCase
     } ])
     id
   end
+
+  def index_names = EvidencePlacementSuggestion.connection.indexes(:evidence_placement_suggestions).map(&:name)
 
   def rows = EvidencePlacementSuggestion.unscoped.where(tenant_id: @tenant.id).pluck(:id, :status)
 end

@@ -328,6 +328,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_124512) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "provider", null: false
+    t.index ["evidence_id", "capability_stable_id", "level_ordinal"], name: "idx_evidence_placement_suggestions_by_cell"
     t.index ["evidence_id", "capability_stable_id", "level_ordinal"], name: "idx_evidence_placement_suggestions_open_cell", unique: true, where: "((status)::text <> 'dismissed'::text)"
     t.index ["person_id", "framework_id", "status"], name: "idx_evidence_placement_suggestions_person"
     t.index ["tenant_id"], name: "index_evidence_placement_suggestions_on_tenant_id"

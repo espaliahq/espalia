@@ -10,10 +10,13 @@ class LetDismissedSuggestionsShareACell < ActiveRecord::Migration[8.1]
   CELL = %i[evidence_id capability_stable_id level_ordinal].freeze
   OLD_INDEX = "idx_evidence_placement_suggestions_cell"
   NEW_INDEX = "idx_evidence_placement_suggestions_open_cell"
+  # Dismissed rows are read by item, which the partial index can't serve.
+  LOOKUP_INDEX = "idx_evidence_placement_suggestions_by_cell"
 
   def up
     add_index :evidence_placement_suggestions, CELL, unique: true, where: "status <> 'dismissed'", name: NEW_INDEX,
                                                      if_not_exists: true
+    add_index :evidence_placement_suggestions, CELL, name: LOOKUP_INDEX, if_not_exists: true
     remove_index :evidence_placement_suggestions, name: OLD_INDEX, if_exists: true
   end
 
@@ -36,6 +39,7 @@ class LetDismissedSuggestionsShareACell < ActiveRecord::Migration[8.1]
       SQL
       add_index :evidence_placement_suggestions, CELL, unique: true, name: OLD_INDEX, if_not_exists: true
       remove_index :evidence_placement_suggestions, name: NEW_INDEX, if_exists: true
+      remove_index :evidence_placement_suggestions, name: LOOKUP_INDEX, if_exists: true
     end
   end
 end
