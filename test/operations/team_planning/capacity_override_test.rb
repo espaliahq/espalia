@@ -166,4 +166,15 @@ class Operations::TeamPlanning::CapacityOverrideTest < ActiveSupport::TestCase
     end
     assert_nil place_of_ada[:calculated]
   end
+
+  should "refuse both places or neither before it looks at the plan, restating only what was sent" do
+    other = create(:tenant)
+    outsider = as_tenant(other) { create(:tenant_user, tenant: other, role: :admin, person: create(:person, tenant: other)) }
+    [ [ @editor, @tenant ], [ outsider, other ] ].each do |as, tenant|
+      assert_equal "An override is for a position or a unit, not both",
+                   refusal(as:, tenant:, person_id: @ada.id, unit_id: @unit_id, position_id: SecureRandom.uuid_v7, amount: "1")
+      assert_equal "give one of: position_id, unit_id", refusal(as:, tenant:, person_id: @ada.id, amount: "1")
+      assert_match "position_id", refusal(as:, tenant:, person_id: @ada.id, position_id: "", amount: "1")
+    end
+  end
 end
