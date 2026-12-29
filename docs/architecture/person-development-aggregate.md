@@ -148,6 +148,9 @@ Evidence and feedback:
     ← A FrameworkVersionMigrated moves suggestions onto the survivor; where
       the item already has one at the survivor's cell, SuggestionCollision
       picks the one that stays, and a dismissal wins over an open one.
+      An archived mapping removes the link and leaves the item active and
+      unplaced, its origin still the retired cell; the projection no longer
+      withdraws it, and StrandedEvidenceSuggester asks where it goes now.
     ← already_held marks a suggestion recorded from the table the release
       before wrote directly ([#539](https://github.com/espaliahq/espalia/issues/539)
       c3). status, decided_by_id (a person_id) and decided_at appear only

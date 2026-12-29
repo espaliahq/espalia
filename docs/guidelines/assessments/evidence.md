@@ -184,6 +184,15 @@ shared by web, MCP and Slack:
   feedback, not yet placed on a capability"), never in a cell and never in a
   score. The first placement becomes the item's origin cell, so the feed,
   the hub and the reporting joins read a placed-later item like any other.
+  A publish can also leave an item unplaced: when it archives the capability
+  holding an item's last link, the link goes and the item stays, keeping the
+  retired cell as its origin (`EvidenceItem#stranded?`, `.stranded`). Only a
+  publish removes a placed item's last link, which is how a stranded item is
+  told apart from one recorded unplaced. It waits on Feedback to place like
+  any unplaced item; the hub row and the MCP evidence list name the retired
+  capability, and recent activity marks it retired. A split capability still
+  withdraws such items until
+  [#1281](https://github.com/espaliahq/espalia/issues/1281).
   The last-link rule protects a *placed* item only: an unplaced item
   has nothing to remove, and its first link puts it under the rule. The
   aggregate refuses half a cell, a valence with no cell, and additional
@@ -419,6 +428,17 @@ Rules, all deliberate:
   for the next backfill. `TENANT=<slug>` narrows it. Each item is one run:
   one model call, more only when the provider rate-limits or fails and the
   job retries.
+- **A publish asks about what it stranded.** The async handler
+  `StrandedEvidenceSuggester` runs on `FrameworkVersionMigrated`, after the
+  publish commits, and asks `Evidence::SuggestPlacementsJob` about each item
+  an `archived` mapping stranded, twenty a minute across the publish. It
+  picks items as the self feedback backfill does (human-written, someone
+  not forgotten, no pending or decided suggestion, not yet answered), so
+  handling a publish twice asks once. Like `PlacementSuggester` it is never
+  a projection. `bin/rails evidence:suggestions:backfill_stranded`
+  (`Evidence::StrandedFeedbackBackfill`) covers items publishes stranded
+  before this handler existed, with the same dry run, `CONFIRM=1`, `TENANT`
+  and `PER_MINUTE`.
 - **The model can only answer with cells that exist.**
   `Evidence::PlacementPrompt` takes the recipient's role cells from
   `FrameworkCellOptions#expectation_map` at their level and one either side,
