@@ -47,10 +47,11 @@ class SignalTimeline
   def report
     page_events = @read_page_events.call
     ruby_marks = @marks + server_marks
+    origin = @marks.first&.first
     lines = if @page_offset
-              ordered(ruby_marks + page_marks(page_events))
+              ordered(ruby_marks + page_marks(page_events), origin)
     else
-              ordered(ruby_marks) + [ "  page events, on the page's own clock:" ] + ordered(page_marks(page_events))
+              ordered(ruby_marks, origin) + [ "  page events, on the page's own clock:" ] + ordered(page_marks(page_events))
     end
     lines << "  (no page events: the page fully reloaded after the click)" if page_events.nil?
     lines << "  (no page events: the page could not be read)" if page_events == :unavailable
@@ -61,8 +62,10 @@ class SignalTimeline
   private
 
   # Ties keep the order each side recorded them in; sort_by alone is unstable.
-  def ordered(events)
-    start = events.map(&:first).min
+  # Times count from origin, the click, so a request already running shows
+  # as negative; with no origin, from the earliest event.
+  def ordered(events, origin = nil)
+    start = origin || events.map(&:first).min
     events.each_with_index.sort_by { |(at, _), i| [ at, i ] }.map { |(at, what), _| format("  %+7dms %s", at - start, what) }
   end
 
