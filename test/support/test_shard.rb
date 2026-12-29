@@ -4,7 +4,7 @@ require "zlib"
 
 # Runs one slice of the suite when TEST_SHARD is "index/total", so CI can spread
 # a suite across jobs. The index counts from 0, as GitHub's strategy.job-index
-# does. It splits by test, not by file: two files hold a fifth of the system suite.
+# does. It splits by test, not by file: two files hold over a tenth of the system suite.
 module TestShard
   FORMAT = %r{\A(\d+)/(\d+)\z}
 

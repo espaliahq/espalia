@@ -1026,6 +1026,21 @@ the page renders against the old `app/assets/builds/tailwind.css`. Text
 assertions still pass; only a screenshot shows it, and an SVG with no fill
 class paints solid black.
 
+## Reproducing One CI Shard: `TEST_SHARD`
+
+**CI splits the unit and system suites by test, not by file, across the
+`test-shard` and `system-test-shard` matrices.** Each job sets
+`TEST_SHARD=index/total`, counting from 0, and runs only its share of every
+class (`test/support/test_shard.rb`). A test that fails only on CI may depend
+on what ran before it in the same process, so rerun the whole shard with the
+value and seed from the failing job's log, on as many workers as CI used:
+
+```bash
+SYSTEM_TEST_WORKERS=1 TEST_SHARD=3/8 bin/rails test:system --seed 12345
+```
+
+An index outside the total raises rather than running nothing.
+
 ## A `def` Inside a `context` Block Is Invisible to `should`
 
 Shoulda's `should` blocks are `instance_exec`'d against the test instance, but
