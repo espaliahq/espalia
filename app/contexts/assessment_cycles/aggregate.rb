@@ -42,7 +42,7 @@ class AssessmentCycles::Aggregate
   # @param planned_end_at [String, Date, nil] soft target completion date
   # @raise [RuntimeError] if already defined or invalid cycle_type
   def define(cycle_id, framework_id, name, cycle_type, framework_version, defined_by: nil, planned_end_at: nil)
-    raise DomainRefusal, "Cycle already defined" unless @status == :new
+    raise InvariantBroken, "Cycle already defined" unless @status == :new
     raise DomainRefusal, "Invalid cycle type: #{cycle_type}" unless CYCLE_TYPES.include?(cycle_type)
 
     apply(AssessmentCycles::Events::CycleDefined.new(data: {

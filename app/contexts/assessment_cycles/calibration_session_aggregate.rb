@@ -62,7 +62,7 @@ class AssessmentCycles::CalibrationSessionAggregate
   #   seeded population intersects the raters
   def define(session_id, cycle_id, framework_id, name, framework_version,
              facilitator_id:, participant_ids: [], calibrant_person_ids: [], defined_by: nil)
-    raise DomainRefusal, "Session already defined" unless @status == :new
+    raise InvariantBroken, "Session already defined" unless @status == :new
     raise DomainRefusal, "Name can't be blank" if name.to_s.strip.empty?
     raise DomainRefusal, "Facilitator is required" if facilitator_id.to_s.strip.empty?
     raise DomainRefusal, "Cycle is required" if cycle_id.to_s.strip.empty?

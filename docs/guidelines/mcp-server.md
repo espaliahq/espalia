@@ -644,7 +644,10 @@ Two rules for any complex param:
   it into a `ParameterError`, so the refusal's own reason reaches the client as
   -32602. A bare `raise "..."` in an aggregate is a `RuntimeError` and reaches
   the client as -32603. `test/contexts/domain_refusal_test.rb` fails one in any
-  aggregate or command handler; org_graph is exempt until it is converted.
+  aggregate or command handler; org_graph is exempt until it is converted. A
+  check no caller's input can trip, such as a new record's own server-made id
+  already being taken, raises `InvariantBroken`: a server bug stays -32603 and
+  is reported.
 
 ### 14. The CLI parity test must pass `--strict-mcp-config`
 

@@ -468,7 +468,7 @@ class PersonDevelopment::Aggregate
   #   guard is defense-in-depth rather than the primary gate)
   def migrate_framework_version(framework_id, old_version, new_version, mappings)
     ensure_assigned!
-    raise DomainRefusal, "Framework_id #{framework_id} does not match assignment" unless @framework_id == framework_id
+    raise InvariantBroken, "Framework_id #{framework_id} does not match assignment" unless @framework_id == framework_id
     return if @last_migrated_to_version && @last_migrated_to_version >= new_version
     raise DomainRefusal, "Cannot migrate a completed assessment cycle" if home_alignment_completed?
 
@@ -509,7 +509,7 @@ class PersonDevelopment::Aggregate
     # Internal backstop only — AssessmentCycles::Aggregate#unenroll already
     # rejects the reserved reason at the user-facing boundary, so this can
     # only fire for a stale in-code caller still wiring closure to leave.
-    raise DomainRefusal, "Use conclude_cycle for cycle closure" if reason.to_s == "cycle_closed"
+    raise InvariantBroken, "Use conclude_cycle for cycle closure" if reason.to_s == "cycle_closed"
     ensure_in_cycle!(cycle_id)
 
     apply(PersonDevelopment::Events::LeftAssessmentCycle.new(data: {
@@ -1627,7 +1627,7 @@ class PersonDevelopment::Aggregate
   def ensure_in_cycle!(expected_cycle_id)
     ensure_assigned!
     raise DomainRefusal, "Not currently in an assessment cycle" if @current_cycle_id.nil?
-    raise DomainRefusal, "Cycle ID does not match current cycle" unless @current_cycle_id == expected_cycle_id
+    raise InvariantBroken, "Cycle ID does not match current cycle" unless @current_cycle_id == expected_cycle_id
   end
 
   # A self or manager rating is frozen once any alignment started this cycle
