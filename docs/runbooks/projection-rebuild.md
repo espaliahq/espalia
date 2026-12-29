@@ -176,7 +176,7 @@ Zero means nothing to do. Otherwise rebuild once more on the new release, in a q
 
 #### Recorded: `person_development/evidence_collection` v4 (evidence on an archived capability stays, waiting to be placed, [#616](https://github.com/espaliahq/espalia/issues/616))
 
-Path A: `REBUILD_ON_DEPLOY=person_development/evidence_collection`, removed once the deploy is live. No migration. Before v4, a publish that archived the capability holding an item's last link withdrew the item as orphaned. Now the item stays active with no link, so it is unplaced, and its origin columns still name the retired cell. The rebuild brings back every item withdrawn that way: each shows again on its person's Feedback to place list on the hub and in the assessment's unplaced notice. An item a split left with no link is still withdrawn. Nothing else changes.
+Path A: `REBUILD_ON_DEPLOY=person_development/evidence_collection`, removed once the deploy is live. No migration. Before v4, a publish that archived the capability holding an item's last link withdrew the item as orphaned. Now the item stays active with no link, so it is unplaced, and its origin columns name the retired cell until its next placement, which becomes the origin. The rebuild brings back every item withdrawn that way: each shows again on its person's Feedback to place list on the hub and in the assessment's unplaced notice. An item a split left with no link is still withdrawn. Nothing else changes.
 
 **Once the stamp moves, roll forward, not back,** as for every bump above.
 

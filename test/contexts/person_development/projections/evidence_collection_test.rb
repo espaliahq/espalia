@@ -496,9 +496,11 @@ class PersonDevelopment::Projections::EvidenceCollectionTest < ActiveSupport::Te
       ActsAsTenant.with_tenant(@tenant) do
         item = EvidenceItem.find(@ev_id)
         assert_not item.stranded?
+        assert_equal [ @to_stable_id, 2 ], [ item.capability_stable_id, item.level_ordinal ], "the new cell becomes the origin"
         assert_equal [ [ @to_stable_id, 2 ] ], EvidenceLink.active.where(evidence_id: @ev_id).pluck(:capability_stable_id, :level_ordinal)
-        assert_equal "removed", EvidenceLink.find_by(evidence_id: @ev_id, capability_stable_id: @from_stable_id).link_status,
-          "the retired link stays as history"
+        assert_equal [ [ @from_stable_id, 3, "framework_migration_archived" ] ],
+          item.evidence_links.archived_by_publish.pluck(:capability_stable_id, :level_ordinal, :removal_reason),
+          "the retired cell stays readable on its removed link"
       end
     end
 

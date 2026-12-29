@@ -89,8 +89,8 @@ class PersonDevelopment::Projections::EvidenceCollection
   # is a self-mapping; `archived`/`split` remove the matching link rows (the
   # underlying capability is gone, so the evidence has nowhere to live
   # there). An item an `archived` mapping leaves with no active link stays
-  # active and unplaced, waiting for a new placement: it is history, and its
-  # origin columns still name the retired cell. One only a `split` leaves
+  # active and unplaced, waiting for a new placement, which becomes its
+  # origin (`adopt_origin`). One only a `split` leaves
   # with none is withdrawn. `new` is a no-op (no predecessor evidence).
   def handle_framework_version_migrated(event)
     person_id = event.metadata[:person_id]
@@ -254,20 +254,22 @@ class PersonDevelopment::Projections::EvidenceCollection
   end
 
   def handle_link_added(event)
+    unplaced = !EvidenceLink.active.exists?(evidence_id: event.data[:evidence_id])
     upsert_link(event, event.data[:capability_stable_id], event.data[:level_ordinal],
                 linked_by_id: event.data[:linked_by_id], valence: event.data[:valence])
-    adopt_origin_from_first_placement(event)
+    adopt_origin(event) if unplaced
   end
 
-  # An item recorded unplaced has no origin; its first placement becomes it,
-  # so every reader anchored on the origin columns (the feed, the hub, the
-  # reporting joins) sees the cell the item now lives in. It also moves the item's
-  # `updated_at`: the exchange feed pages on it and the record's `source_url`
-  # names this cell. Deterministic on
-  # replay: the first EvidenceLinkAdded after an origin-less EvidenceRecorded
-  # always wins.
-  def adopt_origin_from_first_placement(event)
-    EvidenceItem.where(id: event.data[:evidence_id], capability_stable_id: nil)
+  # An unplaced item's next placement becomes its origin: one recorded
+  # unplaced has none, and one a publish stranded still names the retired cell,
+  # which stays on its removed link as history. Every reader anchored on the
+  # origin columns (the feed, the hub, the reporting joins) then sees the cell
+  # the item now lives in. It also moves the item's `updated_at`: the exchange
+  # feed pages on it and the record's `source_url` names this cell.
+  # Deterministic on replay: the first EvidenceLinkAdded while no link is
+  # active always wins.
+  def adopt_origin(event)
+    EvidenceItem.where(id: event.data[:evidence_id])
       .update_all(capability_stable_id: event.data[:capability_stable_id], level_ordinal: event.data[:level_ordinal],
                   updated_at: Time.current)
   end

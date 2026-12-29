@@ -112,7 +112,7 @@ class Operations::Assessments::EvidenceSuggestionOperationsTest < ActiveSupport:
         assert_not_includes Assessments::FeedbackToPlace.new(@morgan).items("team").map(&:id), stranded.id
         assert_equal [ [ @ownership.stable_id, "removed" ], [ @collaboration.stable_id, "active" ] ],
           EvidenceLink.where(evidence_id: stranded.id).order(:created_at).pluck(:capability_stable_id, :link_status)
-        assert_equal @ownership.stable_id, stranded.capability_stable_id
+        assert_equal @collaboration.stable_id, stranded.capability_stable_id, "the new cell becomes the origin"
       end
     end
 

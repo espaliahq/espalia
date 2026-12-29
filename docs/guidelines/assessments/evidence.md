@@ -187,9 +187,9 @@ shared by web, MCP and Slack:
   A publish can also leave an item unplaced: when it archives the capability
   holding an item's last link, the link goes and the item stays
   (`EvidenceItem#stranded?`, `.stranded`: unplaced, with a link removed as
-  `framework_migration_archived`). The removed link names the retired cell.
-  It waits on Feedback to place like
-  any unplaced item; the hub row and the MCP evidence list name the retired
+  `framework_migration_archived`). The removed link names the retired cell,
+  and the next placement becomes the item's origin, as for one recorded
+  unplaced. It waits on Feedback to place like any unplaced item; the hub row and the MCP evidence list name the retired
   capability, and recent activity marks it retired. A split capability still
   withdraws such items until
   [#1281](https://github.com/espaliahq/espalia/issues/1281).
