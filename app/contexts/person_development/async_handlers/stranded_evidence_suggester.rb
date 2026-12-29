@@ -82,11 +82,19 @@ class PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggester < ApplicationJ
 
     ActsAsTenant.with_tenant(tenant) do
       ids = self.class.waiting(stranded_by(event, archived))
-      ids.each { |id| Evidence::SuggestPlacementsJob.request_run(id, wait: wait_for(event)) }
+      ids.each { |id| request_run(id, event) }
     end
   end
 
   private
+
+  # One item the queue refused is reported, and the rest are still asked about;
+  # the stranded backfill finds it again.
+  def request_run(id, event)
+    Evidence::SuggestPlacementsJob.request_run(id, wait: wait_for(event))
+  rescue *ENQUEUE_ERRORS => e
+    Rails.error.report(e, handled: true, context: { evidence_id: id, job: Evidence::SuggestPlacementsJob.name })
+  end
 
   def stranded_by(event, archived)
     links = EvidenceLink.for_person(event.metadata[:person_id]).for_framework(event.data[:framework_id])
