@@ -219,6 +219,16 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     assert_raises(RuntimeError, match: "A change to someone's membership of Payments on 2026-02-01 replaced this") { change_back(latest(@platform)) }
   end
 
+  should "send a grant to the Org Graph settings a tenant admin keeps, not change it back (#784)" do
+    as_tenant do
+      account = create(:tenant_user, tenant: @tenant, person: @ada)
+      AccountGrants::CommandHandler.new.add(:org_graph_editor, account, added_by_id: @lead.id, effective_on: Date.new(2026, 2, 1))
+    end
+    grant = as_tenant { OrgUnitActivity.for_organisation.first }
+
+    assert_raises(RuntimeError, match: "A tenant admin changes who may edit the Org Graph in Org Graph settings") { change_back(grant) }
+  end
+
   should "say a rename was already changed back before naming the unit's retirement since (#784)" do
     as_tenant { @structure.rename_unit(@platform, "Ledger", effective_on: "2026-01-10") }
     rename = latest(@platform)

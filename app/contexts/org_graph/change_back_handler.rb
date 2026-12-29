@@ -22,7 +22,7 @@ class OrgGraph::ChangeBackHandler
   WHOLE_MOVE = "This came with a move between structures, so change the whole change back"
   WHOLE_RETIREMENT = "This came with a unit's retirement, so change the whole change back"
   WHOLE_CREATION = "This created the unit along with other changes, so change the whole change back"
-  GRANT = "Who may edit the Org Graph changes in its settings, not here"
+  GRANT = "A tenant admin changes who may edit the Org Graph in Org Graph settings, not here"
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
   REPLACED = " replaced this; change that back first"
