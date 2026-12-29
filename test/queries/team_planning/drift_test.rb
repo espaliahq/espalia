@@ -223,6 +223,25 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
     assert_not_includes report.names.keys, desk
   end
 
+  should "not name a unit the plan covers today once a change after today moves it out and renames it" do
+    hub = SecureRandom.uuid_v7
+    scoped = SecureRandom.uuid_v7
+    admin = OrgGraph::StructureCommandHandler.new(actor: context_for(@planner))
+    as_tenant do
+      admin.set_kind_parents(@squads, parent_ids: [ @squads ], top: true, effective_on: "2026-01-01")
+      admin.create_unit(hub, "Hub", level_id: @squads, parent_id: @payments, effective_on: "2026-01-01")
+      handler.create_plan(scoped, name: "Payments next year", base_on: BASE_ON, unit_ids: [ @payments ])
+    end
+    on(Time.utc(2026, 3, 5, 9)) do
+      admin.move_unit(hub, @platform, effective_on: "2026-04-20")
+      admin.rename_unit(hub, "Ledger Ops", effective_on: "2026-04-25")
+    end
+    report = as_tenant { TeamPlanning::Drift.new(context: context_for(@planner), plan: TeamPlanningPlan.find(scoped), today: Date.new(2026, 4, 1)).call }
+
+    assert_equal [ [ :unit_moved, hub ] ], report.changes.map { [ it.change.kind, it.change.unit_id ] }
+    assert_not_includes report.names.keys, hub
+  end
+
   context "a structure declared and withdrawn since the base" do
     setup do
       @cards, @wallet = Array.new(2) { SecureRandom.uuid_v7 }

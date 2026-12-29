@@ -33,7 +33,8 @@
 # A unit is named only if the plan covers it at the window's end: today's name
 # of one that has left may have been set while it was outside. One created
 # after the window's end is judged by where the last change leaves it and the
-# units above it, and is never named once renamed while outside.
+# units above it. Neither is named once renamed outside the plan after the
+# window's end, since the name drift shows is the latest.
 class TeamPlanning::DriftScope
   PERSON_KINDS = %i[joined left fact_changed].freeze
   MEMBERSHIP_KINDS = %i[membership_started membership_ended membership_changed moved].freeze
@@ -63,6 +64,7 @@ class TeamPlanning::DriftScope
     @parents = parents.merge([ base, *maps ].flat_map { it.units + it.retired_units }.to_h { [ it.id, it.parent_id ] })
     @shown = based | @pinned | base.known_unit_ids | @roots
     @unseen = Set.new
+    @unseen_later = Set.new
     @known = Set.new
     @settled = nil
   end
@@ -96,12 +98,13 @@ class TeamPlanning::DriftScope
 
   # @param unit_id [String]
   # @return [Boolean] whether the plan covers the unit at the window's end, once {#call} has walked it; a unit created
-  #   after that end is covered when the last change leaves it, and every unit above it, under the plan, unless it
-  #   was renamed while outside
+  #   after that end is covered when the last change leaves it, and every unit above it, under the plan. Neither is,
+  #   once renamed outside the plan after that end, since the name it is given is the latest
   def covers_unit?(unit_id)
+    return false if renamed_outside_later?(unit_id)
     return covered_unit?(unit_id, @settled || @parents) unless @settled && !@settled.key?(unit_id)
 
-    covered_unit?(unit_id) && !@unseen.include?([ unit_id, :unit_renamed, nil ])
+    covered_unit?(unit_id)
   end
 
   private
@@ -148,7 +151,7 @@ class TeamPlanning::DriftScope
   def note(change)
     subject_id, inside = UNIT_KINDS.include?(change.kind) ? [ change.unit_id, covered_unit?(change.unit_id) ] : [ change.person_id, covered?(change.person_id) ]
     key = marker(change, subject_id)
-    return @unseen << key unless inside
+    return unseen_key(key) unless inside
 
     @unseen.delete(key)
     @known << key
@@ -221,8 +224,18 @@ class TeamPlanning::DriftScope
   # window or during it, is data about something outside, so the next change
   # to it once covered drops it as `before`.
   def unseen(change, subject_id)
-    @unseen << marker(change, subject_id) unless change.withdrawn
+    unseen_key(marker(change, subject_id)) unless change.withdrawn
     nil
+  end
+
+  def unseen_key(key)
+    @unseen << key
+    @unseen_later << key if @settled
+  end
+
+  def renamed_outside_later?(unit_id)
+    key = [ unit_id, :unit_renamed, nil ]
+    @unseen_later.include?(key) && @unseen.include?(key)
   end
 
   def seen?(change, subject_id)

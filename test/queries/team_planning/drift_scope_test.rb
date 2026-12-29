@@ -187,6 +187,17 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
                  kept.map { [ it.change.unit_id, it.change.after["parent_id"], it.outside ] }
   end
 
+  should "still cover a unit the plan covers today that was renamed outside before today and brought back" do
+    @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("field", @engineering) ])
+    scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
+    out = change(:unit_moved, 3, person_id: nil, unit_id: "field", before: { "parent_id" => @engineering }, after: { "parent_id" => @sales })
+    renamed = change(:unit_renamed, 4, person_id: nil, unit_id: "field", before: { "name" => "Field" }, after: { "name" => "Sales Field" })
+    back = change(:unit_moved, 5, person_id: nil, unit_id: "field", before: { "parent_id" => @sales }, after: { "parent_id" => @engineering })
+    scope.call([ out, renamed, back ], through: Date.new(2026, 1, 10))
+
+    assert scope.covers_unit?("field")
+  end
+
   should "not cover a unit created under the plan and moved out before the window's end" do
     scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
     created = change(:unit_created, 5, person_id: nil, unit_id: "platform", after: { "parent_id" => @engineering })
