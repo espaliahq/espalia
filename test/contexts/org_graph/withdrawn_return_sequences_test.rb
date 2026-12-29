@@ -109,6 +109,19 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal [ day(-25), day(-25).iso8601 ], [ person.left_on, ends[@unit] ]
   end
 
+  should "hold a sync's backdated leaving to the return the sync recorded, their only one, so it withdraws nothing" do
+    start_sequence
+    in_tenant { append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601) }
+    assert attempt([ :sync_return, 0 ])
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: SYSTEM).sync_person(@person.id, provider: "espalia", effective_on: day(0).iso8601,
+                                                                          employment_status: "left", left_on: day(-100).iso8601)
+    end
+
+    assert_equal day(0), person.left_on
+    assert_empty person.instance_variable_get(:@withdrawn)
+  end
+
   should "still refuse a leaving before their start once a sync's return, their only one, cancelled the leaving ahead" do
     start_sequence
     in_tenant { append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601) }

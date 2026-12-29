@@ -795,7 +795,7 @@ class OrgGraph::PersonAggregate
   # @return [Boolean] whether it comes before that floor
   def before_return?(left_on)
     left_on = left_on.to_date
-    (standing_returned_on.present? && left_on < standing_returned_on) || (withdrawn_floor.present? && left_on < withdrawn_floor) ||
+    (returned_on.present? && left_on < returned_on) || (withdrawn_floor.present? && left_on < withdrawn_floor) ||
       restored_too_early?(left_on)
   end
 
