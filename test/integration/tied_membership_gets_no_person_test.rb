@@ -217,6 +217,15 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
 
         assert_nil @tied.reload.person_id
       end
+
+      should "refuse a collaborator role with the leaver's reason when its login's address names someone who has left" do
+        ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: @moved.email, status: "inactive") }
+
+        post tenant_user_collaborators_path(@tied), params: { collaborator: { framework_id: SecureRandom.uuid_v7, role: "editor" } }
+
+        assert_equal TenantUser::LEFT_ADDRESS, flash[:alert]
+        assert_nil @tied.reload.person_id
+      end
     end
   end
 

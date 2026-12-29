@@ -59,6 +59,8 @@ class TenantUser < ApplicationRecord
   NO_ONE_HERE = "This account belongs to someone who is no longer here, so it can't be changed."
   NO_PERSON_YET = "This account has no person here yet, so it can't hold framework roles. " \
                   "It gets one when it signs in, unless another account already holds the person with its email."
+  LEFT_ADDRESS = "The person whose email this account signs in with has left, so it can't sign in here. " \
+                 "Link it to someone here to let it back in."
   NO_PERSON_TIED = "This account has no person here yet, so it can't hold framework roles. " \
                    "It links to the person it stood for once their email matches the one it signs in with."
 
@@ -160,6 +162,7 @@ class TenantUser < ApplicationRecord
   # @return [String]
   def no_person_reason
     return NO_ONE_HERE if reload.refused_for_tie?
+    return LEFT_ADDRESS if left_address?
 
     tied_person_id ? NO_PERSON_TIED : NO_PERSON_YET
   end
@@ -175,9 +178,14 @@ class TenantUser < ApplicationRecord
     return :ended if TenantUser.unscoped.where(id:).where(Arel.sql(TIED_FOR_GOOD)).exists?
     return :refused if refused_for_tie?
 
-    return :left_address if TenantUser.unscoped.where(id:).where(Arel.sql(LEAVER_ADDRESS)).exists?
+    return :left_address if left_address?
 
     tied_person_id ? :tied : :waiting
+  end
+
+  # @return [Boolean] whether the login's address names someone who has left
+  def left_address?
+    TenantUser.unscoped.where(id:).where(Arel.sql(LEAVER_ADDRESS)).exists?
   end
 
   # @return [Boolean]

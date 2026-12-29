@@ -128,8 +128,7 @@ class Views::Tenant::Users::ShowView < Views::Base
     tied: TenantUser::NO_PERSON_TIED,
     refused: "This account stood for someone who has left, so it can't sign in here. " \
              "Link it to someone here to let it back in.",
-    left_address: "The person whose email this account signs in with has left, so it can't sign in here. " \
-                  "Link it to someone here to let it back in.",
+    left_address: TenantUser::LEFT_ADDRESS,
     ended: "This account stood for someone who was forgotten, so it can't be linked to anyone."
   }.freeze
 
