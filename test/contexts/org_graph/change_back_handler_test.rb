@@ -709,6 +709,11 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
           change_back(inverse_of(add), effective_on: "2026-03-01")
         }
       }
+      chains[:same_day] = lambda {
+        removal = owner_removal_in_request
+        change_back(removal)
+        change_back(inverse_of(removal))
+      }
       chains[:owner_deep] = lambda {
         chains[:owner].call
         change_back_group(new_cause { change_back_group("request-1") })
@@ -749,8 +754,8 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
       later = ->(first) { [ Date.new(2026, 2, 1), *(first..Date.new(2026, 3, 6)) ] }
       chains.each_key do |chain|
-        first = chain == :membership ? Date.new(2026, 3, 1) : Date.new(2026, 3, 2)
-        paths.each_key { |path| assert_equal later.(first), accepted[[ chain, path ]], "#{chain} #{path}" }
+        first = { membership: Date.new(2026, 3, 1), same_day: Date.new(2026, 2, 1) }.fetch(chain, Date.new(2026, 3, 2))
+        paths.each_key { |path| assert_equal later.(first).uniq, accepted[[ chain, path ]], "#{chain} #{path}" }
       end
     end
 
