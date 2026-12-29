@@ -41,6 +41,7 @@ class ApplicationNotifier < Noticed::Event
   def deliver(recipients = nil, **)
     self.class.transaction do
       super(OrgGraph::Forgetting.without_former_members(params[:tenant_id], recipients || evaluate_recipients), **)
+        .tap(&:signal_bells)
     end
   end
 
@@ -65,6 +66,7 @@ class ApplicationNotifier < Noticed::Event
       added = keep - event.notifications.where(recipient_type: "User").pluck(:recipient_id)
       event.notifications.insert_all!(added.map { { type: "#{event.class.name}::Notification", recipient_type: "User", recipient_id: it } }) if added.any?
       event.update!(params:, notifications_count: event.notifications.count)
+      event.signal_bells
     end
     event
   end
@@ -180,5 +182,13 @@ class ApplicationNotifier < Noticed::Event
     def labeled_excerpt(label, text)
       [ label.presence, quoted_excerpt(text) ].compact.join(" — ").presence
     end
+  end
+
+  # Signals each recipient's bell once every enclosing transaction commits,
+  # so a delivery that rolls back signals nobody.
+  #
+  # @return [void]
+  def signal_bells
+    ActiveRecord.after_all_transactions_commit { notifications.reload.each(&:signal_bell) }
   end
 end
