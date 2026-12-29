@@ -43,9 +43,10 @@ class TeamPlanning::CapacityModels::Units::Graph
     @role_ids_of = facts.role_ids_of
     @manager_role_ids = manager_role_ids.to_set
     @people = map.started_people.reject { map.gone_by_end?(it) }.index_by(&:id)
+    @waiting = map.people.reject { @people.key?(it.id) || map.gone_by_end?(it) }.index_by(&:id)
     @units = map.units.index_by(&:id)
     @positions = map.positions.index_by(&:id)
-    @replacing = map.backfills.select { |_, ids| ids.all? { @people.key?(it) } }
+    @replacing = map.backfills.select { |id, ids| ids.all? { @people.key?(it) } && @positions[id]&.fte.to_r <= ids.sum { @people[it].fte_or_one } }
     @lines = Hash.new { |hash, key| hash[key] = [] }
     @unmanaged = []
     route_lines
@@ -108,6 +109,7 @@ class TeamPlanning::CapacityModels::Units::Graph
   def manager_for(person)
     return seat_of(person.manager_position_id) unless person.manager_id
     return person.manager_id if @people.key?(person.manager_id)
+    return seat_of(@waiting[person.manager_id].memberships.filter_map(&:position_id).first) if @waiting.key?(person.manager_id)
 
     seat_of(@backfill_of[person.manager_id])
   end
@@ -125,8 +127,11 @@ class TeamPlanning::CapacityModels::Units::Graph
     backfills = leaving.filter_map { @backfill_of[it.id] }.uniq
     return seat_of(backfills.first, seen) if backfills.one?
 
-    position_id if leaving.empty? && @open.key?(position_id)
+    position_id if leaving.empty? && (@open.key?(position_id) || waiting_in?(position_id))
   end
+
+  # A seat held only by a hire who starts after the step is vacant for it.
+  def waiting_in?(position_id) = @occupants.fetch(position_id, []).any? { @waiting.key?(it.first.id) }
 
   # Whoever is in post by the step's last day, or has left it: a leaver
   # backfilled in their own seat among them, and a hire who hasn't started not.
@@ -135,9 +140,9 @@ class TeamPlanning::CapacityModels::Units::Graph
     placed + @people.values.select { it.backfill_id == position_id && it.memberships.any? { |membership| membership.position_id == position_id } }
   end
 
-  # While the leavers it replaces are in post, a backfill is their seat, not a
-  # second one: a line to it is a line to the one of them, it is no manager by
-  # role, and it counts against nobody.
+  # While the leavers it replaces are in post, a backfill no larger than their
+  # seats is theirs, not a second one: a line to it is a line to the one of
+  # them, it is no manager by role, and it counts against nobody.
   def replacing?(position_id) = @replacing.key?(position_id)
 
   def manager_ids
@@ -158,7 +163,7 @@ class TeamPlanning::CapacityModels::Units::Graph
     @map.positions.each do |position|
       next if !@open.key?(position.id) || replacing?(position.id) || manager?(position.id) != manager
 
-      above, note = nearest_manager(position.unit_id, except: [ position.id ])
+      above, note = nearest_manager(position.unit_id, except: [ position.id, *@map.backfills.fetch(position.id, []).select { @people.key?(it) } ])
       next @notes[position.id] = [ note ] unless above
       next if manages?(position.id, above)
 

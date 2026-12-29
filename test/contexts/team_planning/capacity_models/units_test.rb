@@ -407,6 +407,36 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
 
     assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "bf"
+
+    @units << unit("pod", "root")
+    @people.map! { %w[c d].include?(it.id) ? it.with(memberships: [ Baseline::Membership.new(unit_id: "pod", allocation: 1.0, role: nil) ]) : it }
+    @people << member("r", "pod", manager_id: "c")
+    @positions.map! { it.id == "bf" ? it.with(unit_id: "pod") : it }
+    alone = Units::Graph.new(map:, facts:, manager_role_ids: [])
+    assert_not_includes alone.span("c").map(&:id), "bf"
+  end
+
+  should "count a backfill larger than its leaver's seat as a vacancy, though never against them" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "squad").with(fte: 2)
+    @open["bf"] = 1r
+    @people.map! { it.id == "c" ? it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }) : it }
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_not_includes graph.span("c").map(&:id), "bf"
+    assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "bf"
+  end
+
+  should "send a line to a hire who starts after the step to the seat they will fill, vacant for it" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("lead", "squad").with(target_start: Date.new(2027, 7, 1))
+    @people << member("h", "squad", position_id: "lead").with(placeholder: "Engineer")
+    @people.map! { it.id == "d" ? member("d", "squad", manager_id: "h") : it }
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+    assert_includes graph.span("lead").map(&:id), "d"
+
+    @people.map! { it.id == "d" ? member("d", "squad", manager_position_id: "lead") : it }
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("lead").map(&:id), "d"
   end
 
   should "price a seat whose level resolves to none as nothing, with a reason" do
