@@ -93,6 +93,29 @@ class Operations::Assessments::EvidenceSuggestionOperationsTest < ActiveSupport:
       end
     end
 
+    should "place feedback a publish stranded, keeping the retired link as history" do
+      stranded = record_peer_feedback(placed_on: @ownership)
+      ActsAsTenant.with_tenant(@tenant) do
+        PersonDevelopment::CommandHandler.new.migrate_framework_version(@alex.id, @framework_id, 1, 2,
+          [ { from_stable_id: @ownership.stable_id, to_stable_id: nil, mapping_type: "archived", requires_reassessment: false } ])
+        assert_predicate stranded.reload, :stranded?
+        @stranded_suggestion = create(:evidence_placement_suggestion, tenant: @tenant, item: stranded,
+          capability_stable_id: @collaboration.stable_id, level_ordinal: 3, valence: "demonstrated", confidence: 0.7)
+        assert_includes Assessments::FeedbackToPlace.new(@morgan).items("team").map(&:id), stranded.id
+      end
+
+      run_op(Operations::Assessments::AcceptEvidenceSuggestion, as: @morgan, suggestion_id: @stranded_suggestion.id)
+
+      ActsAsTenant.with_tenant(@tenant) do
+        stranded.reload
+        assert_not_predicate stranded, :unplaced?
+        assert_not_includes Assessments::FeedbackToPlace.new(@morgan).items("team").map(&:id), stranded.id
+        assert_equal [ [ @ownership.stable_id, "removed" ], [ @collaboration.stable_id, "active" ] ],
+          EvidenceLink.where(evidence_id: stranded.id).order(:created_at).pluck(:capability_stable_id, :link_status)
+        assert_equal @ownership.stable_id, stranded.capability_stable_id
+      end
+    end
+
     should "refuse someone who may not place this feedback" do
       assert_raises(Pundit::NotAuthorizedError) do
         run_op(Operations::Assessments::AcceptEvidenceSuggestion, as: @stranger, suggestion_id: @suggestion.id)
