@@ -86,7 +86,7 @@ class RequestTrace
 
     def finished_line(entry, writes)
       line = "request #{entry.seq} finished #{entry.status}: #{entry.verb} #{entry.action}, id #{entry.request_id || 'none'}; " \
-             "flash in its cookie: #{yes_no(entry.flash_in)}; read the flash: #{yes_no(entry.read_flash)}; " \
+             "flash in its cookie: #{yes_no(entry.flash_in)}; loaded it: #{yes_no(entry.read_flash)}; " \
              "wrote the session: #{wrote_phrase(entry.wrote)}"
       return line unless entry.wrote
 
@@ -118,7 +118,7 @@ class RequestTrace
     entry = self.class.start(env)
     flash_in = flash_in?(env["HTTP_COOKIE"])
     status, headers, body = @app.call(env)
-    self.class.finish(entry, **outcome(env, status, headers), flash_in:)
+    self.class.finish(entry, **outcome(env, status, headers, flash_in), flash_in:)
     [ status, headers, body ]
   rescue Exception # rubocop:disable Lint/RescueException -- finish the entry whatever the app raised, then re-raise
     self.class.finish(entry, status: "(raised)", flash_in:) if entry && entry.finished_at.nil?
@@ -127,13 +127,13 @@ class RequestTrace
 
   private
 
-  def outcome(env, status, headers)
+  def outcome(env, status, headers, flash_in)
     params = env["action_dispatch.request.path_parameters"] || {}
     {
       status:,
       action: params[:controller] ? "#{params[:controller]}##{params[:action]}" : "(not routed)",
       request_id: env["action_dispatch.request_id"],
-      read_flash: env.key?("action_dispatch.request.flash_hash"),
+      read_flash: flash_in && env.key?("action_dispatch.request.flash_hash"),
       wrote: written_session(headers)
     }
   rescue StandardError

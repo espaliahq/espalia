@@ -12,7 +12,7 @@ class RequestTraceTest < ActiveSupport::TestCase
   should "record whether each cookie held a flash, whether the request read it, and what its response wrote" do
     with_flash = session_cookie("flash" => { "discard" => [], "flashes" => { "notice" => "Saved." } })
     without_flash = session_cookie("user_id" => 1)
-    post = app_writing({ "set-cookie" => "#{with_flash}; path=/; httponly" }, action: "things#create", status: 303)
+    post = app_reading_flash({ "set-cookie" => "#{with_flash}; path=/; httponly" }, action: "things#create", status: 303)
     get = app_reading_flash({ "set-cookie" => "#{without_flash}; path=/; httponly" }, action: "things#show")
 
     post.call(rack_env("POST", "/things", cookie: without_flash))
@@ -20,9 +20,9 @@ class RequestTraceTest < ActiveSupport::TestCase
 
     lines = RequestTrace.marks.map(&:last)
     assert_equal "request 1 started: POST things#create", lines[0]
-    assert_equal "request 1 finished 303: POST things#create, id req-POST; flash in its cookie: no; read the flash: no; " \
+    assert_equal "request 1 finished 303: POST things#create, id req-POST; flash in its cookie: no; loaded it: no; " \
                  "wrote the session: yes, with a flash", lines[1]
-    assert_equal "request 2 finished 200: GET things#show, id req-GET; flash in its cookie: yes; read the flash: yes; " \
+    assert_equal "request 2 finished 200: GET things#show, id req-GET; flash in its cookie: yes; loaded it: yes; " \
                  "wrote the session: yes, without a flash", lines[3]
     assert_no_match(/Saved/, lines.join)
   end
@@ -100,8 +100,8 @@ class RequestTraceTest < ActiveSupport::TestCase
     RequestTrace.new(inner)
   end
 
-  def app_reading_flash(headers = {}, action:)
-    app_writing(headers, action:, read_flash: true)
+  def app_reading_flash(headers = {}, action:, status: 200)
+    app_writing(headers, action:, status:, read_flash: true)
   end
 
   def session_cookie(session)
