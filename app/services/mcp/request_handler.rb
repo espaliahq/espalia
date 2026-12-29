@@ -113,7 +113,7 @@ class Mcp::RequestHandler
     when "initialize"     then handle_initialize(params)
     when "tools/list"     then handle_tools_list
     when "tools/call"     then handle_tools_call(params)
-    when "resources/list" then handle_resources_list
+    when "resources/list" then handle_resources_list(params)
     when "resources/read" then handle_resources_read(params)
     else raise MethodNotFound, "unknown method: #{method}"
     end
@@ -127,8 +127,8 @@ class Mcp::RequestHandler
     }
   end
 
-  def handle_resources_list
-    { resources: Mcp::ResourceRegistry.list(context: @context) }
+  def handle_resources_list(params)
+    Mcp::ResourceRegistry.list(context: @context, cursor: params["cursor"])
   end
 
   def handle_resources_read(params)

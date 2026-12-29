@@ -433,6 +433,22 @@ enumerates what's visible to the calling context (subject to acts_as_tenant
 + Pundit). Resources are for pinned context; tools are for actions —
 keep that line clear if expanding either surface.
 
+A list that grows with the caller's line pages. `resources/list` takes the
+MCP `cursor` and returns `nextCursor`, and `assessments_mine` pages its
+report lists with `limit`, `cursor` and `next_cursor`. Both build the cursor
+with `Operations::KeysetCursor`, which holds a position and nothing else.
+The cursor is not signed. Each page queries the caller's scope again, so a
+well-formed cursor someone else made, or edited, only moves where the walk
+starts, and a person who left the line is gone from the next page. A cursor
+that is not well formed is refused as invalid params. `assessments_mine`
+walks its two report lists as one, oldest first. A delegation granted or
+revoked mid-walk changes which list a row of the caller's line is in, never
+whether it appears. A delegated row from outside the line joins or leaves the
+walk with its delegation.
+
+The web assessments index pages nothing new: it reads
+`Assessments::ReviewableAssignments` directly, not through these.
+
 ### 11. Drift prevention
 
 Two automated guards:

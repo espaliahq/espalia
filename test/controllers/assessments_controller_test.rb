@@ -55,6 +55,22 @@ class AssessmentsControllerTest < ActionDispatch::IntegrationTest
       assert_includes response.body, "Start self-assessment"
     end
 
+    should "list every direct report on the web, however short the MCP page (#731)" do
+      names = ActsAsTenant.with_tenant(@tenant) do
+        Array.new(3) do |i|
+          report = create(:person, tenant: @tenant, manager: @person, name: "Report #{i}")
+          create(:person_framework_assignment, tenant: @tenant, person_id: report.id, framework_id: @framework.framework_id)
+          report.name
+        end
+      end
+
+      sign_in @user
+      Operations::Assessments::Mine.stub(:default_limit, 1) { get assessments_path }
+
+      assert_response :success
+      names.each { assert_includes response.body, it }
+    end
+
     should "flip the own-card CTA to Continue once a self rating lands" do
       # A second current-level capability, so one rating leaves the
       # self-assessment unfinished.

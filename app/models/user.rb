@@ -289,14 +289,59 @@ class User < ApplicationRecord
     end
   end
 
-  # Sends nothing, and says so, while the address is disputed.
+  # The reset form's lookup. It queues the reset rather than sending it, so the
+  # request makes no token and sends no mail, and a failed enqueue answers as
+  # an unknown address does.
+  #
+  # @param attributes [Hash] the typed address
+  # @return [User] the account, or a new record carrying the lookup's errors
+  def self.send_reset_password_instructions(attributes = {})
+    recoverable = find_or_initialize_with_errors(reset_password_keys, attributes, :not_found)
+    if recoverable.persisted?
+      Users::ResetPasswordInstructionsJob.perform_later(recoverable, recoverable.credentials_stamp) do |job|
+        raise job.enqueue_error if job.enqueue_error
+      end
+    end
+    recoverable
+  rescue StandardError => e
+    Rails.error.report(e, handled: true, context: { user_id: recoverable&.id })
+    recoverable
+  end
+
+  # Sends nothing while the address is disputed. The reset form gives its usual
+  # answer, so it never says an account holds the address.
   #
   # @return [String, nil] the raw token, nil when nothing was sent
   def send_reset_password_instructions
     return super unless address_disputed?
 
-    errors.add(:base, :needs_attention)
     nil
+  end
+
+  # Sends the reset a request queued, unless the account's address or password
+  # changed since, as a credentials replacement ends every reset link.
+  #
+  # @param stamp [String] {#credentials_stamp} when the reset was requested
+  # @return [String, nil] the raw token, nil when nothing was sent
+  def send_requested_reset_password_instructions(stamp)
+    token = transaction do
+      lock!(CREDENTIALS_LOCK)
+      next unless credentials_stamp == stamp && !address_disputed?
+
+      set_reset_password_token
+    end
+    send_reset_password_instructions_notification(token) if token
+    token
+  end
+
+  # An HMAC of the address and password hash, keyed from the app's secret, so
+  # it changes whenever either does and nobody reading the job table can
+  # recover or test a guess at either.
+  #
+  # @return [String]
+  def credentials_stamp
+    key = Rails.application.key_generator.generate_key("users/credentials_stamp")
+    OpenSSL::HMAC.hexdigest("SHA256", key, "#{email}\0#{encrypted_password}")
   end
 
   # The value for `<html data-scheme>`: the explicit choice, or nil for Auto
