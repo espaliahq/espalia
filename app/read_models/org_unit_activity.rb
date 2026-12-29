@@ -134,8 +134,8 @@ class OrgUnitActivity < ApplicationRecord
 
   # @param apart_from [String, nil] a cause whose own later changes don't count
   # @param passing_over [Array<String>] event ids whose change backs don't count either
-  # @return [OrgUnitActivity, nil] the first change to the same fact since
-  def next_change(apart_from: nil, passing_over: []) = later_changes(apart_from:, passing_over:).order(:position).first
+  # @return [OrgUnitActivity, nil] the latest change to the same fact since, which nothing later has replaced
+  def latest_change(apart_from: nil, passing_over: []) = later_changes(apart_from:, passing_over:).order(:position).last
 
   def later_changes(apart_from:, passing_over:)
     later = self.class.where(unit_id:, subject:).where(position: (position + 1)..)

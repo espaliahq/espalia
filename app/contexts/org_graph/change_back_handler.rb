@@ -430,7 +430,7 @@ class OrgGraph::ChangeBackHandler
       raise supplied_elsewhere(entry, retirements.any?) unless espalia?(entry)
     end
     passing_over = passed_over(entries, apart_from:)
-    replaced = entries.reject { cap?(it, retirements) }.lazy.filter_map { it.next_change(apart_from:, passing_over:) }.first
+    replaced = entries.reject { cap?(it, retirements) }.lazy.filter_map { it.latest_change(apart_from:, passing_over:) }.first
     raise later_refusal(replaced) if replaced
     raise "This moved the day they joined earlier, which can't be undone yet" if entries.any? { |entry| moved_start_earlier?(entry) }
 
@@ -779,7 +779,7 @@ class OrgGraph::ChangeBackHandler
 
     passing_over = passed_over(entries, apart_from:)
     moved_out_refusal(structure, entries) ||
-      structure_kinds(structure, entries).lazy.filter_map { it.next_change(apart_from:, passing_over:) }.first&.then { later_refusal(it) }
+      structure_kinds(structure, entries).lazy.filter_map { it.latest_change(apart_from:, passing_over:) }.first&.then { later_refusal(it) }
   end
 
   # A unit the structure retyped that a later move took out from beneath it, which its type change can't follow back.
