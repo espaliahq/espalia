@@ -31,6 +31,17 @@ class StallWatchdogTest < ActiveSupport::TestCase
     assert @exits.pop(timeout: 2)
   end
 
+  should "find the run's other workers among the run's child processes" do
+    worker = Process.spawn("sleep", "5")
+
+    stub_const(StallWatchdog, :RUN_PID, Process.pid) do
+      assert_includes StallWatchdog.other_workers, worker
+    end
+  ensure
+    Process.kill("KILL", worker)
+    Process.wait(worker)
+  end
+
   should "watch nothing when the limit is zero or less" do
     out = StringIO.new
     [ 0, -1 ].each { watchdog("SomeSystemTest#test_debugged", limit: it, out:).start }

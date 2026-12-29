@@ -24,15 +24,32 @@ class StallWatchdog
   RUN_PID = Process.pid
 
   # Ends the run with a failing exit. A parallel worker that just exits leaves
-  # the parent waiting on it for good, so a worker ends the parent first.
+  # the parent waiting on it for good, so a worker ends the parent first, and
+  # the other workers before it: they would run on, holding the test database
+  # and their browsers, until each asked the gone parent for its next test.
   #
   # @return [void]
   def self.end_run
-    Process.kill("TERM", RUN_PID) if Process.pid != RUN_PID && Process.ppid == RUN_PID
-  rescue SystemCallError
-    nil
+    if Process.pid != RUN_PID && Process.ppid == RUN_PID
+      [ *other_workers, RUN_PID ].each { |pid| terminate(pid) }
+    end
   ensure
     Process.exit!(1)
+  end
+
+  # @return [Array<Integer>] the run's other processes, which are its workers
+  def self.other_workers
+    IO.popen([ "pgrep", "-P", RUN_PID.to_s ], &:read).split.map(&:to_i) - [ Process.pid ]
+  rescue SystemCallError
+    []
+  end
+
+  # @param pid [Integer]
+  # @return [void]
+  def self.terminate(pid)
+    Process.kill("TERM", pid)
+  rescue SystemCallError
+    nil
   end
 
   # Minitest hooks: watch the whole test, setup and teardown included.
