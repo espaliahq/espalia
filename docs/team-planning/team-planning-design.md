@@ -451,6 +451,13 @@ omitted field keeps its value. An empty or null cost centre clears it; the other
 are required, so an empty one is refused. `MovePosition` is an edit
 of the unit alone.
 
+A position whose unit is no longer live, such as one the scenario retired, waits in Unassigned
+([#483](https://github.com/espaliahq/espalia/issues/483)). An editor still has its
+actions there, Move… first, and can drag it to a live unit; it takes no dropped people.
+`MovePosition` moves it into a live unit, and a scoped plan keeps it inside the plan.
+Its edit form and Move… open on "Choose a unit", so neither can save it back into the
+unit it lost.
+
 ### Assignments as built
 
 `AssignmentSet` ([#229](https://github.com/espaliahq/espalia/issues/229)) has the facet

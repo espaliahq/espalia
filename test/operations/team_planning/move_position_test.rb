@@ -11,6 +11,7 @@ class Operations::TeamPlanning::MovePositionTest < ActiveSupport::TestCase
     structure = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     @payments = SecureRandom.uuid_v7
     @growth = SecureRandom.uuid_v7
+    @ledger = SecureRandom.uuid_v7
     level = SecureRandom.uuid_v7
 
     travel_to Time.utc(2026, 2, 1, 9)
@@ -24,6 +25,7 @@ class Operations::TeamPlanning::MovePositionTest < ActiveSupport::TestCase
       structure.define_taxonomy([ { level_id: level, name: "Squad" } ], effective_on: "2026-01-01")
       structure.create_unit(@payments, "Payments", level_id: level, effective_on: "2026-01-01")
       structure.create_unit(@growth, "Growth", level_id: level, effective_on: "2026-01-01")
+      structure.create_unit(@ledger, "Ledger", level_id: level, effective_on: "2026-01-01")
       handler.record_person(@bo.id, **ESPALIA, effective_on: "2026-01-02", employment_status: "employed")
       handler.set_membership(@bo.id, @payments, **ESPALIA, effective_on: "2026-01-02", allocation: 1)
       handler.record_person(@cy.id, **ESPALIA, effective_on: "2026-01-02", employment_status: "employed")
@@ -97,9 +99,19 @@ class Operations::TeamPlanning::MovePositionTest < ActiveSupport::TestCase
     assert_equal @payments, map[:positions].find { it[:position_id] == @position }[:unit_id]
   end
 
-  should "refuse a position whose unit has been retired" do
+  should "move a position whose unit the scenario retired into a live unit, with the people in it" do
+    call(Operations::TeamPlanning::RetireUnit, plan_id: @plan_id, scenario_id: @q1, unit_id: @payments)
+    move(to_unit_id: @growth)
+
+    assert_equal @growth, map[:positions].find { it[:position_id] == @position }[:unit_id]
+    assert_equal [ @growth ], map[:people].find { it[:id] == @cy.id }[:memberships].map { it[:unit_id] }
+  end
+
+  should "keep a position whose unit the scenario retired inside a scoped plan" do
+    call(Operations::TeamPlanning::SetPlanScope, plan_id: @plan_id, unit_ids: [ @payments, @growth ])
     call(Operations::TeamPlanning::RetireUnit, plan_id: @plan_id, scenario_id: @q1, unit_id: @payments)
 
-    assert_equal "This position is in no unit and can't be moved", refusal(to_unit_id: @growth)
+    assert_equal "This scenario has no such unit", refusal(to_unit_id: @ledger)
+    assert_nil map[:units].find { it[:id] == @payments }
   end
 end
