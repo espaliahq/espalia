@@ -749,15 +749,20 @@ Three rules of thumb when adopting these:
 - **An `:in_app` operation is validated at `tools/call` too.** The request
   handler instantiates it before minting the PendingApproval, so a tightened
   rule reaches the MCP client as -32602 rather than becoming an approval that
-  fails when the user opens it. Approval-time ParameterErrors (a row whose
-  arguments predate the rule) surface their own message.
+  fails when the user opens it. A check that reads only `params` but no
+  declaration expresses, such as values out of order, goes in `check_params!`,
+  which runs at the same point. A ParameterError when the approval runs (the
+  data changed since the call, or the arguments predate a rule) closes the
+  request as `refused`, with its message on the approval page, so it can't be
+  approved again. A rebuild or a write conflict leaves it pending.
 
 Still unexpressed — a ledger, so the next round knows what it is buying:
 
 - **Numeric bounds.** `add_level`'s `ordinal` (positive),
   `update_capability_role_binding`'s `weight` (> 0) and `individual_tolerance`
-  (>= 0), and the `configure_scoring_thresholds` ranges are all checked in
-  `perform` and advertised as bare `integer`/`number`. JSON Schema says this
+  (>= 0), and the `configure_scoring_thresholds` ranges are checked in code
+  (`perform`, or the thresholds' `check_params!`) and advertised as bare
+  `integer`/`number`. JSON Schema says this
   natively (`minimum` / `exclusiveMinimum`), so this wants a `min:`/`max:`
   clause on `parameter` — the cheapest remaining item.
 - **String formats.** `reporting_evidence_coverage`'s `month` advertises a

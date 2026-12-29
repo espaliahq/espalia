@@ -105,7 +105,7 @@ class FrameworkDecimalLimitsTest < ActionDispatch::IntegrationTest
 
       assert_redirected_to mcp_approval_path(approval)
       assert_match(/\AMeeting expectation threshold #{LIMIT.source}/, flash[:alert])
-      assert_equal "pending", approval.reload.status
+      assert_equal "refused", approval.reload.status
     end
   end
 end

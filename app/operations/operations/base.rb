@@ -699,9 +699,11 @@ class Operations::Base
 
   # @param context [AuthorizationContext]
   # @param params [Hash] raw caller input — validated against declared parameters
+  # @raise [ParameterError] when the params break a declared rule or {#check_params!}
   def initialize(context:, params: {})
     @context = context
     @params  = validate_params(params)
+    check_params!
   end
 
   # Run the operation: param-validated already, now policy_check → perform.
@@ -728,6 +730,14 @@ class Operations::Base
   rescue Frameworks::Aggregate::UnstorableDecimal, PersonDevelopment::ForgottenSubject::Forgotten => e
     raise ParameterError, e.message
   end
+
+  # Override to refuse params that are wrong whatever the data holds, such as
+  # values out of order. It runs when the operation is built, so an `:in_app`
+  # tool refuses at the call instead of queueing a request that can only fail.
+  # Reads `params` alone: no records, no policy.
+  #
+  # @raise [ParameterError]
+  def check_params!; end
 
   # Subclasses must implement.
   def policy_check

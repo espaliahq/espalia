@@ -49,13 +49,16 @@ class Mcp::ApprovalsController < ApplicationController
     redirect_to mcp_approval_path(@approval), alert: e.message
   rescue Pundit::NotAuthorizedError
     redirect_to mcp_approval_path(@approval), alert: "You are not authorized to perform this operation."
+  rescue Operations::Base::RebuildingError, Operations::Base::ConflictError => e
+    # Nothing was stored and the same approval can succeed in a moment, so it stays pending.
+    redirect_to mcp_approval_path(@approval), alert: e.message
   rescue Operations::Base::ParameterError => e
-    # Deliberately surfaced verbatim, unlike the blanket rescue below: a
-    # ParameterError message is authored for the caller (often established
-    # domain copy) and leaks nothing internal. Reachable for a row minted
-    # before the operation's input rules tightened — the arguments were valid
-    # when submitted and are not now, and "Could not execute operation" would
-    # leave the user with no idea why.
+    # Surfaced verbatim, unlike the blanket rescue below: a ParameterError
+    # message is written for the caller and leaks nothing internal. The data
+    # can change between the call and the approval, so the operation can
+    # refuse here what it accepted then. Approving again would only refuse
+    # again, so the request is closed with the reason.
+    refuse!(e.message)
     redirect_to mcp_approval_path(@approval), alert: e.message
   rescue StandardError => e
     # Surface a generic alert — exception messages can leak internal
@@ -137,10 +140,19 @@ class Mcp::ApprovalsController < ApplicationController
     nil
   end
 
+  def refuse!(message)
+    Mcp::PendingApproval.transaction do
+      locked = ActsAsTenant.without_tenant { Mcp::PendingApproval.lock.find(@approval.id) }
+      locked.update!(status: :refused, result_payload: { refusal: message }) if locked.pending?
+      @approval = locked
+    end
+  end
+
   def stale_alert
     case @approval.status
     when "approved" then "Already approved."
     when "rejected" then "Already rejected."
+    when "refused"  then "Already refused: #{@approval.refusal}"
     when "expired"  then "This approval has expired."
     else "This approval is no longer pending."
     end

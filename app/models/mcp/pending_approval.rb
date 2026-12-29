@@ -32,7 +32,7 @@ class Mcp::PendingApproval < ApplicationRecord
 
   before_create :refuse_an_approval_after_replaced_credentials
 
-  enum :status, { pending: 0, approved: 1, rejected: 2, expired: 3 }
+  enum :status, { pending: 0, approved: 1, rejected: 2, expired: 3, refused: 4 }
 
   validates :operation_class, presence: true
   validates :expires_at, presence: true
@@ -45,6 +45,11 @@ class Mcp::PendingApproval < ApplicationRecord
   # @return [Class<Operations::Base>]
   def operation
     operation_class.constantize
+  end
+
+  # @return [String, nil] why the operation refused to run, once it has
+  def refusal
+    result_payload&.dig("refusal") if refused?
   end
 
   # @return [Boolean]
