@@ -1036,7 +1036,7 @@ on what ran before it in the same process, so rerun the whole shard with the
 value and seed from the failing job's log, on as many workers as CI used:
 
 ```bash
-SYSTEM_TEST_WORKERS=1 TEST_SHARD=3/8 bin/rails test:system --seed 12345
+SYSTEM_TEST_WORKERS=2 TEST_SHARD=3/4 bin/rails test:system --seed 12345
 ```
 
 An index outside the total raises rather than running nothing.
