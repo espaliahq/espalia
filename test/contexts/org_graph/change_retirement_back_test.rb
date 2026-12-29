@@ -825,6 +825,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_empty as_tenant { OrgMembership.where(unit_id: @checkout, person_id: @ada.id) }
     end
 
+    should "name the HRIS that supplies a retirement, before the absence since of a member it took out (#784)" do
+      lab = SecureRandom.uuid_v7
+      as_tenant do
+        @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department")
+        @system.create_unit(lab, "Lab", level_id: @department, provider: "hibob", external_ref: "dept-9", effective_on: @start)
+        @ada.update_columns(external_id: "ada-7", hris_source: "hibob")
+        @people.set_membership(@ada.id, lab, provider: "hibob", effective_on: (@start + 1).iso8601, allocation: 0.5)
+        @system.retire_unit(lab, provider: "hibob", effective_on: @retired_on)
+      end
+      cause_id = latest_cause(lab)
+      mark_left(@ada, on: @retired_on + 1)
+
+      assert_change_back_refused(cause_id, "#{HrisConfig.provider_label('hibob')} supplies #{@ada.name}'s membership; change it there")
+    end
+
     should "refuse a retirement whose member was away since, even when a sync later dates a leaving before it" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)
@@ -1371,6 +1386,18 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_not structure_events.last.data.key?(:withdrawal_id)
 
       assert_change_back_refused(cause_id, "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
+    end
+
+    should "name the HRIS that supplies a retirement written before retirements named their structure (#784)" do
+      lab = SecureRandom.uuid_v7
+      as_tenant do
+        @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department")
+        @system.create_unit(lab, "Lab", level_id: @department, provider: "hibob", external_ref: "dept-9", effective_on: @start)
+      end
+      declare_group(lab)
+      unlinked { as_tenant { @system.retire_unit(lab, provider: "hibob", effective_on: @retired_on) } }
+
+      assert_change_back_refused(latest_cause(lab), "#{HrisConfig.provider_label('hibob')} supplies this; change it there")
     end
 
     should "refuse a retirement written before retirements named their structure, when its request withdrew the structure on the same date" do

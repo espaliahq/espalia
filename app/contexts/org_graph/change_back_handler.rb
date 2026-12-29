@@ -541,6 +541,9 @@ class OrgGraph::ChangeBackHandler
   def ensure_retirement_reversible!(retirements, entries, apart_from:)
     succeeded = retirements.find { it.after.to_h["succession_id"] }
     raise "#{unit_name(unit_for(succeeded.unit_id))} was retired through a succession, so it can't come back" if succeeded
+    # Named before any reason a provider's own part would give, which no one in Espalia can act on.
+    supplied = entries.find { !espalia?(it) && !cap?(it, retirements) }
+    raise supplied_elsewhere(supplied, true) if supplied
     raise whole_refusal(retirements.first.cause_id, WHOLE_RETIREMENT) unless apart_from
     retirements.each do |retirement|
       parent = unit_for(retirement.unit_id)&.parent
@@ -1047,6 +1050,8 @@ class OrgGraph::ChangeBackHandler
   end
 
   # A member an HRIS supplies comes back only through it.
+  def espalia?(entry) = (entry.provider || ESPALIA) == ESPALIA
+
   def supplied_elsewhere(entry, retirement)
     return "#{HrisConfig.provider_label(entry.provider)} supplies this; change it there" unless retirement && entry.person_id
 
