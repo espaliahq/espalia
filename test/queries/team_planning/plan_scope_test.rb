@@ -289,7 +289,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     error = assert_raises(Operations::Base::ParameterError) do
       call(Operations::TeamPlanning::PinChange, plan_id: @plan_id, scenario_id: @h2, subject_id: @dee.id, facet: "reporting_line")
     end
-    assert_equal "This person is outside the units this plan covers. Place them in one of its units first.", error.message
+    assert_equal OUTSIDE_PERSON, error.message
     assert_empty as_tenant { TeamPlanning::Repository.new.load_plan(@plan_id) }.changes_in(@h2)
 
     assert call(Operations::TeamPlanning::PinChange, plan_id: @plan_id, scenario_id: @h2, subject_id: @brook.id, facet: "reporting_line")[:pinned]
@@ -777,7 +777,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     ]
     refusals.each do |write|
       error = assert_raises(Operations::Base::ParameterError) { write.call }
-      assert_equal "This person is outside the units this plan covers. Place them in one of its units first.", error.message
+      assert_equal OUTSIDE_PERSON, error.message
     end
 
     call(Operations::TeamPlanning::SetReportingLine, plan_id: @plan_id, scenario_id: @h1, person_id: @ada.id, manager_id: @dee.id)
@@ -857,7 +857,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     seat_in = ->(position_id, fte) { { plan_id: @plan_id, scenario_id: @h1, position_id:, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @payments, fte:, basis: "new", target_start: "2026-03-01" } }
 
     error = assert_raises(Operations::Base::ParameterError) { call(Operations::TeamPlanning::SetPosition, **seat_in.(seat, 1)) }
-    assert_equal "This unit is retired in this scenario. Bring it back before moving a seat into it.", error.message
+    assert_equal Operations::TeamPlanning::WithinScope::RETIRED_SEAT, error.message
     assert_includes resolve(@plan_id, @h1).outside_ids, @dee.id
 
     call(Operations::TeamPlanning::SetPosition, **seat_in.(there, 0.5))
@@ -874,7 +874,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
         call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @h1, person_id: @dee.id,
                                                       placements: [ placement.merge(allocation: 1) ])
       end
-      assert_equal "This person is outside the units this plan covers. Place them in one of its units first.", error.message
+      assert_equal OUTSIDE_PERSON, error.message
     end
     assert_not_includes resolve(@plan_id, @h1).people.map(&:id), @dee.id
   end
@@ -889,7 +889,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     set_scope(@plan_id, [ @engineering ])
 
     error = assert_raises(Operations::Base::ParameterError) { call(Operations::TeamPlanning::RedoChange, plan_id: @plan_id, scenario_id: @h1) }
-    assert_equal "This person is outside the units this plan covers. Place them in one of its units first.", error.message
+    assert_equal OUTSIDE_PERSON, error.message
     assert_not_includes resolve(@plan_id, @h1).people.map(&:id), @dee.id
 
     call(Operations::TeamPlanning::RedoChange, plan_id: @plan_id, scenario_id: @h2)
@@ -904,7 +904,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     error = assert_raises(Operations::Base::ParameterError) do
       call(Operations::TeamPlanning::MoveChange, plan_id: @plan_id, scenario_id: @h2, subject_id: @dee.id, facet: "departure", direction: "earlier")
     end
-    assert_equal "This person is outside the units this plan covers. Place them in one of its units first.", error.message
+    assert_equal OUTSIDE_PERSON, error.message
     assert_empty as_tenant { TeamPlanning::Repository.new.load_plan(@plan_id) }.changes_in(@h1)
   end
 
@@ -915,7 +915,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     set_scope(@plan_id, [ @engineering ])
 
     error = assert_raises(Operations::Base::ParameterError) { call(Operations::TeamPlanning::UndoChange, plan_id: @plan_id, scenario_id: @h1) }
-    assert_equal "This person is outside the units this plan covers. Place them in one of its units first.", error.message
+    assert_equal OUTSIDE_PERSON, error.message
     assert_empty uncovered(@h1)
   end
 
