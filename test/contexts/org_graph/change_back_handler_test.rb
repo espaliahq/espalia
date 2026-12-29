@@ -617,6 +617,18 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_history_rebuilds_as_live
     end
 
+    should "keep a membership end chain holding a withdrawn withdrawal to its latest step's own day" do
+      as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").end_membership(@ada.id, @payments, **ESPALIA) }
+      ending = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(ending)
+      change_back(inverse_of(ending))
+      latest = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
+
+      assert_raises(RuntimeError, match: "had a change back withdrawn and brought back, so change this back on 2026-02-01, or name no day") do
+        change_back(latest, effective_on: "2026-03-05")
+      end
+    end
+
     should "refuse to change back a change back that withdrew a move restored on a later day" do
       as_tenant do
         request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")

@@ -905,7 +905,8 @@ class OrgGraph::ChangeBackHandler
 
   # Dated history brings back what a withdrawal took once that withdrawal is itself withdrawn, at any depth. On such
   # a chain a change back dated after its latest step's own day but before the last step history dates would undo
-  # the fact under a restoration history still counts, so only those days are refused.
+  # the fact under a restoration history still counts, so only those days are refused. Any other kind of change
+  # keeps to its latest step's own day.
   def ensure_on_or_after_brought_back!(entries, effective_on)
     entries.each do |entry|
       next unless withdrawal_withdrawn_in_chain?(entry)
@@ -914,14 +915,24 @@ class OrgGraph::ChangeBackHandler
       day = effective_on.to_date
       next if day == latest.effective_on
 
-      floor = [ chain_root(entry).last_dated_on, latest.effective_on ].compact.max
-      next if day >= floor
+      root = chain_root(entry)
+      floor = [ root.last_dated_on, latest.effective_on ].compact.max if later_day_settles?(root)
+      next if floor && day >= floor
 
-      days = floor == latest.effective_on ? "on #{floor.iso8601} or later" : "on #{latest.effective_on.iso8601}, on #{floor.iso8601} or later"
+      days = if floor.nil? then "on #{latest.effective_on.iso8601}"
+      elsif floor == latest.effective_on then "on #{floor.iso8601} or later"
+      else "on #{latest.effective_on.iso8601}, on #{floor.iso8601} or later"
+      end
       raise "A change to #{unit_name(unit_for(entry.unit_id))} had a change back withdrawn and brought back, so change " \
             "this back #{days}, or name no day"
     end
   end
+
+  # The kinds of change whose later-day change back on such a chain is shown to settle as dated history does.
+  SETTLES_ON_LATER_DAY = %w[MembershipSet UnitOwnerRemoved UnitRenamed UnitMoved].freeze
+  private_constant :SETTLES_ON_LATER_DAY
+
+  def later_day_settles?(root) = SETTLES_ON_LATER_DAY.include?(root.event_type) && !across?(root)
 
   def chain_root(entry)
     root = entry
