@@ -3,8 +3,12 @@
 # What keeps a scoped plan's changes about the people, units and positions it
 # covers, for the writes that set a change and for an undo or redo, which can
 # restore one ([#365](https://github.com/espaliahq/espalia/issues/365)).
+# A write that newly leaves someone from outside placed only in retired units, judged in the step written, is refused.
 module Operations::TeamPlanning::WithinScope
   PLACING = { ::TeamPlanning::Events::UnitSet => "unit", ::TeamPlanning::Events::PositionSet => "position" }.freeze
+  RETIRED_SEAT = "This unit is retired in this scenario. Bring it back before moving a seat into it."
+  OUTSIDE_PERSON = "This person is outside the units this plan covers. Place them in one of its units first."
+  PLACING_FACETS = [ ::TeamPlanning::Events::AssignmentSet.facet, ::TeamPlanning::Events::PositionSet.facet ].freeze
 
   private
 
@@ -23,13 +27,47 @@ module Operations::TeamPlanning::WithinScope
     return unless map.outside_ids.include?(subject_id)
     return if kind == ::TeamPlanning::Events::AssignmentSet && brings_in?(map, end_state)
 
-    raise Operations::Base::ParameterError, "This person is outside the units this plan covers. Place them in one of its units first."
+    raise Operations::Base::ParameterError, OUTSIDE_PERSON
+  end
+
+  # The retired-unit rule. Someone a retired unit already holds stays, and
+  # their placement can still change; {Attention} flags them.
+  #
+  # @param plan [TeamPlanning::PlanAggregate] with the write applied, not yet stored
+  # @param scenario_id [String]
+  # @param facet [String] the facet the write sets, clears or restores
+  # @raise [Operations::Base::ParameterError] for a write the rule refuses
+  def none_in_through_retired!(plan, scenario_id, facet)
+    return unless PLACING_FACETS.include?(facet)
+
+    after = in_through_retired(plan, scenario_id) or return
+    before = in_through_retired(::TeamPlanning::Repository.new.load_plan(plan.plan_id), scenario_id)
+    return if after.subset?(before)
+
+    raise Operations::Base::ParameterError, OUTSIDE_PERSON
+  end
+
+  # @return [Set<String>, nil] who from outside the plan is placed only in retired units; nil for a plan with no scope
+  def in_through_retired(plan, scenario_id)
+    record = TeamPlanningPlan.find(plan.plan_id)
+    return if record.scope_unit_ids.blank?
+
+    resolution = ::TeamPlanning::Resolution.new(context:, plan: record, scenario_id:)
+    map, = resolution.resolved(plan)
+    from_outside = resolution.outside_at_base_ids
+    retired = map.retired_units.to_set(&:id)
+    live = map.units.to_set(&:id)
+    map.people.select do |person|
+      from_outside.include?(person.id) && person.memberships.any? { retired.include?(it.unit_id) } && person.memberships.none? { live.include?(it.unit_id) }
+    end.to_set(&:id)
   end
 
   # A unit or position the plan doesn't cover takes a change only from the one
   # that places it under a covered unit, and no change may place one outside.
   # A closed position is off the map, so its unit comes from `closed_units`.
   def place_within_scope!(map, kind, subject_id, end_state, closed_units: {})
+    raise Operations::Base::ParameterError, RETIRED_SEAT if moves_into_retired?(map, kind, subject_id, end_state, closed_units)
+
     if (noun = PLACING[kind])
       return if lands_inside?(map, kind, subject_id, end_state)
     elsif map.cut_ids.include?(subject_id)
@@ -74,17 +112,28 @@ module Operations::TeamPlanning::WithinScope
     !map.holds_cost_centre?(TenantPlanningInputs::Projections::Tables.unless_rebuilding { ::BudgetLine.find_by(id: line_id)&.cost_centre })
   end
 
+  # A retired unit takes no seat moved in or reopened there, as it takes no new
+  # people. A seat already there can still change.
+  def moves_into_retired?(map, kind, subject_id, end_state, closed_units)
+    return false unless kind == ::TeamPlanning::Events::PositionSet
+
+    unit_id = end_state.to_h.symbolize_keys[:unit_id]
+    unit_of = map.position_units.merge(closed_units)
+    unit_of.key?(subject_id) && unit_of[subject_id] != unit_id && map.retired_units.any? { it.id == unit_id }
+  end
+
   def lands_inside?(map, kind, subject_id, end_state)
     return true if kind == ::TeamPlanning::Events::UnitSet && map.scope_ids.include?(subject_id)
 
     kind.refers_to(end_state.to_h.symbolize_keys).any? { map.known_unit_ids.include?(it) }
   end
 
-  # A seat brings someone in only through a unit the plan covers. The scope cut
-  # keeps a seat with no unit, though no write makes one today.
+  # A seat brings someone in only through a live unit the plan covers: a
+  # retired one takes no new people. The scope cut keeps a seat with no unit,
+  # though no write makes one today.
   def brings_in?(map, end_state)
     unit_of = map.position_units
-    units = map.known_unit_ids
+    units = map.units.to_set(&:id)
     Array(end_state[:placements]).any? do |placement|
       placement = placement.to_h.symbolize_keys
       units.include?(placement[:unit_id]) || units.include?(unit_of[placement[:position_id]])
