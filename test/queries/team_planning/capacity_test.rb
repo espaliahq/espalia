@@ -388,6 +388,23 @@ class TeamPlanning::CapacityTest < ActiveSupport::TestCase
     end
   end
 
+  should "price in units a seat whose hire starts after the step as it was before they were named" do
+    choose(families: { @engineering_family.role_family_id => { model: "units" } })
+    as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).change_manager(@ada.id, @brook.id, **ESPALIA) }
+    year = operation(Operations::TeamPlanning::ForkScenario, scenario_id: nil, relation: "then", name: "2026", ends_on: "2026-12-31")[:scenario_id]
+    e3 = as_tenant { create(:framework_level, role_id: @engineer.role_id, ordinal: 3, title: "SWE") }
+    later = operation(Operations::TeamPlanning::SetPosition, role_id: @engineer.role_id, level_id: e3.level_id, unit_id: @payments, fte: 1,
+                                                             basis: "new", target_start: "2027-07-01")[:position_id]
+    people = -> { split(year).report.seats.filter_map { [ it.seat.id, it.places.map { |place| place.figure&.working&.map(&:to_h) } ] if it.seat.kind == "person" }.to_h }
+    before = people.()
+
+    hire = operation(Operations::TeamPlanning::SetPlaceholderHire, label: "Engineer", fte: 1)[:placeholder_id]
+    operation(Operations::TeamPlanning::SetAssignment, person_id: hire, placements: [ { position_id: later, allocation: 1 } ])
+
+    assert(before.values.flatten.any? { it.is_a?(Hash) && it[:subject_id] == later })
+    assert_equal before, people.().except(hire)
+  end
+
   should "refuse someone who isn't on the plan" do
     stranger = as_tenant { create(:tenant_user, tenant: @tenant, role: :member, person: create(:person, tenant: @tenant)) }
 

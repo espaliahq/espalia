@@ -23,6 +23,7 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
                 "lone" => 3 }
     @open = { "p" => Rational(1, 2), "q" => 1r, "v" => 1r, "w" => 1r, "lone" => 1r }
     @roles = {}
+    @not_started = Set.new
   end
 
   def unit(id, parent_id = nil) = Baseline::Unit.new(id:, name: id, parent_id:, level_id: nil, owner_ids: [])
@@ -36,10 +37,11 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
   def position(id, unit_id) = Baseline::Position.new(id:, role_id: nil, level_id: nil, unit_id:, fte: 1, basis: "new", role_name: nil, level_name: nil)
 
   def map = Baseline::Map.new(base_on: nil, known_on: nil, units: @units, successions: [], people: @people, unassigned_ids: [],
-                              positions: @positions, names: {}, rules: nil)
+                              positions: @positions, names: {}, rules: nil, step: @step)
 
   def facts
-    @facts ||= Model::Facts.new(level_of: @levels, ordinal_of: (1..99).to_h { [ "L#{it}", it ] }, role_ids_of: @roles, open_fte: @open)
+    @facts ||= Model::Facts.new(level_of: @levels, ordinal_of: (1..99).to_h { [ "L#{it}", it ] }, role_ids_of: @roles, open_fte: @open,
+                                not_started: @not_started)
   end
 
   def price(id, params: {}, ordinal: @levels[id], allocation: 1r, allocation_known: true, fte: @open.fetch(id, 1r), fte_known: true)
@@ -295,6 +297,242 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     part_filled = Units::Graph.new(map:, facts:, manager_role_ids: [])
     assert_includes part_filled.span("v").map(&:id), "d"
     assert_not part_filled.manager?("lead")
+  end
+
+  should "keep the lines of a leaver still in post on the step's last day, and pass on those of one gone by then" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    leave = ->(leaves_on) { @people.map! { it.id == "c" ? it.with(departure: { leaves_in_id: "s1", position_id: "v", leaves_on: }) : it } }
+    graph = -> { Units::Graph.new(map:, facts:, manager_role_ids: []) }
+
+    leave.("2027-03-31")
+    in_post = graph.()
+    assert in_post.manager?("c")
+    assert_includes in_post.span("a").map(&:id), "c"
+    assert_not_includes in_post.span("v").map(&:id), "d"
+
+    [ "2027-03-30", nil ].each do |leaves_on|
+      leave.(leaves_on)
+      gone = graph.()
+      assert_not gone.manager?("c"), leaves_on.inspect
+      assert_includes gone.span("v").map(&:id), "d"
+    end
+  end
+
+  should "keep a line to a position its leaver still fills on the step's last day with them" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("lead", "squad")
+    @people.map! do
+      case it.id
+      when "c" then member("c", "squad", manager_id: "a", position_id: "lead", departure: { leaves_in_id: "s1", position_id: "v", leaves_on: "2027-06-30" })
+      when "d" then member("d", "squad", manager_position_id: "lead")
+      else it
+      end
+    end
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_includes graph.span("c").map(&:id), "d"
+    assert_not_includes graph.span("v").map(&:id), "d"
+  end
+
+  should "keep a leaver backfilled in their own seat in it while in post, and their backfill off their span" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("lead", "squad")
+    @open["lead"] = 1r
+    @not_started << "lead"
+    @people.map! do
+      case it.id
+      when "c" then member("c", "squad", manager_id: "a", position_id: "lead", departure: { leaves_in_id: "s1", position_id: "lead", leaves_on: "2027-06-30" })
+      when "d" then member("d", "squad", manager_position_id: "lead")
+      else it
+      end
+    end
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_includes graph.span("c").map(&:id), "d"
+    assert_not graph.manager?("lead")
+    assert_not(graph.span("c").map(&:id).include?("lead") || graph.span("a").map(&:id).include?("lead"))
+
+    @positions.map! { it.id == "lead" ? it.with(target_start: Date.new(2027, 7, 1)) : it }
+    @people << member("p", "squad", position_id: "lead").with(placeholder: "Engineer")
+    replaced = Units::Graph.new(map:, facts:, manager_role_ids: [])
+    assert_includes replaced.span("c").map(&:id), "d"
+    assert_not replaced.manager?("p")
+
+    @people[-1] = member("q", "squad", position_id: "lead")
+    shared = Units::Graph.new(map:, facts:, manager_role_ids: [])
+    assert_not(shared.span("c").map(&:id).include?("d") || shared.span("q").map(&:id).include?("d"))
+  end
+
+  should "count a backfill against nobody while the leaver it replaces is in post" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "squad")
+    @open["bf"] = 1r
+    @not_started << "bf"
+    @people.map! { it.id == "c" ? it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }) : it }
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_not(graph.span("c").map(&:id).include?("bf") || graph.span("a").map(&:id).include?("bf"))
+
+    assert_empty graph.notes_for("bf")
+
+    @roles["bf"] = [ "lead-role" ]
+    assert_not Units::Graph.new(map:, facts:, manager_role_ids: [ "lead-role" ]).manager?("bf")
+  end
+
+  should "send a line to a backfill to the leaver it replaces, and leave out a hire into it who starts after the step" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "squad").with(target_start: Date.new(2027, 7, 1))
+    @open["bf"] = 1r
+    @not_started << "bf"
+    @people.map! do
+      case it.id
+      when "c" then it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" })
+      when "d" then member("d", "squad", manager_position_id: "bf")
+      else it
+      end
+    end
+    @people << member("p", "squad", manager_id: "a", position_id: "bf").with(placeholder: "Engineer")
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_includes graph.span("c").map(&:id), "d"
+    assert_not_includes graph.span("a").map(&:id), "p"
+  end
+
+  should "count a backfill as a vacancy when it also covers someone already gone" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "squad")
+    @open["bf"] = 1r
+    @people.map! do
+      case it.id
+      when "c" then it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" })
+      when "d" then it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-02-01" })
+      else it
+      end
+    end
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "bf"
+
+    @units << unit("pod", "root")
+    @people.map! { %w[c d].include?(it.id) ? it.with(memberships: [ Baseline::Membership.new(unit_id: "pod", allocation: 1.0, role: nil) ]) : it }
+    @people << member("r", "pod", manager_id: "c")
+    @positions.map! { it.id == "bf" ? it.with(unit_id: "pod") : it }
+    alone = Units::Graph.new(map:, facts:, manager_role_ids: [])
+    assert_not_includes alone.span("c").map(&:id), "bf"
+  end
+
+  should "count a backfill with a part started as a vacancy, though never against its leaver" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "squad").with(fte: 2)
+    @open["bf"] = 1r
+    @people.map! { it.id == "c" ? it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }) : it }
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_not_includes graph.span("c").map(&:id), "bf"
+    assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "bf"
+  end
+
+  should "send a line to a hire who starts after the step to the seat they will fill, however it is drawn" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("lead", "squad").with(target_start: Date.new(2027, 7, 1), fte: 2)
+    @people << member("h", "squad", position_id: "lead").with(placeholder: "Engineer") << member("e", "squad", position_id: "lead")
+    @people.map! { it.id == "d" ? member("d", "squad", manager_id: "h") : it }
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+    assert_not graph.manager?("h")
+    assert_includes graph.span("e").map(&:id), "d"
+    @people.map! { it.id == "d" ? member("d", "squad", manager_position_id: "lead") : it }
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("e").map(&:id), "d"
+
+    @people.reject! { it.id == "e" }
+    @people.map! { it.id == "d" ? member("d", "squad", manager_id: "h") : it }
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("lead").map(&:id), "d"
+
+    @people.map! { it.id == "d" ? member("d", "squad", manager_position_id: "lead") : it }
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("lead").map(&:id), "d"
+  end
+
+  should "leave out a backfill for several leavers in post, and a line to it with it" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "squad")
+    @open["bf"] = 1r
+    @not_started << "bf"
+    @people.map! do
+      case it.id
+      when "c", "b" then it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" })
+      when "d" then member("d", "squad", manager_position_id: "bf")
+      else it
+      end
+    end
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_not(%w[a c b].any? { |id| graph.span(id).map(&:id).intersect?(%w[bf d]) } || graph.manager?("bf"))
+  end
+
+  should "never count a backfill beside the leaver it replaces as a second manager of their unit" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @units << unit("pod", "root")
+    @positions += [ position("bf", "pod").with(fte: 2), position("pq", "pod") ]
+    @open.merge!("bf" => 1r, "pq" => 1r)
+    @roles["bf"] = [ "lead-role" ]
+    @people += [ member("l", "pod", departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }), member("r", "pod", manager_id: "l") ]
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [ "lead-role" ])
+
+    assert_includes graph.span("l").select { it.distance == "direct" }.map(&:id), "pq"
+    assert_empty graph.notes_for("pq")
+
+    @people.reject! { it.id == "r" }
+    alone = Units::Graph.new(map:, facts:, manager_role_ids: [ "lead-role" ])
+    assert_includes alone.span("bf").select { it.distance == "direct" }.map(&:id), "pq"
+  end
+
+  should "price a seat held by a hire who starts after the step as the vacancy it was before they were named" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("x", "team").with(target_start: Date.new(2027, 7, 1))
+    @open["x"] = 1r
+    @not_started << "x"
+    empty = Units::Graph.new(map:, facts:, manager_role_ids: []).span("m").map { [ it.id, it.fte ] }
+
+    @open.delete("x")
+    @not_started.delete("x")
+    @facts = nil
+    @people << member("h", "team", manager_id: "m", position_id: "x").with(placeholder: "Engineer")
+    named = Units::Graph.new(map:, facts:, manager_role_ids: []).span("m").map { [ it.id, it.fte ] }
+
+    assert_includes empty, [ "x", 1r ]
+    assert_equal empty, named
+  end
+
+  should "price a seat an unstarted hire takes part of, or that is on hold, at no more than it was open before" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("x", "team").with(target_start: Date.new(2027, 7, 1))
+    @open["x"] = 1r
+    @not_started << "x"
+    memberships = [ Baseline::Membership.new(unit_id: "team", allocation: 0.5, role: nil, position_id: "x"),
+                    Baseline::Membership.new(unit_id: "studio", allocation: 0.5, role: nil, position_id: nil) ]
+    @people << member("h", "team").with(placeholder: "Engineer", memberships:)
+
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("m").map { [ it.id, it.fte ] }, [ "x", 1r ]
+  end
+
+  should "send a line to an unstarted hire to the first of their seats still on the map" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("y", "squad").with(target_start: Date.new(2027, 7, 1))
+    memberships = [ Baseline::Membership.new(unit_id: "squad", allocation: 0.0, role: nil, position_id: "gone"),
+                    Baseline::Membership.new(unit_id: "squad", allocation: 1.0, role: nil, position_id: "y") ]
+    @people << member("h", "squad").with(placeholder: "Engineer", memberships:)
+    @people.map! { it.id == "d" ? member("d", "squad", manager_id: "h") : it }
+
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("y").map(&:id), "d"
+  end
+
+  should "never make a leaver their own manager through the hire who will replace them" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "team").with(target_start: Date.new(2027, 7, 1))
+    @people.map! { it.id == "b" ? member("b", "team", manager_id: "p1", departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }) : it }
+    @people << member("p1", "team", position_id: "bf").with(placeholder: "Lead")
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_not graph.manager?("b")
   end
 
   should "price a seat whose level resolves to none as nothing, with a reason" do
