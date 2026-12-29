@@ -45,13 +45,18 @@ class Operations::Base
   # to different response codes (4xx vs 403).
   class ParameterError < StandardError; end
 
+  # A refusal that goes away by itself, such as an HRIS limiting requests.
+  # Nothing was stored, and the same call may succeed in a moment, so an
+  # approval refused this way stays pending.
+  class TemporaryError < ParameterError; end
+
   # A write refused while a rebuild holds its record. Nothing was stored;
   # the same call succeeds once the rebuild ends.
-  class RebuildingError < ParameterError; end
+  class RebuildingError < TemporaryError; end
 
   # A write that lost to another on the same person's stream. Nothing was
   # stored; the same call may succeed now.
-  class ConflictError < ParameterError; end
+  class ConflictError < TemporaryError; end
 
   # Raised when a non-read Operation is invoked during an impersonation
   # session. Impersonation ("view as another user") is read-only; the web

@@ -71,4 +71,19 @@ class McpRefusalsTest < ActionDispatch::IntegrationTest
     assert_select "[role=alert]", text: /Not run: .*must be below 1000/
     assert_select "form[action='#{approve_mcp_approval_path(approval)}']", count: 0
   end
+
+  should "leave an approval pending when its refusal goes away by itself" do
+    body = call_tool("frameworks_configure_scoring_thresholds", { framework_id: @framework_id })
+    approval = ActsAsTenant.without_tenant { Mcp::PendingApproval.find(body.dig("result", "meta", "approvalId")) }
+    sign_in @admin
+
+    limited = ->(**) { raise Operations::Base::TemporaryError, "The HRIS is limiting requests just now. Try again in a minute." }
+    Operations::Frameworks::ConfigureScoringThresholds.stub(:call, limited) { post approve_mcp_approval_path(approval) }
+
+    assert_equal "pending", approval.reload.status
+    assert_match(/limiting requests/, flash[:alert])
+
+    post approve_mcp_approval_path(approval)
+    assert_equal "approved", approval.reload.status
+  end
 end

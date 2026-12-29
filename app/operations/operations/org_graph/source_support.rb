@@ -44,7 +44,7 @@ module Operations::OrgGraph::SourceSupport
   rescue Hris::Hibob::Errors::AuthenticationError
     raise Operations::Base::ParameterError, "The HRIS refused the stored credentials, so #{parameter} can't be checked."
   rescue Hris::Hibob::Errors::Error
-    raise Operations::Base::ParameterError, "The HRIS's field list can't be read just now, so #{parameter} can't be checked. Try again in a minute."
+    raise Operations::Base::TemporaryError, "The HRIS's field list can't be read just now, so #{parameter} can't be checked. Try again in a minute."
   end
 
   # The path as it is both checked and stored, so the two can't differ.

@@ -759,7 +759,9 @@ Three rules of thumb when adopting these:
   which runs at the same point. A ParameterError when the approval runs (the
   data changed since the call, or the arguments predate a rule) closes the
   request as `refused`, with its message on the approval page, so it can't be
-  approved again. A rebuild or a write conflict leaves it pending.
+  approved again. A `TemporaryError` (a rebuild, a write conflict, an HRIS
+  limiting requests) leaves it pending, since the same approval can succeed in
+  a moment.
 
 Still unexpressed — a ledger, so the next round knows what it is buying:
 

@@ -49,15 +49,15 @@ class Mcp::ApprovalsController < ApplicationController
     redirect_to mcp_approval_path(@approval), alert: e.message
   rescue Pundit::NotAuthorizedError
     redirect_to mcp_approval_path(@approval), alert: "You are not authorized to perform this operation."
-  rescue Operations::Base::RebuildingError, Operations::Base::ConflictError => e
+  rescue Operations::Base::TemporaryError => e
     # Nothing was stored and the same approval can succeed in a moment, so it stays pending.
     redirect_to mcp_approval_path(@approval), alert: e.message
   rescue Operations::Base::ParameterError => e
     # Surfaced verbatim, unlike the blanket rescue below: a ParameterError
     # message is written for the caller and leaks nothing internal. The data
     # can change between the call and the approval, so the operation can
-    # refuse here what it accepted then. Approving again would only refuse
-    # again, so the request is closed with the reason.
+    # refuse here what it accepted then. The request is closed with the
+    # reason; the client calls again once the data allows it.
     refuse!(e.message)
     redirect_to mcp_approval_path(@approval), alert: e.message
   rescue StandardError => e

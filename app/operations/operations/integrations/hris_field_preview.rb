@@ -37,7 +37,7 @@ class Operations::Integrations::HrisFieldPreview < Operations::Base
   rescue Hris::Hibob::Errors::AuthenticationError
     raise ParameterError, "The HRIS refused the stored credentials."
   rescue Hris::Hibob::Errors::RateLimitError
-    raise ParameterError, "The HRIS is limiting requests just now. Try again in a minute."
+    raise TemporaryError, "The HRIS is limiting requests just now. Try again in a minute."
   end
 
   private
