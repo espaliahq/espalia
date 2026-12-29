@@ -658,7 +658,7 @@ class OrgGraph::ChangeBackHandler
       shapes = reason.nil? || reason.end_with?(REPLACED) || UNACTIONABLE.any? { reason.match?(it) }
       raise reason unless shapes || reason.match?(DATED)
 
-      raise later_shape_refusal(retirements, failing, entries, structures_only: true) || undated(reason) unless shapes
+      raise later_shape_refusal(retirements, failing, entries, structures_of: reason) || undated(reason) unless shapes
 
       raise later_shape_refusal(retirements, failing, entries) ||
             (retyped_parent_refusal(retirements, entries) unless failing) || undated(reason) || same_change_refusal(failing)
@@ -672,10 +672,14 @@ class OrgGraph::ChangeBackHandler
 
   # Another request's standing change, made in Espalia, next to what the trial put back, which the date the change
   # back takes can't step over: to a retired unit's parent or children, or to the failing structure's own units.
-  def later_shape_refusal(retirements, failing, entries, structures_only: false)
+  def later_shape_refusal(retirements, failing, entries, structures_of: nil)
     structure_id = failing&.subject == "structure" ? failing.unit_id : nil
     later = later_shapes(retirements, structure_id, entries)
-    later = later.select { (it.event_type == "TaxonomyDefined") == structures_only }
+    later = if structures_of
+              later.select { it.event_type == "TaxonomyDefined" && structures_of.start_with?("#{unit_name(unit_for(it.unit_id))}'s structure ") }
+    else
+              later.reject { it.event_type == "TaxonomyDefined" }
+    end
     return if later.empty?
 
     later = later.find { it.event_type == "UnitMoved" && it.cause_id == later.last.cause_id } || later.last
