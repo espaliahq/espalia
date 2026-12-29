@@ -147,7 +147,9 @@ Evidence and feedback:
       longer open ("this suggestion was already …").
     ← A FrameworkVersionMigrated moves suggestions onto the survivor; where
       the item already has one at the survivor's cell, SuggestionCollision
-      picks the one that stays, and a dismissal wins over an open one.
+      picks the one that stays, and a dismissal wins over an open one. Two
+      dismissals both stay, as each is its own person's, so dismissed rows
+      may share a cell ([#641](https://github.com/espaliahq/espalia/issues/641)).
     ← already_held marks a suggestion recorded from the table the release
       before wrote directly ([#539](https://github.com/espaliahq/espalia/issues/539)
       c3). status, decided_by_id (a person_id) and decided_at appear only
