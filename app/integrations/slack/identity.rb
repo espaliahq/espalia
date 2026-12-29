@@ -14,6 +14,13 @@
 # - neither — no Espalia identity for the Slack email, or the workspace is
 #   not connected.
 class Slack::Identity
+  # How long a Slack user who resolved to no one is remembered, so their next
+  # events skip `users.info` and spare the workspace's rate limit.
+  MISS_WINDOW = 15.minutes
+  # A miss is dated this far before its lookup began, so a row written just
+  # before it, but committed or clocked a little late, still drops it.
+  MISS_MARGIN = 1.minute
+
   # @return [Tenant, nil]
   attr_reader :tenant
   # @return [TenantUser, nil]
@@ -38,15 +45,28 @@ class Slack::Identity
       membership = TenantUser.admitted.find_by(slack_user_id: slack_user_id)
       return new(tenant: tenant, tenant_user: membership, person: person_of(membership)) if membership
 
+      miss_key = miss_key(tenant, team_id, slack_user_id)
+      if (missed_at = Rails.cache.read(miss_key))
+        return new(tenant: tenant) unless changed_since?(tenant, missed_at)
+
+        Rails.cache.delete(miss_key)
+      end
+
+      looked_up_at = Time.current
       email = (client || Slack::Client.new(bot_token: tenant.slack_bot_token)).user_email(slack_user_id)
-      return new(tenant: tenant) if email.blank?
+      if email.blank?
+        remember_miss(miss_key, looked_up_at)
+        return new(tenant: tenant)
+      end
 
       membership = membership_for(email)
       if membership
         membership.update_column(:slack_user_id, slack_user_id)
         new(tenant: tenant, tenant_user: membership, person: person_of(membership), email: email)
       else
-        new(tenant: tenant, person: Person.admitted.where("LOWER(email) = ?", email.downcase).first, email: email)
+        person = person_for(email)
+        remember_miss(miss_key, looked_up_at) if person.nil?
+        new(tenant: tenant, person: person, email: email)
       end
     end
   end
@@ -66,6 +86,37 @@ class Slack::Identity
     user && TenantUser.admitted.find_by(user_id: user.id)
   end
   private_class_method :membership_for
+
+  def self.person_for(email)
+    Person.admitted.where("LOWER(email) = ?", email.downcase).first
+  end
+  private_class_method :person_for
+
+  # Any change since the miss that could let the Slack user resolve: a
+  # reconnect (which rewrites the tenant row), or a person, membership or
+  # account created or changed. Then they resolve on a fresh `users.info`.
+  # Not only admitted rows: a leaver's address can hold a membership back.
+  def self.changed_since?(tenant, missed_at)
+    tenant.updated_at >= missed_at ||
+      Person.where(updated_at: missed_at..).exists? ||
+      TenantUser.where(updated_at: missed_at..).exists? ||
+      User.where(id: TenantUser.select(:user_id), updated_at: missed_at..).exists?
+  end
+  private_class_method :changed_since?
+
+  # Holds only the time of the miss: the cache store does not purge an entry
+  # at its expiry, so nothing personal may sit in it.
+  def self.remember_miss(key, looked_up_at)
+    Rails.cache.write(key, looked_up_at - MISS_MARGIN, expires_in: MISS_WINDOW)
+  end
+  private_class_method :remember_miss
+
+  # The key is a digest, so the cache row names no Slack account either.
+  def self.miss_key(tenant, team_id, slack_user_id)
+    digest = OpenSSL::HMAC.hexdigest("SHA256", Rails.application.secret_key_base, [ tenant.id, team_id, slack_user_id ].join("/"))
+    "slack-identity-miss/#{digest}"
+  end
+  private_class_method :miss_key
 
   def initialize(tenant:, tenant_user: nil, person: nil, email: nil)
     @tenant = tenant
