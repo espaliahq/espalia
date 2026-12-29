@@ -76,7 +76,9 @@ class PersonDevelopment::Aggregate
     @evidence_requests = {} # request_id => { status:, requestee_person_id:, capability_stable_id:, level_ordinal: }
     @comments = {}       # comment_id => { commentable_type:, capability_stable_id:, level_ordinal:, evidence_id:, parent_id:, author_id:, status: }
     @suggestions = {}    # suggestion_id => { evidence_id:, cell: [capability_stable_id, level_ordinal], status:, generated_at: }
-    @retired_capabilities = Set.new # stable ids a publish archived or split, until a later one maps onto them
+    # Stable ids a publish archived or split. No version brings one back: nothing
+    # restores an archived capability, and every new one gets a fresh stable id.
+    @retired_capabilities = Set.new
     @accepted_before_suggested = Set.new
     @last_migrated_to_version = nil # highest framework version this stream has been migrated to
     @assessed_framework_version = nil # framework version the CURRENT cycle is assessed against
@@ -1794,7 +1796,6 @@ class PersonDevelopment::Aggregate
     # with the survivor stable_id and fail the ever-linked / parent-cell
     # checks against the pre-migration id still held here.
     (event.data[:mappings] || []).each do |mapping|
-      @retired_capabilities.delete(mapping[:to_stable_id]) if mapping[:to_stable_id]
       if RETIRING_MAPPINGS.include?(mapping[:mapping_type])
         @retired_capabilities << mapping[:from_stable_id]
         drop_retired_links(mapping[:from_stable_id])
@@ -1832,6 +1833,13 @@ class PersonDevelopment::Aggregate
     @evidence.each_value do |evidence|
       evidence[:links] = evidence[:links].reject { |(cap, _ordinal), _valence| cap == stable_id }
     end
+  end
+
+  # A suggestion recorded on a capability already retired, from a model run
+  # before the aggregate refused those or carried over from the old table,
+  # closes as the publish would have closed it.
+  def retired_unless_decided(status, stable_id)
+    status == "pending" && @retired_capabilities.include?(stable_id) ? "closed" : status
   end
 
   def close_retired_suggestions(stable_id)
@@ -2139,7 +2147,7 @@ class PersonDevelopment::Aggregate
     @suggestions[id] = {
       evidence_id: event.data[:evidence_id],
       cell: [ event.data[:capability_stable_id], event.data[:level_ordinal] ],
-      status: accepted_first && !carried ? "accepted" : recorded,
+      status: accepted_first && !carried ? "accepted" : retired_unless_decided(recorded, event.data[:capability_stable_id]),
       generated_at: event.data[:generated_at]
     }
   end

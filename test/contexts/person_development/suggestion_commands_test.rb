@@ -102,11 +102,22 @@ class PersonDevelopment::SuggestionCommandsTest < ActiveSupport::TestCase
         events_of(PersonDevelopment::Events::EvidencePlacementSuggested).map { it.data[:capability_stable_id] }
     end
 
-    should "suggest a retired capability again once a later version maps onto it" do
-      migrate(@ownership, nil, mapping_type: "split")
-      migrate(@collaboration, @ownership, new_version: 3)
+    should "close a suggestion recorded on a capability already retired, in the aggregate and the table" do
+      migrate(@ownership, nil, mapping_type: "archived")
+      id = SecureRandom.uuid_v7
+      event_store.with_metadata(tenant_id: @tenant.id, person_id: @alex.id, framework_id: @framework_id) do
+        event_store.publish(PersonDevelopment::Events::EvidencePlacementSuggested.new(data: {
+          suggestion_id: id, evidence_id: @item.id, capability_stable_id: @ownership.stable_id, level_ordinal: 3,
+          valence: "demonstrated", confidence: "0.8", rationale: "Owned the follow-up.", provider: "anthropic",
+          model: "test-model", prompt_version: "v1", generated_at: "2026-11-24T10:00:00Z", already_held: true,
+          status: "pending"
+        }), stream_name: stream)
+      end
 
-      assert_equal 1, suggest(proposal(@ownership))
+      assert_equal "closed", aggregate.suggestion_status(id)
+      assert_equal "closed", ActsAsTenant.with_tenant(@tenant) { EvidencePlacementSuggestion.find(id).status }
+      rebuild
+      assert_equal "closed", ActsAsTenant.with_tenant(@tenant) { EvidencePlacementSuggestion.find(id).status }
     end
 
     should "write nothing when nothing is pending and nothing is proposed" do

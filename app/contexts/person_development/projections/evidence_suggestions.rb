@@ -91,9 +91,27 @@ class PersonDevelopment::Projections::EvidenceSuggestions
       capability_stable_id: data[:capability_stable_id], level_ordinal: data[:level_ordinal],
       valence: data[:valence], confidence: data[:confidence], rationale: data[:rationale],
       provider: data[:provider], model: data[:model], prompt_version: data[:prompt_version], generated_at: data[:generated_at],
-      status: data[:status] || "pending", decided_by_id: data[:decided_by_id], decided_at: data[:decided_at], dismiss_reason: nil
+      status: retired_unless_decided(data[:status] || "pending", event), decided_by_id: data[:decided_by_id], decided_at: data[:decided_at], dismiss_reason: nil
     )
     row.save!
+  end
+
+  # A suggestion recorded on a capability an earlier publish retired closes,
+  # as the publish closed those it found; the aggregate does the same.
+  def retired_unless_decided(status, event)
+    return status unless status == "pending"
+
+    retired = Projections::Replayer.event_store.read
+      .stream(EventStreamNaming.person_development_stream(event.metadata[:person_id], event.metadata[:framework_id]))
+      .of_type([ PersonDevelopment::Events::FrameworkVersionMigrated ]).to(event.event_id).to_a
+      .any? { |migration| retires?(migration, event.data[:capability_stable_id]) }
+    retired ? "closed" : status
+  end
+
+  def retires?(migration, stable_id)
+    migration.data[:mappings].any? do
+      it[:from_stable_id] == stable_id && PersonDevelopment::Aggregate::RETIRING_MAPPINGS.include?(it[:mapping_type])
+    end
   end
 
   def handle_superseded(event)
