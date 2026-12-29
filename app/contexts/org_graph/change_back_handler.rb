@@ -903,16 +903,32 @@ class OrgGraph::ChangeBackHandler
           "#{counted_again_from(restored).iso8601}, so change this back on that day or later"
   end
 
-  # Dated history brings back what a withdrawal took once that withdrawal is itself withdrawn, at any depth, so
-  # once such a chain exists a change back named on any day but its latest step's own can leave a step standing.
+  # Dated history brings back what a withdrawal took once that withdrawal is itself withdrawn, at any depth. On such
+  # a chain a change back dated after its latest step's own day but before the last step history dates would undo
+  # the fact under a restoration history still counts, so only those days are refused.
   def ensure_on_or_after_brought_back!(entries, effective_on)
     entries.each do |entry|
-      latest = entry.change_backs.last || entry
-      next if effective_on.to_date == latest.effective_on || !withdrawal_withdrawn_in_chain?(entry)
+      next unless withdrawal_withdrawn_in_chain?(entry)
 
+      latest = entry.change_backs.last || entry
+      day = effective_on.to_date
+      next if day == latest.effective_on
+
+      floor = [ chain_root(entry).last_dated_on, latest.effective_on ].compact.max
+      next if day >= floor
+
+      days = floor == latest.effective_on ? "on #{floor.iso8601} or later" : "on #{latest.effective_on.iso8601}, on #{floor.iso8601} or later"
       raise "A change to #{unit_name(unit_for(entry.unit_id))} had a change back withdrawn and brought back, so change " \
-            "this back on #{latest.effective_on.iso8601} or name no day"
+            "this back #{days}, or name no day"
     end
+  end
+
+  def chain_root(entry)
+    root = entry
+    while root.changes_back_id && (target = OrgUnitActivity.find_by(event_id: root.changes_back_id))
+      root = target
+    end
+    root
   end
 
   def withdrawal_withdrawn_in_chain?(entry)
