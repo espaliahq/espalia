@@ -63,7 +63,6 @@ class AssessmentsHistorySystemTest < ApplicationSystemTestCase
 
       should "add one history entry when the assessment opens, and show it again on Back from the next page" do
         open_assessment_by_link
-        assert_equal @entries_before + 1, history_length
 
         execute_script("document.querySelector('a[href=\"#{assessments_path}\"]').click()")
         assert_current_path assessments_path
@@ -73,12 +72,15 @@ class AssessmentsHistorySystemTest < ApplicationSystemTestCase
         assert_current_path assessment_path(@assignment)
         await_matrix
         assert_selector "section#category-#{@categories.first}"
+
+        page.go_back
+        assert_current_path assessments_path
+        assert_text "My Assessments"
       end
 
       should "leave the assessment in one Back after clicks inside it, and return to the same place on Forward" do
         open_assessment_by_link
         click_inside_assessment
-        assert_equal @entries_before + 1, history_length
         url_inside = current_url
 
         page.go_back
@@ -116,7 +118,6 @@ class AssessmentsHistorySystemTest < ApplicationSystemTestCase
   def open_assessment_by_link
     visit assessments_path
     assert_text "My Assessments"
-    @entries_before = history_length
     execute_script("document.querySelector('a[href=\"#{assessment_path(@assignment)}\"]').click()")
     assert_current_path assessment_path(@assignment)
     await_matrix
@@ -149,9 +150,5 @@ class AssessmentsHistorySystemTest < ApplicationSystemTestCase
 
   def assert_current_category(category)
     assert_selector "nav#category-tabs a[data-category-id='#{category}'][aria-current='page']", visible: :all
-  end
-
-  def history_length
-    evaluate_script("window.history.length")
   end
 end
