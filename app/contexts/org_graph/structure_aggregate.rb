@@ -916,15 +916,15 @@ class OrgGraph::StructureAggregate
     level_id = returning_kind(unit)
     ensure_placeable!(unit.provider, level_id, unit.parent_id, on:, unit_id: unit.unit_id,
                                      returning_as: (level_id unless level_id == unit.level_id))
+    if withdrawal_id
+      redeclaration = withdrawn_redeclaration!(unit, levels:, kinds: {}, effective_on: on, withdrawn_on: withdrawn.fetch(:on),
+                                                     returning:, renamed:)
+    end
     apply(OrgGraph::Events::UnitReinstated.new(data: {
       unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
     }.merge(ends_kept.positive? ? { ends_kept: } : {}, kept_cap_ids.any? ? { kept_cap_ids: } : {},
             superseded_cap_ids.any? ? { superseded_cap_ids: } : {})))
-    if withdrawal_id
-      declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
-                                            defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on), returning:,
-                                            checked: true, renamed:)
-    end
+    redeclare(redeclaration, changed_back_id: withdrawal_id, defined_by_id: reinstated_by_id) if withdrawal_id
     retypes(unit, level_id, on).reduce(unit.level_id) do |previous_level_id, (retyped_to, retyped_on)|
       apply(OrgGraph::Events::UnitKindChanged.new(data: {
         unit_id: unit.unit_id, level_id: retyped_to, previous_level_id:, provider: unit.provider, effective_on: retyped_on,
@@ -1501,11 +1501,16 @@ class OrgGraph::StructureAggregate
     end.tap { ensure_every_kind_can_sit!(it) }
   end
 
-  # `checked` levels have been through {#withdrawn_levels!} already.
-  def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:, withdrawn_on: nil,
-                              returning: [], checked: false, renamed: {})
+  def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:)
     unit = live_unit!(unit_id)
-    levels, = withdrawn_levels!(unit, levels, changed_back_id) unless checked
+    levels, = withdrawn_levels!(unit, levels, changed_back_id)
+    redeclare(withdrawn_redeclaration!(unit, levels:, kinds:, effective_on:), changed_back_id:, defined_by_id:)
+  end
+
+  # Every check on declaring a withdrawn structure again, made before any of
+  # its events applies.
+  # @return [Hash] what {#redeclare} applies
+  def withdrawn_redeclaration!(unit, levels:, kinds:, effective_on:, withdrawn_on: nil, returning: [], renamed: {})
     governed = governed_by(unit.unit_id)
     ensure_all_espalia!(governed, unit)
     kind_of = restored_kinds!(governed, kinds, unit)
@@ -1514,8 +1519,13 @@ class OrgGraph::StructureAggregate
     ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure", on: effective_on) do |parent_id|
       parent_id == unit.unit_id ? nil : parent_id
     end
+    { unit_id: unit.unit_id, governed:, kind_of:, kinds:, levels:, effective_on:, renamed: }
+  end
+
+  def redeclare(redeclaration, changed_back_id:, defined_by_id:)
+    redeclaration => { unit_id:, governed:, kind_of:, kinds:, levels:, effective_on:, renamed: }
     apply(OrgGraph::Events::TaxonomyDefined.new(data: {
-      levels:, previous_levels: [], structure_unit_id: unit.unit_id, copied_from: nil,
+      levels:, previous_levels: [], structure_unit_id: unit_id, copied_from: nil,
       conversion: restored_conversion(governed, kind_of), effective_on:, defined_by_id:, changed_back_id:
     }.merge(renamed.any? ? { renamed_level_ids: renamed } : {})))
     restore_kinds(governed, kinds, effective_on, defined_by_id)
