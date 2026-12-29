@@ -66,6 +66,25 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
     assert_empty drops(sam)
   end
 
+  should "keep the dates when the same service user reconnects before the drop runs, and drop them when it runs first" do
+    kept = leaver
+    secrets = @tenant.reload.hris_secrets
+    reconnect = -> { Tenant.find(@tenant.id).update_hris!(settings: { sync_enabled: true }, service_user_id: secrets.service_user_id, api_token: "tok-fresh") }
+
+    Tenant.find(@tenant.id).disconnect_hris!
+    reconnect.()
+    perform_enqueued_jobs
+
+    assert_equal [ kept.id ], upcoming
+    assert_empty drops(kept)
+
+    perform_enqueued_jobs { Tenant.find(@tenant.id).disconnect_hris! }
+    reconnect.()
+
+    assert_empty upcoming
+    assert_equal [ "disconnected" ], drops(kept)
+  end
+
   should "drop a date that carries no account" do
     sam = leaver(syncing_as: nil)
 

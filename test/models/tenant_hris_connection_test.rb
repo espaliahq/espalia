@@ -13,6 +13,16 @@ class TenantHrisConnectionTest < ActiveSupport::TestCase
     assert_equal before.digest, rotated(api_token: "tok-rotated").digest
   end
 
+  should "let a sync that began before a new API token keep writing, and stop one that began before another service user" do
+    began = Tenant.find(@tenant.id)
+
+    rotated(api_token: "tok-rotated")
+    assert Tenant.find(@tenant.id).hris_syncs_as?(began)
+
+    rotated(service_user_id: "svc-other")
+    assert_not Tenant.find(@tenant.id).hris_syncs_as?(began)
+  end
+
   should "name another account once the service user changes" do
     assert_not rotated(service_user_id: "svc-other").names?(@tenant.hris_connection.digest)
   end
