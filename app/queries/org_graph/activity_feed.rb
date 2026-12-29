@@ -321,9 +321,12 @@ class OrgGraph::ActivityFeed
 
   def item(group, unit_counts)
     kept = kept_ends(group)
+    stayed_out = stayed_out(group)
     parts = group.parts.map do |entry|
       end_kept = kept.include?(entry.event_id)
-      Part.new(entry:, description: describe(entry, end_kept:), by: self.class.by(entry), refusal: refusal(entry), end_kept:)
+      description = describe(entry, end_kept:)
+      description += ", who stayed out when the unit came back" if stayed_out.include?(entry.event_id)
+      Part.new(entry:, description:, by: self.class.by(entry), refusal: refusal(entry), end_kept:)
     end
     unit_count = unit_counts.fetch(group.cause_id, 1)
     whole = Item.whole_cause?(parts, unit_count)
@@ -352,6 +355,16 @@ class OrgGraph::ActivityFeed
     kept = OrgUnitActivity.where(event_id: moved.map(&:changed_back_by_id), event_type: "UnitReinstated")
                           .flat_map { it.after&.fetch("kept_cap_ids", nil) || [] }
     moved.map(&:event_id).to_set & kept
+  end
+
+  # The ends in the group of members a retirement's change back left out, which that settles.
+  def stayed_out(group)
+    ended = group.parts.select { it.event_type == "MembershipEnded" && it.changed_back? }
+    return Set.new if ended.empty?
+
+    left_out = OrgUnitActivity.where(event_id: ended.map(&:changed_back_by_id).uniq, event_type: "UnitReinstated")
+                              .flat_map { it.after&.fetch("left_out_end_ids", nil) || [] }
+    ended.map(&:event_id).to_set & left_out
   end
 
   def refusal(entry) = change_back? ? @change_back.refusal(entry) : READER_REFUSAL

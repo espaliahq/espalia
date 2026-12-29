@@ -228,7 +228,7 @@ class OrgGraph::ChangeBackHandler
       next 0 if created_kind?(entry) || left_out.include?(entry)
 
       options = { effective_on: (effective_on || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
-      next undo_retirement(entry, options, entries, left_out_of(entry, left_out)) if entry.event_type == "UnitRetired"
+      next undo_retirement(entry, options, entries, left_out.select { retired_with?(it, entry) }) if entry.event_type == "UnitRetired"
 
       if entry.event_type == "UnitCreated" && held_creation?(entry)
         undo_held_creation(entry)
@@ -1162,8 +1162,6 @@ class OrgGraph::ChangeBackHandler
     end
   end
 
-  # @return [Array<String>] the people the retirement's change back leaves out
-  def left_out_of(retirement, left_out) = left_out.select { retired_with?(it, retirement) }.map(&:person_id).uniq
 
   def retired_with?(entry, retirement)
     return true if entry == retirement
@@ -1394,7 +1392,8 @@ class OrgGraph::ChangeBackHandler
   # do. Each end it held back lifts first, so the unit's return says how many
   # stayed where they were, and settles the caps of its own that did, and
   # those a later leaving correction replaced.
-  def undo_retirement(entry, options, entries, left_out_ids)
+  def undo_retirement(entry, options, entries, left_out)
+    left_out_ids = left_out.map(&:person_id).uniq
     caps = caps_of([ entry ])
     people = caps.map(&:person_id).uniq
     latest = people.flat_map { @repository.load_person(it).latest_caps(entry.unit_id, capped_by_id: entry.event_id) }
@@ -1403,7 +1402,7 @@ class OrgGraph::ChangeBackHandler
     kept_cap_ids = own.map(&:event_id) & kept
     @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options,
                                       ends_kept: kept.size, kept_cap_ids:, superseded_cap_ids: superseded.map(&:event_id),
-                                      left_out_ids:, returned_none: left_out_ids.any? && caps.empty? && all_left_out?(entry, entries, left_out_ids))
+                                      left_out_ids:, left_out_end_ids: left_out.map(&:event_id), returned_none: left_out_ids.any? && caps.empty? && all_left_out?(entry, entries, left_out_ids))
     kept.size
   end
 

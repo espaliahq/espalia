@@ -707,7 +707,11 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
 
       assert_left_out(cause_id, @ada)
       assert_equal [ @grace.id ], as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id) }
-      assert_not as_tenant { OrgUnitActivity.find_by!(cause_id:, event_type: "MembershipEnded", person_id: @ada.id) }.changed_back?
+
+      retirement = as_tenant { checkout_feed.items.find { it.group.cause_id == cause_id } }
+      assert retirement.parts.all? { it.entry.changed_back? }, "nothing in the retirement offers to change back one entry at a time"
+      ada_end = retirement.parts.find { it.entry.event_type == "MembershipEnded" && it.entry.person_id == @ada.id }
+      assert_equal "Removed #{@ada.name}, who stayed out when the unit came back", ada_end.description
     end
 
     should "name who the change back will leave out, and then who it left, a forgotten person only as a former member" do
