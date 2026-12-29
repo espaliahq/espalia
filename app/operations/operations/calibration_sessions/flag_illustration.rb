@@ -55,7 +55,7 @@ class Operations::CalibrationSessions::FlagIllustration < Operations::Base
         flagged_by_id: context.person&.id,
         reason: params[:reason].presence
       )
-    rescue RuntimeError => e
+    rescue DomainRefusal => e
       # Aggregate refusals (a concurrent flag winning the pre-check race,
       # session lifecycle changes mid-request) are client-state problems —
       # classify as invalid params (-32602 / flash), never a 500/-32603.

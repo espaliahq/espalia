@@ -52,7 +52,7 @@ class Operations::CalibrationSessions::RequestRatingRevisit < Operations::Base
         note: params[:note],
         requested_by_id: context.person&.id
       )
-    rescue PersonDevelopment::Aggregate::CommandError, RuntimeError => e
+    rescue PersonDevelopment::Aggregate::CommandError, DomainRefusal => e
       # Aggregate refusals from either stream — the session's own guards
       # (duplicate ask, lifecycle) or the same-transaction PD mirror
       # (CalibrationRevisitSync; e.g. the person was unassigned after the
