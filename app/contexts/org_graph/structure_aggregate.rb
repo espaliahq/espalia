@@ -1321,8 +1321,7 @@ class OrgGraph::StructureAggregate
   # @param withdrawal_id [String]
   # @return [Hash{String => String}] each such type's id to its name
   def kinds_held_since_withdrawal(unit_id, levels, withdrawal_id)
-    unit = @units.fetch(unit_id)
-    kinds_held_since(declared_levels(levels, nil, home: unit_id), unit, withdrawal_id).transform_values(&:first)
+    kinds_held_since(withdrawn_shape(levels), @units.fetch(unit_id), withdrawal_id).transform_values(&:first)
   end
 
   # The date of a unit's last change, the one it can't retire before: its
@@ -1521,20 +1520,31 @@ class OrgGraph::StructureAggregate
   # place, so a retirement's change back makes them before the unit returns.
   #
   # `held_kinds` is given only by a retirement's change back, which can bring
-  # the structure back without a type another structure held since.
+  # the structure back without a type another structure held since. The
+  # choices apply first, so a type another structure still holds can come
+  # back under a new id, and every rule of a declared structure judges what
+  # comes back.
   # @return [Array(Array<Hash>, Hash{String => String})] the levels, and each type given a new id to that id
   def withdrawn_levels!(unit, levels, withdrawal_id, held_kinds: nil, returning: [])
     raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
     raise "That isn't a withdrawal of #{unit.name}'s structure" unless @withdrawals.dig(withdrawal_id, :unit_id) == unit.unit_id
 
-    levels = declared_levels(levels, nil, home: unit.unit_id)
+    levels = withdrawn_shape(levels)
     held = kinds_held_since(levels, unit, withdrawal_id)
-    return [ levels.tap { ensure_kinds_unheld!(held, unit) }, {} ] if held_kinds.nil?
+    return [ declared_levels(levels.tap { ensure_kinds_unheld!(held, unit) }, nil, home: unit.unit_id), {} ] if held_kinds.nil?
 
     choices = held_choices!(held_kinds, levels, held, unit)
     ensure_kinds_unheld!(held.except(*choices.keys), unit, choice: true)
     ensure_none_returning_of!(choices.select { |_, choice| choice == :leave_out }.keys, levels, unit, returning)
-    without_held(levels, choices, unit)
+    kept, renamed = without_held(levels, choices, unit)
+    [ declared_levels(kept, nil, home: unit.unit_id), renamed ]
+  end
+
+  def withdrawn_shape(levels)
+    Array(levels).map do |level|
+      level = level.to_h.symbolize_keys
+      level.merge(parent_level_ids: Array(level[:parent_level_ids]), top: level.fetch(:top, true))
+    end
   end
 
   # History keys a type by its id, so an id another structure held after the
@@ -1600,6 +1610,10 @@ class OrgGraph::StructureAggregate
       end
       level.merge(level_id: renamed.fetch(level[:level_id], level[:level_id]),
                   parent_level_ids: parents.map { renamed.fetch(it, it) })
+    end
+    if (stuck = unseated(kept))
+      names = levels.select { dropped.include?(it[:level_id]) }.map { it[:name] }
+      raise "#{stuck[:name]} would have nowhere to sit without #{names.to_sentence}, so bring #{names.first} back under a new id instead"
     end
     [ kept, renamed ]
   end
@@ -3090,6 +3104,12 @@ class OrgGraph::StructureAggregate
   # A kind's first unit sits at the top or under a unit of a kind that can
   # already have one, so two kinds that list only each other can never start.
   def ensure_every_kind_can_sit!(levels)
+    stuck = unseated(levels)
+    raise "#{stuck[:name]} would have nowhere to sit, so give it another place first" if stuck
+  end
+
+  # @return [Hash, nil] a level that can't be reached from a top type, if any
+  def unseated(levels)
     seated = levels.reject { |level| level[:top] == false }.map { |level| level[:level_id] }
     loop do
       more = levels.select { |level| !seated.include?(level[:level_id]) && Array(level[:parent_level_ids]).intersect?(seated) }
@@ -3097,8 +3117,7 @@ class OrgGraph::StructureAggregate
 
       seated += more.map { |level| level[:level_id] }
     end
-    stuck = levels.find { |level| !seated.include?(level[:level_id]) }
-    raise "#{stuck[:name]} would have nowhere to sit, so give it another place first" if stuck
+    levels.find { |level| !seated.include?(level[:level_id]) }
   end
 
   # The mirror reads one field per kind, top first, so a kind an HRIS provides

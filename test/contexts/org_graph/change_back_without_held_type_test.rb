@@ -72,6 +72,39 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     assert_equal history, group_in_history
   end
 
+  context "with the held type still Hub's" do
+    should "offer the choice, then bring the type back under a new id while Hub keeps it" do
+      retirement_id, withdrawal = retire_after_hub_held_group(also: team_level, still_held: true)
+
+      assert_refused("Group was a type of Hub's structure after Checkout's structure was withdrawn. " \
+                     "Change it back without Group, or with Group under a new id") { change_back(retirement_id, withdrawal, {}) }
+
+      aggregate = change_back(retirement_id, withdrawal, { @group => :new_id }, store: true)
+
+      group = aggregate.declared_structures.fetch(@checkout).kinds.find { it.name == "Group" }
+      assert_not_equal @group, group.id
+      assert aggregate.declared_structures.fetch(@hub).kind(@group)
+    end
+
+    should "bring the structure back without the type Hub keeps" do
+      retirement_id, withdrawal = retire_after_hub_held_group(also: team_level, still_held: true)
+
+      aggregate = change_back(retirement_id, withdrawal, { @group => :leave_out }, store: true)
+
+      assert_equal [ "Team" ], aggregate.declared_structures.fetch(@checkout).kinds.map(&:name)
+    end
+  end
+
+  should "refuse to leave out a type when the types left could sit only beneath each other" do
+    @lane, @bay = Array.new(2) { SecureRandom.uuid_v7 }
+    retirement_id, withdrawal = retire_after_hub_held_group(also: [ { level_id: @lane, name: "Lane", parent_level_ids: [ @group, @bay ], top: false },
+                                                                   { level_id: @bay, name: "Bay", parent_level_ids: [ @lane ], top: false } ])
+
+    assert_refused("Lane would have nowhere to sit without Group, so bring Group back under a new id instead") do
+      change_back(retirement_id, withdrawal, { @group => :leave_out })
+    end
+  end
+
   should "refuse to leave out the structure's only type" do
     retirement_id, withdrawal = retire_after_hub_held_group
 
@@ -194,7 +227,7 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
 
   # The unit's structure holds Group; the unit retires, withdrawing it, and
   # Hub's structure holds Group for a day before letting it go.
-  def retire_after_hub_held_group(also: nil)
+  def retire_after_hub_held_group(also: nil, still_held: false)
     declare_structure(@checkout, @group, also:)
     declare_structure(@hub, SecureRandom.uuid_v7, name: "Band")
     yield if block_given?
@@ -203,14 +236,14 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
     as_tenant do
       @admin.add_level(@group, "Group", effective_on: @retired_on + 1, structure_unit_id: @hub)
-      @admin.remove_level(@group, effective_on: @today, structure_unit_id: @hub)
+      @admin.remove_level(@group, effective_on: @today, structure_unit_id: @hub) unless still_held
     end
     [ retirement.event_id, withdrawal ]
   end
 
   def declare_structure(unit_id, level_id, name: "Group", also: nil)
     as_tenant do
-      @admin.declare_structure(unit_id, levels: [ { level_id:, name:, parent_level_ids: [], top: true }, also ].compact,
+      @admin.declare_structure(unit_id, levels: [ { level_id:, name:, parent_level_ids: [], top: true }, *Array.wrap(also) ],
                                         conversion: {}, effective_on: @start)
     end
   end
