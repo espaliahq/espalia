@@ -62,10 +62,15 @@ class Assessments::RecentActivityQueryTest < ActiveSupport::TestCase
       assert_equal 2, manager_item.level_ordinal
     end
 
-    should "mark a capability a publish retired" do
-      assert_not items.find { |i| i.kind == "manager_rated" }.capability_retired
+    should "mark feedback a publish stranded, and not a rating the assessment still shows on that capability" do
       @cap.update!(status: "archived")
-      item = items.find { |i| i.kind == "manager_rated" }
+      assert_not items.find { |i| i.kind == "evidence_recorded" }.capability_retired
+
+      EvidenceLink.where(capability_stable_id: @cap.stable_id)
+        .update_all(link_status: "removed", removed_at: Time.current, removal_reason: "framework_migration_archived")
+
+      assert_not items.find { |i| i.kind == "manager_rated" }.capability_retired
+      item = items.find { |i| i.kind == "evidence_recorded" }
       assert_equal [ "Strategic Thinking", true ], [ item.capability_name, item.capability_retired ]
     end
 

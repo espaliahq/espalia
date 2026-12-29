@@ -31,9 +31,11 @@ class Assessments::RecentActivityQuery
   end
 
   # Pre-resolution row gathered from a read model.
+  # `retired` marks feedback a publish stranded: its cell names a capability
+  # the person's assessment no longer shows.
   Candidate = Data.define(:kind, :occurred_at, :person_id, :actor_id, :framework_id,
-                          :capability_stable_id, :level_ordinal, :detail, :reply, :role_id, :home) do
-    def initialize(role_id: nil, home: nil, **rest) = super
+                          :capability_stable_id, :level_ordinal, :detail, :reply, :role_id, :home, :retired) do
+    def initialize(role_id: nil, home: nil, retired: false, **rest) = super
   end
 
   RATING_SOURCES = {
@@ -155,16 +157,18 @@ class Assessments::RecentActivityQuery
   def evidence_candidates
     return [] unless wanted?("evidence_recorded")
 
-    narrow(EvidenceItem.active.where(person_id: @person_ids), :recorded_at)
+    rows = narrow(EvidenceItem.active.where(person_id: @person_ids), :recorded_at)
       .order(recorded_at: :desc).limit(@limit)
-      .pluck(:person_id, :framework_id, :capability_stable_id, :level_ordinal, :recorded_at, :author_id)
-      .map do |person_id, framework_id, stable_id, ordinal, occurred_at, author_id|
-        Candidate.new(
-          kind: "evidence_recorded", occurred_at: occurred_at, person_id: person_id,
-          actor_id: author_id, framework_id: framework_id,
-          capability_stable_id: stable_id, level_ordinal: ordinal, detail: nil, reply: false
-        )
-      end
+      .pluck(:id, :person_id, :framework_id, :capability_stable_id, :level_ordinal, :recorded_at, :author_id)
+    stranded = EvidenceItem.stranded.where(id: rows.map(&:first)).pluck(:id).to_set
+    rows.map do |id, person_id, framework_id, stable_id, ordinal, occurred_at, author_id|
+      Candidate.new(
+        kind: "evidence_recorded", occurred_at: occurred_at, person_id: person_id,
+        actor_id: author_id, framework_id: framework_id,
+        capability_stable_id: stable_id, level_ordinal: ordinal, detail: nil, reply: false,
+        retired: stranded.include?(id)
+      )
+    end
   end
 
   def comment_candidates
@@ -260,8 +264,8 @@ class Assessments::RecentActivityQuery
         framework_id: candidate.framework_id,
         assignment_id: assignments[[ candidate.person_id, candidate.framework_id ]],
         capability_stable_id: candidate.capability_stable_id,
-        capability_name: candidate.capability_stable_id && cap_names[candidate.capability_stable_id]&.first,
-        capability_retired: candidate.capability_stable_id.present? && cap_names[candidate.capability_stable_id]&.last == "archived",
+        capability_name: candidate.capability_stable_id && cap_names[candidate.capability_stable_id],
+        capability_retired: candidate.retired,
         level_ordinal: candidate.level_ordinal,
         detail: candidate.detail,
         reply: candidate.reply,
@@ -302,7 +306,6 @@ class Assessments::RecentActivityQuery
     stable_ids = candidates.filter_map(&:capability_stable_id).uniq
     return {} if stable_ids.empty?
 
-    FrameworkState::Capability.where(stable_id: stable_ids).pluck(:stable_id, :name, :status)
-      .to_h { |stable_id, name, status| [ stable_id, [ name, status ] ] }
+    FrameworkState::Capability.where(stable_id: stable_ids).pluck(:stable_id, :name).to_h
   end
 end
