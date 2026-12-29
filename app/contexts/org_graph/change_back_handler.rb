@@ -416,11 +416,12 @@ class OrgGraph::ChangeBackHandler
       if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && touches?(entry, it.unit_id) }
         raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT)
       end
-      if entry.changed_back? && !(apart_from && entry.redone?)
-        raise entry.redone? ? "This was restored after its change back; change that restoration back instead" : ALREADY
-      end
+      raise ALREADY if entry.changed_back? && !entry.redone?
       retired = retired_since(entry, retirements)
       raise retired_since_refusal(retired) if retired
+      if entry.changed_back? && !apart_from
+        raise "This was restored after its change back; change that restoration back instead"
+      end
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
