@@ -38,7 +38,6 @@ module HrisPage
       first_sync_stopped: saved.hris_first_sync_stopped,
       login_issues: HrisSyncIssue.login_rows,
       held_leavings: HrisSyncIssue.held_leaving_rows,
-      held_returns: HrisSyncIssue.held_return_rows,
       leavings_held: held,
       leavings_confirmation: HrisLeavingsConfirmation.pending_for(held),
       leavings_shortfall: (leavings_shortfall(held) if held),

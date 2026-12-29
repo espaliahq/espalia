@@ -5,7 +5,7 @@
 # stored fields it leaves out of what it asks for, its Fields the sync leaves
 # out card, and the people whose sign-in waits to be settled, its Sign-ins to
 # settle card, and the leaving dates a return held back, its Leaving dates
-# held card, and the returns a later leaving held back, its Returns held card. Whether the sync is off is the page's notice above them all; here it also names
+# held card. Whether the sync is off is the page's notice above them all; here it also names
 # the runbooks that turn it back on, for whoever operates the installation.
 # People by id and name only, never an address.
 class Operations::Integrations::HrisSyncIssues < Operations::Base
@@ -27,12 +27,7 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "and name, with the HRIS's date (hris_left_on), the Org Graph's (held_left_on) and the days a " \
               "sync first and last saw it. Their retention period counts from held_left_on. It clears once a " \
               "sync no longer holds the HRIS's date back, as when the two agree or the HRIS dates the leaving " \
-              "before its own start but not before the latest return, or once the person is forgotten. Under held_returns, each person the HRIS " \
-              "shows back from a date before the leaving the Org Graph holds, so the Org Graph keeps them left, " \
-              "by id and name, with the HRIS's return date (hris_returned_on), the Org Graph's leaving " \
-              "(held_left_on) and the days a sync first and last saw it. An admin settles it with " \
-              "org_graph_record_return or org_graph_record_leaving. It clears once a sync no longer holds the " \
-              "return back, or once the person is forgotten. leavings_held is null unless the HRIS " \
+              "before its own start but not before the latest return, or once the person is forgotten. leavings_held is null unless the HRIS " \
               "sync is configured. When it is, leavings_held holds something while a hold is outstanding: " \
               "a sync held back every leaving, because the absence brake held or the HRIS returned nobody, " \
               "and no sync has cleared it since. A sync clears it when it has no leavings to hold back. One " \
@@ -101,7 +96,6 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
       sign_ins: HrisSyncIssue.login_rows.map { |row| sign_in_payload(row) },
       refused_fields: HrisSyncIssue.refused_rows.map { |row| refused_field_payload(row) },
       held_leavings: HrisSyncIssue.held_leaving_rows.map { |row| held_leaving_payload(row) },
-      held_returns: HrisSyncIssue.held_return_rows.map { |row| held_return_payload(row) },
       leavings_held:,
       last_leavings_confirmation:,
       sync_refused:
@@ -200,18 +194,6 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
       person_id: row.person.id,
       person_name: row.person.name,
       hris_left_on: issue.hris_left_on.iso8601,
-      held_left_on: issue.held_left_on.iso8601,
-      first_seen_on: issue.first_seen_on.iso8601,
-      last_seen_on: issue.last_seen_on.iso8601
-    }
-  end
-
-  def held_return_payload(row)
-    issue = row.issue
-    {
-      person_id: row.person.id,
-      person_name: row.person.name,
-      hris_returned_on: issue.hris_returned_on.iso8601,
       held_left_on: issue.held_left_on.iso8601,
       first_seen_on: issue.first_seen_on.iso8601,
       last_seen_on: issue.last_seen_on.iso8601
