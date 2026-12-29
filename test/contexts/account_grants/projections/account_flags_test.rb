@@ -58,6 +58,19 @@ class AccountGrants::Projections::AccountFlagsTest < ActiveSupport::TestCase
     assert_equal [ true, false ], flags(@forgotten)
   end
 
+  should "write the flags another event store's stream ends on, in a rebuild from that store" do
+    as_tenant { @handler.add(:org_graph_editor, @ada) }
+    elsewhere = store_holding(EventStreamNaming.tenant_account_grants_stream(tenant: @tenant))
+    as_tenant do
+      remove(:org_graph_editor, @ada)
+      @handler.add(:team_planner, @bo)
+    end
+
+    Projections::Replayer.rebuild(projection_class: PROJECTION, tenant: @tenant, event_store: elsewhere)
+
+    assert_equal [ [ true, false ], [ false, false ] ], [ @ada, @bo ].map { flags(it) }
+  end
+
   should "keep every grant through a rebuild that stops after its reset, so reconcile records no removal" do
     as_tenant do
       @handler.add(:org_graph_editor, @ada)
