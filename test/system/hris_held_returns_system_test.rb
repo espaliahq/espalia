@@ -30,11 +30,12 @@ class HrisHeldReturnsSystemTest < ApplicationSystemTestCase
       within("#held-returns") do
         assert_text "Returns held"
         assert_text "so the Org Graph keeps them left"
-        assert_text "A sync writes their return on that leaving date"
+        assert_text "on the leaving date, unless the HRIS start date is earlier."
         within("tr[data-held-return='#{@person.id}']") do
           assert_text "Pat Example"
+          assert_text "8 Nov 2026"
           assert_text "20 Nov 2026"
-          [ "5 Nov 2026", "8 Nov 2026" ].each { seen_shown ? assert_text(it) : assert_no_text(it) }
+          seen_shown ? assert_text("5 Nov 2026") : assert_no_text("5 Nov 2026")
         end
         [ /first seen/i, /last seen/i ].each { seen_shown ? assert_text(it) : assert_no_text(it) }
         assert_no_text "pat@example.com"

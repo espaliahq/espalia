@@ -594,9 +594,10 @@ class Views::Integrations::HrisView < Views::Base
     div(id: "held-returns") do
       render Components::Kit::SectionHeading.new(
         "Returns held",
-        subtitle: "The HRIS shows these people back while the Org Graph holds a leaving dated later, so the " \
-                  "Org Graph keeps them left. A sync writes their return on that leaving date, and the row " \
-                  "clears then, or sooner if the HRIS reports them inactive."
+        subtitle: "The HRIS shows these people back from a date before the leaving the Org Graph holds, so the " \
+                  "Org Graph keeps them left. A sync writes the return, and clears the row, once it no longer " \
+                  "comes before the leaving: on the leaving date, unless the HRIS start date is earlier. If " \
+                  "that start date is wrong, correct it in the HRIS."
       )
 
       render Components::Kit::Card.new(variant: :flush) do |card|
@@ -606,6 +607,7 @@ class Views::Integrations::HrisView < Views::Base
               thead(class: "bg-subtle") do
                 tr do
                   th_cell("Person")
+                  th_cell("Return held")
                   th_cell("Org Graph leaving")
                   th_cell("First seen", hide_below_sm: true)
                   th_cell("Last seen", hide_below_sm: true)
@@ -625,6 +627,7 @@ class Views::Integrations::HrisView < Views::Base
     issue = row.issue
     tr(data: { held_return: issue.person_id }) do
       td_cell { span(class: "font-medium") { row.person.name } }
+      td_cell { issue.hris_returned_on.strftime("%-d %b %Y") }
       td_cell { issue.held_left_on.strftime("%-d %b %Y") }
       td_cell(hide_below_sm: true) { issue.first_seen_on.strftime("%-d %b %Y") }
       td_cell(hide_below_sm: true) { issue.last_seen_on.strftime("%-d %b %Y") }
