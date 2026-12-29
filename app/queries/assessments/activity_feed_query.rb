@@ -426,12 +426,15 @@ class Assessments::ActivityFeedQuery
       .for_framework(@assignment.framework_id)
       .includes(:author, :withdrawn_by)
     scope = scope.where(author_id: @viewer_person_id) unless @viewer_sees_all
+    # A publish retired the cell a stranded item was given on, so it reads as
+    # waiting to be placed rather than pointing at a cell the matrix dropped.
+    stranded_ids = EvidenceItem.stranded.where(id: scope.select(:id)).pluck(:id).to_set
 
     scope.flat_map do |item|
-      stable_id = item.capability_stable_id
+      stable_id = item.capability_stable_id unless stranded_ids.include?(item.id)
       base_attrs = {
         capability_stable_id: stable_id,
-        level_ordinal: item.level_ordinal,
+        level_ordinal: (item.level_ordinal if stable_id),
         capability_name: capability_name_for(stable_id),
         category_id: category_id_for(stable_id)
       }
