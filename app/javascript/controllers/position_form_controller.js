@@ -18,7 +18,7 @@ const FIELDS = { unit_id: "positionUnitId", level_id: "positionLevelId", fte: "p
 const DEFAULTS = { fte: "1", basis: "new" }
 
 export default class extends BaseController {
-  static targets = ["name", "unit_id", "level_id", "fte", "basis", "target_start", "cost_centre", "original"]
+  static targets = ["name", "retired", "unit_id", "level_id", "fte", "basis", "target_start", "cost_centre", "original"]
   static values = { mode: String }
 
   connect() {
@@ -52,8 +52,23 @@ export default class extends BaseController {
   #set(field, value) {
     if (field === "basis") {
       this.basisTargets.forEach((radio) => { radio.checked = radio.value === (value || DEFAULTS.basis) })
+    } else if (field === "unit_id" && this.unit_idTarget.tagName === "SELECT") {
+      this.#setUnit(value)
     } else if (this.targets.has(field)) {
       this.targets.find(field).value = value
     }
+  }
+
+  // A unit the scenario retired isn't an option, so the select asks for a live one.
+  #setUnit(value) {
+    const select = this.unit_idTarget
+    const live = Array.from(select.options).some((option) => option.value && option.value === value)
+    select.value = live ? value : ""
+    if (!this.hasRetiredTarget) return
+
+    const retired = !live && value !== ""
+    this.retiredTarget.hidden = !retired
+    if (retired) select.setAttribute("aria-describedby", this.retiredTarget.id)
+    else select.removeAttribute("aria-describedby")
   }
 }

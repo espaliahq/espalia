@@ -80,11 +80,20 @@ class Views::Plans::PositionForm < Views::Base
     input(type: "hidden", name: "position[unit_id]", value: @values[:unit_id], data: { position_form_target: "unit_id" })
   end
 
+  # A position whose unit the scenario retired has no option here, so the
+  # select falls to "Choose a unit" and the form can't be saved until a live
+  # one is picked.
   def unit_select
+    live = @units.any? { |unit, _| unit[:id] == @values[:unit_id] }
+    retired = !live && @values[:unit_id].present?
     field(:unit_id, "Unit") do
-      select(id: id(:unit_id), name: "position[unit_id]", class: Components::Kit::Field::SELECT, data: { position_form_target: "unit_id" }) do
+      select(id: id(:unit_id), name: "position[unit_id]", required: true, aria: { describedby: ("#{id(:unit_id)}-retired" if retired) },
+             class: Components::Kit::Field::SELECT, data: { position_form_target: "unit_id" }) do
+        option(value: "", selected: !live) { "Choose a unit" }
         @units.each { |unit, path| option(value: unit[:id], selected: @values[:unit_id] == unit[:id]) { (path + [ unit[:name] ]).join(" › ") } }
       end
+      p(id: "#{id(:unit_id)}-retired", hidden: !retired, class: "mt-1 text-xs text-muted",
+        data: { position_form_target: "retired" }) { "Its unit is retired in this scenario. Choose a live one." }
     end
   end
 
