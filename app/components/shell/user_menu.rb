@@ -65,6 +65,7 @@ class Components::Shell::UserMenu < Components::Base
     divider
     notifications_link
     ai_assistants_link
+    global_admin_audit_link if @user&.global_admin?
     sign_out_link
   end
 
@@ -162,6 +163,13 @@ class Components::Shell::UserMenu < Components::Base
     end
   end
 
+  def global_admin_audit_link
+    @dropdown.item(href: settings_global_admin_changes_path) do
+      global_admin_audit_icon
+      span { "Global admin audit" }
+    end
+  end
+
   def sign_out_link
     @dropdown.item(href: destroy_user_session_path, data: { turbo_method: :delete }) do
       sign_out_icon
@@ -183,6 +191,24 @@ class Components::Shell::UserMenu < Components::Base
       stroke_width: "2"
     ) do |s|
       s.path(stroke_linecap: "round", stroke_linejoin: "round", d: "M5 13l4 4L19 7")
+    end
+  end
+
+  def global_admin_audit_icon
+    svg(
+      xmlns: "http://www.w3.org/2000/svg",
+      class: "w-4 h-4 shrink-0 text-subtle",
+      fill: "none",
+      viewBox: "0 0 24 24",
+      stroke: "currentColor",
+      stroke_width: "2",
+      aria: { hidden: "true" }
+    ) do |s|
+      s.path(
+        stroke_linecap: "round",
+        stroke_linejoin: "round",
+        d: "M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"
+      )
     end
   end
 
