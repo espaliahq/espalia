@@ -21,6 +21,8 @@ class TenantUserPolicyTest < ActiveSupport::TestCase
       assert_not policy.index?
       assert_not policy.show?
       assert_not policy.update?
+      assert_not policy.link?
+      assert_not policy.link_candidates?
       assert_not policy.manage_collaborators?
       assert_not policy.collaborator_scope_picker?
     end
@@ -39,6 +41,8 @@ class TenantUserPolicyTest < ActiveSupport::TestCase
       assert_not policy.index?
       assert_not policy.show?
       assert_not policy.update?
+      assert_not policy.link?
+      assert_not policy.link_candidates?
       assert_not policy.manage_collaborators?
       assert_not policy.collaborator_scope_picker?
     end
@@ -57,6 +61,8 @@ class TenantUserPolicyTest < ActiveSupport::TestCase
       assert policy.index?
       assert policy.show?
       assert policy.update?
+      assert policy.link?
+      assert policy.link_candidates?
       assert policy.manage_collaborators?
       assert policy.collaborator_scope_picker?
     end
@@ -72,6 +78,8 @@ class TenantUserPolicyTest < ActiveSupport::TestCase
       assert policy.index?
       assert policy.show?
       assert policy.update?
+      assert policy.link?
+      assert policy.link_candidates?
       assert policy.manage_collaborators?
       assert policy.collaborator_scope_picker?
     end
