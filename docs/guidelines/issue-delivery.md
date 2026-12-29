@@ -122,7 +122,7 @@ ship together.
   so a group that touches an aggregate, a policy or a migration stays small.
 - **Leave out** an issue that changes behaviour in its own right, and a security
   fix: each ships alone, the security fix first, once the maintainer has
-  scheduled it. A security fault no one has reported goes privately, as
+  scheduled it. A fault the PR itself introduces is always fixed in the PR. A security fault no one has reported goes privately, as
   [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) says.
 - **When a group outgrows that limit mid-build, split it** and say so on the
   issues that move out.
@@ -142,15 +142,17 @@ new one. The maintainer asked for these to be folded in and closed.
   issue, and a `Closes #n` for each in the PR body. The limits in
   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
   apply to a fold too.
-- **A fault the PR didn't introduce waits, with a record, in the first of
-  these that fits:**
+- **A fault the PR didn't introduce, or an open follow-up, waits with a record
+  only when one of these fits.** Take the first that fits. Anything else is
+  fixed or folded in as above.
   - a security fault: describe it in no issue, PR, commit or comment. Tell the
     maintainer privately, or report it as [SECURITY.md](../../SECURITY.md)
     says. On the PR, count it as one finding reported privately, answer any
     public thread on it with only that, and leave the fix to the maintainer;
   - tracked by an open issue that another branch has in progress, or that is a
     P3 without the coordinator's agreement (see
-    [Issue priorities](#issue-priorities)): comment the finding on that issue;
+    [Issue priorities](#issue-priorities)): leave the issue to wait, with a
+    comment on it for any new finding;
   - on a different rule or module, a change of behaviour in its own right, a
     decision that is the maintainer's to make, or work that needs a new event
     type or a production step: comment it on the open issue that tracks it,
