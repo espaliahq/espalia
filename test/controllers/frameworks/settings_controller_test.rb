@@ -127,7 +127,7 @@ class Frameworks::SettingsControllerTest < ActionDispatch::IntegrationTest
     should "refuse an over-performance cap that isn't a whole number rather than store 0 (#602)" do
       sign_in @admin_user
 
-      %w[abc 2.5 Infinity].each do |value|
+      %w[abc 2.5 Infinity 1e2 1e60000000].each do |value|
         patch framework_settings_path(framework_id: @framework_id),
               params: { settings: { overperformance_cap: value } }
 

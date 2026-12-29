@@ -10,6 +10,8 @@
 class Frameworks::SettingsController < ApplicationController
   before_action :set_framework
 
+  WHOLE_NUMBER = /\A([+-]?\d{1,9})(?:\.0*)?\z/
+
   # GET /frameworks/:framework_id/settings
   def show
     authorize @framework, :settings?
@@ -84,8 +86,10 @@ class Frameworks::SettingsController < ApplicationController
     return nil if value.blank?
 
     # The browser's number field sends a whole number as typed, "2.0" included.
-    number = BigDecimal(value.to_s, exception: false)
-    return number.to_i if number&.finite? && number.frac.zero?
+    # Digits only, and few of them: an exponent such as "1e60000000" would
+    # build an enormous Integer before the operation's range check runs.
+    match = value.to_s.strip.match(WHOLE_NUMBER)
+    return match[1].to_i if match
 
     raise Operations::Base::ParameterError, "#{setting_label(key)} must be a whole number."
   end
