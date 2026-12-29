@@ -14,14 +14,17 @@ class Hris::LevelMirrorAccountRaceTest < ActiveSupport::TestCase
     def field_value(field_id, kind:) = values.fetch(field_id, Hris::FieldValue.withheld)
   end
 
-  module PauseAfterFirstPerson
+  module PauseAfterPerson
     private
 
     def write_membership(change)
-      super.tap { TwoConnectionRace::Midway.reached!(:first_person_written) }
+      super.tap do
+        written = Thread.current.thread_variable_set(:people_written, Thread.current.thread_variable_get(:people_written).to_i + 1)
+        TwoConnectionRace::Midway.reached!(:"person_#{written}_written")
+      end
     end
   end
-  Hris::LevelMirror.prepend(PauseAfterFirstPerson)
+  Hris::LevelMirror.prepend(PauseAfterPerson)
 
   setup do
     @tenant = create(:tenant, :with_hibob_config)
@@ -43,29 +46,51 @@ class Hris::LevelMirrorAccountRaceTest < ActiveSupport::TestCase
 
   teardown { purge(@tenant) unless @writers_unconfirmed }
 
+  # Postgres can let the next group lock the tenant row before a save that
+  # waited on it, so the test holds that group until the save has committed.
   should "hold a save of another account until a unit's people are written, then write no more" do
-    @writers_unconfirmed = true
-    reached, resume = Queue.new, Queue.new
-    mirror = mirroring(midway: [ :first_person_written, reached, resume ])
-    reached.pop(timeout: 15) or flunk("the mirror never wrote its first person: #{mirror.join(1)&.value.inspect}")
-    save = in_thread { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") }
-    wait_until_blocked(save, behind: mirror.thread_variable_get(:backend_pid))
-    resume << true
-    outcomes = [ mirror, save ].map { |thread| thread.join(15) ? thread.value : flunk("a write never finished") }
+    outcomes = race_the_save(at: :person_1_written, saved: Queue.new)
 
     assert_equal %i[committed committed], outcomes
-    ActsAsTenant.with_tenant(@tenant) do
-      held = OrgMembership.where(person_id: @staff.map(&:id)).joins(:unit).group("org_units.level_id").count
-      assert_equal({ @division => 3 }, held)
-    end
-  ensure
-    resume << true
-    @writers_unconfirmed = false if [ mirror, save ].compact.map { stopped?(it) }.all?
+    assert_equal({ @division => 3 }, held_by_level)
+  end
+
+  should "keep the people of a group that locked the tenant before the save" do
+    outcomes = race_the_save(at: :person_4_written)
+
+    assert_equal %i[committed committed], outcomes
+    assert_equal({ @division => 3, @team => 3 }, held_by_level)
   end
 
   private
 
-  def mirroring(midway:)
+  # Pauses the mirror where +at+ says, saves another account behind it, then
+  # lets the mirror go on. With +saved+, the next group waits until the save
+  # has committed.
+  def race_the_save(at:, saved: nil)
+    @writers_unconfirmed = true
+    reached, resume = Queue.new, Queue.new
+    mirror = mirroring(midway: [ at, reached, resume ], saved:)
+    reached.pop(timeout: 15) or flunk("the mirror never got to #{at}: #{mirror.join(1)&.value.inspect}")
+    save = in_thread { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") }
+    wait_until_blocked(save, behind: mirror.thread_variable_get(:backend_pid))
+    resume << true
+    save.join(15) or flunk("the save never finished")
+    saved&.push(true)
+    [ mirror, save ].map { |thread| thread.join(15) ? thread.value : flunk("a write never finished") }
+  ensure
+    resume << true
+    saved&.push(true)
+    @writers_unconfirmed = false if [ mirror, save ].compact.map { stopped?(it) }.all?
+  end
+
+  def held_by_level
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgMembership.where(person_id: @staff.map(&:id)).joins(:unit).group("org_units.level_id").count
+    end
+  end
+
+  def mirroring(midway:, saved: nil)
     began = Tenant.find(@tenant.id)
     catalogue = [ list_field("work.division", "Division", %w[d1 Product]), list_field("work.department", "Department", %w[t1 Payments]) ]
     readings = @staff.to_h { [ it, reading("work.division" => "d1", "work.department" => "t1") ] }
@@ -76,8 +101,14 @@ class Hris::LevelMirrorAccountRaceTest < ActiveSupport::TestCase
         ActsAsTenant.with_tenant(began) do
           adapter = Hris::Hibob::Adapter.new(began)
           result = { errors: [], split_units: [], units_in_structures: [], org_graph_events: 0 }
-          Hris::LevelMirror.new(provider: "hibob", catalogue:, readings:, result:, today: Date.new(2026, 11, 13),
-                                writing: ->(**options, &write) { adapter.send(:writing_as_began, **options, &write) }).call
+          writing = lambda do |**options, &write|
+            if saved && options[:skipped_as] == :mirror_groups && Thread.current.thread_variable_get(:people_written)
+              saved.pop(timeout: 15) or raise "the save never committed"
+              saved = nil
+            end
+            adapter.send(:writing_as_began, **options, &write)
+          end
+          Hris::LevelMirror.new(provider: "hibob", catalogue:, readings:, result:, today: Date.new(2026, 11, 13), writing:).call
           raise "the mirror refused: #{result[:errors].inspect}" if result[:errors].any?
         end
       end
