@@ -32,7 +32,7 @@ class RequestTrace
     # @param entries [Array<Entry>]
     # @return [Array<Array(Integer, String)>]
     def describe(entries)
-      writes = entries.reject { |e| e.verb == "GET" || e.finished_at.nil? }
+      writes = entries.select { |e| e.wrote && e.finished_at }
       entries.flat_map do |entry|
         marks = [ [ entry.started_at, "request #{entry.seq} started: #{entry.verb} #{entry.action}" ] ]
         next marks unless entry.finished_at
@@ -69,8 +69,10 @@ class RequestTrace
       line = "request #{entry.seq} finished #{entry.status}: #{entry.verb} #{entry.action}, id #{entry.request_id || 'none'}; " \
              "flash in its cookie: #{yes_no(entry.flash_in)}; read the flash: #{yes_no(entry.read_flash)}; " \
              "wrote the session: #{wrote_phrase(entry.wrote)}"
-      spans = writes.select { |w| w.seq != entry.seq && entry.started_at < w.started_at && entry.finished_at > w.finished_at }
-      spans.empty? ? line : "#{line} (began before request #{spans.map(&:seq).join(', ')} and ended after it)"
+      return line unless entry.wrote
+
+      overtaken = writes.select { |w| w.seq != entry.seq && entry.started_at <= w.finished_at && entry.finished_at > w.finished_at }
+      overtaken.empty? ? line : "#{line} (began before request #{overtaken.map(&:seq).join(', ')} wrote the session, and wrote it again after)"
     end
 
     def yes_no(value) = value ? "yes" : "no"

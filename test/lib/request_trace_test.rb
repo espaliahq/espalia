@@ -27,16 +27,20 @@ class RequestTraceTest < ActiveSupport::TestCase
     assert_no_match(/Saved/, lines.join)
   end
 
-  should "name the write a request began before and ended after" do
+  should "name the session write a later write overtook, by whether each wrote, not by verb" do
     entries = [
       entry(seq: 1, verb: "GET", started_at: 0, finished_at: 50, wrote: :without_flash),
       entry(seq: 2, verb: "POST", started_at: 10, finished_at: 20, wrote: :with_flash),
-      entry(seq: 3, verb: "GET", started_at: 30, finished_at: 40)
+      entry(seq: 3, verb: "GET", started_at: 12, finished_at: 40, wrote: :without_flash),
+      entry(seq: 4, verb: "GET", started_at: 5, finished_at: 45),
+      entry(seq: 5, verb: "POST", started_at: 25, finished_at: 30)
     ]
 
     finished = RequestTrace.describe(entries).map(&:last).grep(/finished/)
-    assert_match(/request 1 finished.*\(began before request 2 and ended after it\)\z/, finished[0])
-    assert_no_match(/began before/, finished[2])
+    assert_match(/\Arequest 1 finished.*\(began before request 2, 3 wrote the session, and wrote it again after\)\z/, finished[0])
+    assert_match(/\Arequest 3 finished.*\(began before request 2 wrote the session, and wrote it again after\)\z/, finished[2])
+    assert_no_match(/began before/, finished[3], "a request that wrote no session cannot overwrite one")
+    assert_no_match(/request 5/, finished[0], "a POST that wrote no session is no write")
   end
 
   should "record nothing until armed, and skip assets and cable" do
