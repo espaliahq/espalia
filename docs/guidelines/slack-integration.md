@@ -101,8 +101,9 @@ both directions agree. Three outcomes, each with its own answer:
 - anyone else is told no account matches their Slack email.
 
 **A miss is remembered for 15 minutes** (`Slack::Identity::MISS_WINDOW`), in
-`Rails.cache`. It holds only the time of the miss, no email: the cache store
-does not purge an entry at its expiry. Inside the window that user's events
+`Rails.cache`, under a keyed digest of the Slack user id. It holds only the
+time of the miss, no email: the cache store does not purge an entry at its
+expiry. Inside the window that user's events
 skip `users.info`, unless the tenant row (a reconnect included) or any admitted
 person, membership or their account has changed since. Then the miss is
 dropped and the user resolves on a fresh lookup, so a joiner never waits. A

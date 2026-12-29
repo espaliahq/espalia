@@ -110,8 +110,10 @@ class Slack::Identity
   end
   private_class_method :remember_miss
 
+  # The key is a digest, so the cache row names no Slack account either.
   def self.miss_key(tenant, team_id, slack_user_id)
-    [ "slack-identity-miss", tenant.id, team_id, slack_user_id ].join("/")
+    digest = OpenSSL::HMAC.hexdigest("SHA256", Rails.application.secret_key_base, [ tenant.id, team_id, slack_user_id ].join("/"))
+    "slack-identity-miss/#{digest}"
   end
   private_class_method :miss_key
 

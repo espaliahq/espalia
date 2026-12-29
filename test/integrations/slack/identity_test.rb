@@ -143,6 +143,7 @@ class Slack::IdentityTest < ActiveSupport::TestCase
         with_cache { resolve("U_GHOST", CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })) }
 
         assert_equal Time.current - Slack::Identity::MISS_MARGIN, @cache.read(miss_key("U_GHOST"))
+        assert_not_includes miss_key("U_GHOST"), "U_GHOST"
       end
     end
 
