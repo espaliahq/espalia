@@ -342,6 +342,7 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
   private
 
   def assert_no_page_writes(&)
+    ActsAsTenant.with_tenant(@tenant) { @admin_tu.ensure_person! }
     assert_no_difference([ -> { Person.unscoped.where(tenant: @tenant).count }, -> { Rails.configuration.event_store.read.count } ], &)
   end
 end
