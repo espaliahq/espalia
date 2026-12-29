@@ -1623,12 +1623,36 @@ class OrgGraph::StructureAggregate
     [ kept, renamed ]
   end
 
-  # A unit of a type its structure brought back under a new id returns as that type.
+  # A unit of a type its structure brought back under a new id returns as that
+  # type, following each later return under another id to the one it holds now.
   def returning_kind(unit)
     structure_unit_id = structure_joined_beneath(unit.parent_id)
-    renamed = @renamed_level_ids.dig(structure_unit_id, unit.level_id)
     rules = kinds_at(structure_unit_id)
-    renamed && !rules.kind(unit.level_id) && rules.kind(renamed) ? renamed : unit.level_id
+    return unit.level_id if rules.kind(unit.level_id)
+
+    renames_of(structure_unit_id, unit.level_id).reverse.find { rules.kind(it) } || unit.level_id
+  end
+
+  # Each id a structure brought a type back under, in order, stopping should the ids ever loop.
+  def renames_of(structure_unit_id, level_id)
+    renames = @renamed_level_ids.fetch(structure_unit_id, {})
+    seen = Set[level_id]
+    [].tap { |chain| chain << (level_id = renames[level_id]) while renames[level_id] && seen.add?(renames[level_id]) }
+  end
+
+  # The ids a type took on its way to `level_id`, latest first, ending at `level_id` itself.
+  def renamed_from(structure_unit_id, level_id)
+    previous = @renamed_level_ids.fetch(structure_unit_id, {}).invert
+    seen = Set[level_id]
+    [ level_id ].tap { |chain| chain << (level_id = previous[level_id]) while previous[level_id] && seen.add?(previous[level_id]) }
+  end
+
+  # The id a unit returning as `returning_as` holds on a day: the latest of the ids
+  # its type was brought back under that had begun by then.
+  def returned_as_on(structure_unit_id, returning_as, day)
+    return unless returning_as
+
+    renamed_from(structure_unit_id, returning_as).find { @renamed_on.key?(it) && day >= @renamed_on[it] }
   end
 
   # A structure changes on a day no later than today, unless it is the day a
@@ -2976,7 +3000,7 @@ class OrgGraph::StructureAggregate
     days = [ on, *later ].uniq.sort
     ensure_ruled_from_above!(structure_unit_id, days, until_on:)
     days.each do |day|
-      level_id = returning_as && day >= @renamed_on.fetch(returning_as, day) ? returning_as : kind_on(unit_id, day) if unit_id
+      level_id = returned_as_on(structure_unit_id, returning_as, day) || kind_on(unit_id, day) if unit_id
       seated = parent_id && !(parent_id == structure_unit_id && declared_on?(parent_id, day))
       parent_level_id = seated ? kind_on(parent_id, day) : nil
       rules = dated_rules(structure_unit_id, day)

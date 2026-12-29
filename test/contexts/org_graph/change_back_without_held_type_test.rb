@@ -183,6 +183,28 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     end
   end
 
+  context "with a unit of the held type retired before its parent came back under a new id twice" do
+    setup do
+      @basket = SecureRandom.uuid_v7
+      declare_structure(@checkout, @group, also: team_level)
+      declare_structure(@hub, SecureRandom.uuid_v7, name: "Band")
+      as_tenant do
+        @system.create_unit(@basket, "Basket", level_id: @group, parent_id: @checkout, effective_on: @start)
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "earlier").retire_unit(@basket, effective_on: @start + 2)
+        @first = held_then_changed_back(@group, "first", retired_on: @start + 4)
+        @second = held_then_changed_back(@first, "second", retired_on: @start + 7)
+      end
+    end
+
+    should "bring it back under the id its structure holds now, from the day that id began" do
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("earlier") }
+
+      assert_not_equal @first, @second
+      assert_equal @second, as_tenant { OrgUnit.find(@basket).level_id }
+      assert_equal [ [ @start, @start + 7, @group ], [ @start + 7, nil, @second ] ], basket_kinds
+    end
+  end
+
   context "from the unit's activity, with a unit of the held type retired in the same change" do
     setup do
       @people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
@@ -285,6 +307,15 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
       @admin.remove_level(@group, effective_on: @today, structure_unit_id: @hub) unless still_held
     end
     [ retirement.event_id, withdrawal ]
+  end
+
+  # Retires Checkout, has Hub hold the type for a day, and changes the retirement back with the type under a new id.
+  def held_then_changed_back(level_id, cause_id, retired_on:)
+    OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id:).retire_unit(@checkout, effective_on: retired_on)
+    @admin.add_level(level_id, "Group", effective_on: retired_on + 1, structure_unit_id: @hub)
+    @admin.remove_level(level_id, effective_on: retired_on + 2, structure_unit_id: @hub)
+    OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id, held_kinds: { level_id => :new_id })
+    OrgTaxonomyLevel.find_by!(structure_unit_id: @checkout, name: "Group").id
   end
 
   def declare_structure(unit_id, level_id, name: "Group", also: nil)
