@@ -110,7 +110,8 @@ class EvidenceModalController < ApplicationController
 
   def render_respond
     request = find_authorized(EvidenceRequest, params.expect(:request_id), :respond?, policy_class: EvidenceRequestPolicy)
-    return render Views::Evidence::ModalRefusal.new(request: request), layout: false unless request.pending?
+    # A request about a forgotten person is closed before its row says so.
+    return render Views::Evidence::ModalRefusal.new(request: request), layout: false unless request.pending? && !request.assessee&.forgotten?
 
     render_modal(
       mode: :respond, assignment: assignment_for(request), request: request, content_editable: true,

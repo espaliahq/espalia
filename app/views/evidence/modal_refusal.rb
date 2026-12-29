@@ -10,7 +10,7 @@ class Views::Evidence::ModalRefusal < Views::Base
     "closed" => "It was closed."
   }.freeze
 
-  # @param request [EvidenceRequest] a request that is not pending
+  # @param request [EvidenceRequest] a request that is not open
   def initialize(request:)
     @request = request
   end
@@ -23,7 +23,7 @@ class Views::Evidence::ModalRefusal < Views::Base
           render Components::Kit::Button.new(variant: :ghost, icon: true, aria_label: "Close",
                                              data: { action: "modal#close" }) { "×" }
         end
-        p(class: "text-sm text-muted") { REASONS.fetch(@request.status, "It is no longer open.") }
+        p(class: "text-sm text-muted") { REASONS.fetch(@request.status, REASONS["closed"]) }
         div(class: "flex justify-end pt-4") do
           render Components::Kit::Button.new(variant: :outline, touch: true, data: { action: "modal#close" }) { "Close" }
         end
