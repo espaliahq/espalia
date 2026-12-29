@@ -89,6 +89,17 @@ class OrgGraph::UpcomingLeavingTest < ActiveSupport::TestCase
     assert_equal :disconnected, as_tenant { @handler.apply_upcoming_leaving(@sam.id, today: Date.new(2026, 3, 31), connected_as: -> { Tenant::HrisSync.new(connection: account("account-b"), writes: true) }) }
   end
 
+  should "stamp a date carrying the digest releases before this one stored with the account's digest now, once, keeping the day it arrived" do
+    sync("2026-03-05", left_on: "2026-03-31", syncing_as: -> { account("old-a") })
+    now = Tenant::HrisConnection.new(digest: "new-a", legacy_digest: "old-a")
+    sync("2026-03-10", left_on: "2026-03-31", syncing_as: -> { now })
+
+    assert_equal 0, sync("2026-03-12", left_on: "2026-03-31", syncing_as: -> { now })
+    recorded = events_of(OrgGraph::Events::UpcomingLeavingDateRecorded).map { it.data.values_at(:connection_digest, :upcoming_since) }
+    assert_equal [ [ "old-a", nil ], [ "new-a", "2026-03-05" ] ], recorded
+    assert_equal Date.new(2026, 3, 5), person.upcoming_leaving[:upcoming_since]
+  end
+
   should "carry the day a stamped date first arrived onto the leaving it writes" do
     sync("2026-03-05", left_on: "2026-03-31")
     sync("2026-03-10", left_on: "2026-03-31", syncing_as: -> { account("account-a") })

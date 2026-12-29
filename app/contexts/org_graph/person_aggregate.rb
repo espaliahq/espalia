@@ -1098,7 +1098,7 @@ class OrgGraph::PersonAggregate
       return if holds_upcoming_leaving?(left_on, provider, connection)
       return drop_upcoming_leaving(today, "superseded") if left_on == @left_on
 
-      data = provenance(provider, today).merge(left_on:, connection_digest: connection&.digest, upcoming_since: restamped_since(left_on, provider)).compact
+      data = provenance(provider, today).merge(left_on:, connection_digest: connection&.digest, upcoming_since: restamped_since(left_on, provider, connection)).compact
       return apply(OrgGraph::Events::UpcomingLeavingDateRecorded.new(data:))
     end
 
@@ -1108,13 +1108,15 @@ class OrgGraph::PersonAggregate
 
   def holds_upcoming_leaving?(left_on, provider, connection)
     sent_by = @upcoming_leaving&.dig(:connection_digest)
-    same_upcoming_leaving?(left_on, provider) && (connection ? connection.names?(sent_by) : sent_by.nil?)
+    same_upcoming_leaving?(left_on, provider) && sent_by == connection&.digest
   end
 
-  # A date recorded before dates carried a digest, sent again under an
-  # account, is stamped with it and keeps the day it first arrived.
-  def restamped_since(left_on, provider)
-    @upcoming_leaving[:upcoming_since] if same_upcoming_leaving?(left_on, provider) && @upcoming_leaving[:connection_digest].nil?
+  # A date recorded with no digest, or with the digest releases before
+  # {Tenant::HrisConnection} stored, sent again under the account, is
+  # stamped with its digest now and keeps the day it first arrived.
+  def restamped_since(left_on, provider, connection)
+    sent_by = @upcoming_leaving&.dig(:connection_digest)
+    @upcoming_leaving[:upcoming_since] if same_upcoming_leaving?(left_on, provider) && (sent_by.nil? || sent_by == connection&.legacy_digest)
   end
 
   def same_upcoming_leaving?(left_on, provider) = @upcoming_leaving&.values_at(:left_on, :provider) == [ left_on, provider ]
