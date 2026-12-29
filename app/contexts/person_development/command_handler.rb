@@ -684,7 +684,7 @@ class PersonDevelopment::CommandHandler
   # @param recorded_at [Time, String, nil] when the feedback was given, when
   #   that is earlier than now (an import)
   def record_evidence(person_id, framework_id, evidence_id, **evidence_attributes)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: evidence_attributes[:author_id]) do |aggregate|
       aggregate.record_evidence(evidence_id, **evidence_attributes_for(person_id, **evidence_attributes))
     end
   end
@@ -767,7 +767,7 @@ class PersonDevelopment::CommandHandler
   def update_evidence(person_id, framework_id, evidence_id,
                       title:, content:, evidence_type:, custom_type_label:,
                       external_reference:, edited_by_id:)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: edited_by_id) do |aggregate|
       aggregate.update_evidence(evidence_id,
         title: title, content: content, evidence_type: evidence_type,
         custom_type_label: custom_type_label,
@@ -785,7 +785,7 @@ class PersonDevelopment::CommandHandler
   # @param reason [String, nil] optional explanation
   def withdraw_evidence(person_id, framework_id, evidence_id,
                         withdrawn_by_id:, reason: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: withdrawn_by_id) do |aggregate|
       aggregate.withdraw_evidence(evidence_id,
         withdrawn_by_id: withdrawn_by_id, reason: reason)
     end
@@ -824,7 +824,7 @@ class PersonDevelopment::CommandHandler
       raise PersonDevelopment::Aggregate::CommandError, ASKED_FORGOTTEN if hold_person_asked(requestee_person_id, person_id)
       # Before the stream: the projection's key to the requester would otherwise
       # wait on an erase of them that waits on this stream.
-      PersonDevelopment::ForgottenSubject.refuse!(requested_by_id)
+      PersonDevelopment::ForgottenSubject.refuse_writer!(requested_by_id)
 
       @repository.with_person_development(person_id, framework_id) do |aggregate|
         aggregate.request_evidence(request_id,

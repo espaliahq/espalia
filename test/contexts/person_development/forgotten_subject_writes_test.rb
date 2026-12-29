@@ -15,7 +15,7 @@ class PersonDevelopment::ForgottenSubjectWritesTest < ActiveSupport::TestCase
   class DoorSpy
     attr_reader :opened_with
 
-    def with_person_development(_person_id, _framework_id, forgotten: nil)
+    def with_person_development(_person_id, _framework_id, forgotten: nil, writer: nil)
       (@opened_with ||= []) << forgotten
     end
 

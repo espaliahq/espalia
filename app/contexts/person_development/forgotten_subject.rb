@@ -31,6 +31,19 @@ module PersonDevelopment::ForgottenSubject
     raise Forgotten if hold(person_id)
   end
 
+  # Refuses a write by a forgotten person to someone else's stream. The caller
+  # takes it before the subject's, as the erase takes the writer's row before
+  # the streams it closes requests on.
+  #
+  # @param writer_id [String]
+  # @raise [Forgotten] when the writer has been forgotten
+  # @return [void]
+  def self.refuse_writer!(writer_id)
+    raise Forgotten, WRITER_FORGOTTEN if hold(writer_id)
+  end
+
+  WRITER_FORGOTTEN = "the person making this change has been forgotten"
+
   # Takes the same lock without refusing, for a caller that must lock before
   # it authorises, or that locks a person other than the subject. Its first
   # write refuses as usual.

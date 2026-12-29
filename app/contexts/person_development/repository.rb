@@ -30,11 +30,15 @@ class PersonDevelopment::Repository
   # @param framework_id [String] UUID of the framework
   # @param forgotten [Symbol, nil] the reason from {FORGOTTEN_ALLOWED} this
   #   write goes ahead for a forgotten person; nil refuses them
+  # @param writer [String, nil] the person making the change, when it's
+  #   someone other than the subject: their row is held first and a forgotten
+  #   writer refused, as their erase holds them before the streams it touches
   # @yield [PersonDevelopment::Aggregate] the loaded aggregate
-  # @raise [PersonDevelopment::ForgottenSubject::Forgotten] when the person has been forgotten
+  # @raise [PersonDevelopment::ForgottenSubject::Forgotten] when the person or the writer has been forgotten
   # @raise [VersionConflict] when another write to the stream landed first
-  def with_person_development(person_id, framework_id, forgotten: nil, &block)
+  def with_person_development(person_id, framework_id, forgotten: nil, writer: nil, &block)
     raise ArgumentError, "unknown forgotten-person exception #{forgotten.inspect}" if forgotten && !FORGOTTEN_ALLOWED.include?(forgotten)
+    raise ArgumentError, "a forgotten-person exception takes no writer" if forgotten && writer
 
     stream = EventStreamNaming.person_development_stream(person_id, framework_id)
     tenant = ActsAsTenant.current_tenant
@@ -54,6 +58,7 @@ class PersonDevelopment::Repository
     return store.call if forgotten
 
     Person.transaction do
+      PersonDevelopment::ForgottenSubject.refuse_writer!(writer) if writer && writer != person_id
       PersonDevelopment::ForgottenSubject.refuse!(person_id)
       store.call
     end
