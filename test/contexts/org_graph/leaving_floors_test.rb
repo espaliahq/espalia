@@ -23,38 +23,16 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
 
   def refused(&) = assert_raises(RuntimeError) { as_tenant(&) }.message
 
-  should "hold a sync's return before a leaving still ahead for an admin, keeping them left, and yield its date" do
-    held = nil
-    written = as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-20", employment_status: "employed") { |_, on| held = on } }
-
-    assert person.left?
-    assert_equal Date.new(2026, 4, 30), person.left_on
-    assert_equal Date.new(2026, 4, 20), held
-    assert_equal 0, written
-  end
-
-  should "hold no return the sync sends on the leaving's day, which cancels the leaving" do
-    held = :unset
-    as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-30", employment_status: "employed") { |_, on| held = on } }
+  should "let a sync's return before a leaving still ahead cancel it, as the aggregate holds no return floor" do
+    as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-20", employment_status: "employed") }
 
     assert_not person.left?
-    assert_nil held
+    assert_equal Date.new(2026, 4, 20), person.returned_on
   end
 
-  should "write the return a later sync sends once its date is past the leaving, and hold nothing" do
-    held = :unset
+  should "let a sync move the leaving it reported after its return before a leaving still ahead" do
     as_tenant do
       @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-20", employment_status: "employed")
-      @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-05-04", employment_status: "employed") { |_, on| held = on }
-    end
-
-    assert_equal Date.new(2026, 5, 4), person.returned_on
-    assert_nil held
-  end
-
-  should "let a sync move the leaving it reported after a stream's return before a leaving still ahead" do
-    as_tenant do
-      @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-20")
       @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-25", employment_status: "left", left_on: "2026-04-25")
       @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-26", employment_status: "left", left_on: "2026-04-26")
     end
@@ -64,7 +42,7 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
 
   should "let a leave repeating a sync's leaving below the marking floor write nothing" do
     as_tenant do
-      @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-04-20")
+      @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-20", employment_status: "employed")
       @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-04-25", employment_status: "left", left_on: "2026-04-25")
     end
     aggregate = person

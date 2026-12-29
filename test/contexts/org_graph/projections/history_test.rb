@@ -380,13 +380,13 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
       assert_equal [ [ "2025-06-01", "2026-04-16", "employed" ], [ "2026-04-16", nil, "left" ] ], statuses(@ada)
     end
 
-    should "cancel a leaving dated ahead when a stream's return comes before it takes effect, keeping what was known before" do
+    should "cancel a leaving dated ahead when the person returns before it takes effect, keeping what was known before" do
       record(@ada, started_on: "2025-06-01")
       as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-02-20") }
       later
       before_return = Time.current
       later
-      as_tenant { @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-02-03") }
+      as_tenant { @handler.sync_person(@ada.id, **ESPALIA, effective_on: "2026-02-03", employment_status: "employed") }
 
       assert_not as_tenant { OrgGraph::Repository.new.load_person(@ada.id).left? }
       assert_equal [ [ "2025-06-01", "2026-02-03", "employed" ], [ "2026-02-03", nil, "employed" ] ], statuses(@ada)
