@@ -15,8 +15,9 @@
 class TenantStreams::Repository
   class NoTransaction < StandardError; end
 
-  # @param event_store [RubyEventStore::Client]
-  def initialize(event_store: Rails.configuration.event_store)
+  # @param event_store [RubyEventStore::Client] the replay's store during a rebuild, so a
+  #   projection's reset folds what the replay reads
+  def initialize(event_store: Projections::Replayer.event_store)
     @event_store = event_store
     @repository = Projections::GuardedRepository.new(event_store, refusal: "These settings are being rebuilt; try again in a minute.")
   end
