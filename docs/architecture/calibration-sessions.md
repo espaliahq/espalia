@@ -865,8 +865,9 @@ greys the person out) with one optional shared reason.
 PersonDevelopment command the assessment surface uses — hub card,
 requestee notification, reminder sweep, response flow all ride along —
 then records `CalibrationEvidenceRequestRaised` on the session stream.
-Two streams, deliberately not atomic, request leads (the flag →
-clarification shape).
+Two streams written in one transaction, request first: if the provenance
+write loses (the session closed mid-request), neither is stored and the
+requestee is not notified.
 
 **Two authorization bars, both in the Operation**: the facilitator bar
 (outcomes are raised on the session's authority) AND the per-person

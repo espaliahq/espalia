@@ -6,6 +6,13 @@
 # Injects tenant_id into event metadata automatically.
 #
 class PersonDevelopment::Repository
+  # Another write to the same person's stream landed between this one's load
+  # and its store, so nothing was stored. A subclass, so the retries that
+  # rescue the store's own error still catch it.
+  class VersionConflict < RubyEventStore::WrongExpectedEventVersion; end
+
+  VERSION_CONFLICT = "Another change to this person's assessment landed at the same moment, so yours wasn't saved. Please try again."
+
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
@@ -25,6 +32,7 @@ class PersonDevelopment::Repository
   #   write goes ahead for a forgotten person; nil refuses them
   # @yield [PersonDevelopment::Aggregate] the loaded aggregate
   # @raise [PersonDevelopment::ForgottenSubject::Forgotten] when the person has been forgotten
+  # @raise [VersionConflict] when another write to the stream landed first
   def with_person_development(person_id, framework_id, forgotten: nil, &block)
     raise ArgumentError, "unknown forgotten-person exception #{forgotten.inspect}" if forgotten && !FORGOTTEN_ALLOWED.include?(forgotten)
 
@@ -47,6 +55,8 @@ class PersonDevelopment::Repository
       PersonDevelopment::ForgottenSubject.refuse!(person_id)
       store.call
     end
+  rescue RubyEventStore::WrongExpectedEventVersion
+    raise VersionConflict, VERSION_CONFLICT
   end
 
   # @param person_id [String] UUID of the person
