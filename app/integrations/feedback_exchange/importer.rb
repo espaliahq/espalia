@@ -155,15 +155,23 @@ class FeedbackExchange::Importer
 
   def withdraw_by_author(ledger, item, record, reason)
     refusal = refused(record["id"]) do
-      dispatch(record["origin"], record["id"], actor_id: item.author_id) do
-        @command_handler.withdraw_evidence(item.person_id, item.framework_id, item.id,
-          withdrawn_by_id: item.author_id, reason: reason)
-      end
+      dispatch(record["origin"], record["id"], actor_id: item.author_id) { withdraw_as_author(item, reason) }
     end
     return refusal if refusal
 
     write(ledger, status: "withdrawn", evidence_id: item.id, record: nil, peer_updated_at: peer_updated_at(record))
     result(:withdrawn, evidence_id: item.id)
+  end
+
+  # A forgotten author can't write here, but can still take their feedback
+  # back, with no reason.
+  def withdraw_as_author(item, reason)
+    if Person.find_by(id: item.author_id)&.forgotten?
+      @command_handler.withdraw_own_feedback(item.person_id, item.framework_id, item.id, author_id: item.author_id)
+    else
+      @command_handler.withdraw_evidence(item.person_id, item.framework_id, item.id,
+        withdrawn_by_id: item.author_id, reason: reason)
+    end
   end
 
   # Runs a write the domain may refuse (the recipient was unassigned since,
