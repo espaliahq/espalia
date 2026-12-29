@@ -528,6 +528,11 @@ grant/revoke, reporting-manager). When you add a projection for a new
 assessment action, add the same broadcast — a feed entry that only appears
 on the next manual reload does not satisfy this rule.
 
+A write sends one signal per assessment, however many events it stores:
+`PersonDevelopment::Repository#with_person_development` wraps each write in
+`Live::AssessmentChannel.coalescing`, which collects the projections' calls
+and schedules one signal per assessment once the write's block returns.
+
 ## Real-Time Sync
 
 Rating changes by another viewer are broadcast via ActionCable. `assessment_sync_controller` observes a signal element for Turbo Stream replacements and triggers a frame reload:

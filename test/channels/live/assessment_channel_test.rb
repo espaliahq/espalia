@@ -104,7 +104,66 @@ class Live::AssessmentChannelTest < ActionCable::Channel::TestCase
     end
   end
 
+  context "coalescing (#638)" do
+    should "send one signal for a block that broadcasts the same assessment twice" do
+      sent = capture_pings do
+        Live::AssessmentChannel.coalescing do
+          2.times { Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id)) }
+        end
+      end
+
+      assert_equal 1, sent.size
+    end
+
+    should "send nothing for a block that raises, and leave the next write on the thread its own signal" do
+      sent = capture_pings do
+        assert_raises(RuntimeError) do
+          Live::AssessmentChannel.coalescing do
+            Live::AssessmentChannel.coalescing { Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id)) }
+            raise "rolled back"
+          end
+        end
+        assert_empty sent_so_far
+
+        Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id))
+      end
+
+      assert_equal 1, sent.size
+    end
+
+    should "keep each thread's block to its own writes" do
+      inside = Queue.new
+      done = Queue.new
+      sent = capture_pings do
+        holder = Thread.new do
+          Live::AssessmentChannel.coalescing do
+            Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id))
+            inside << true
+            done.pop
+          end
+        end
+        inside.pop
+        Thread.new { Live::AssessmentChannel.broadcast_sync(sync_event(tenant_id: @tenant.id)) }.join
+        assert_equal 1, sent_so_far.size, "the other thread's write signals at once"
+        done << true
+        holder.join
+      end
+
+      assert_equal 2, sent.size
+    end
+  end
+
   private
+
+  # Records each signal sent while the block runs; sent_so_far reads them mid-block.
+  def capture_pings
+    @pings = []
+    lock = Mutex.new
+    Turbo::StreamsChannel.stub(:broadcast_replace_to, ->(name, **) { lock.synchronize { @pings << name } }) { yield }
+    @pings
+  end
+
+  def sent_so_far = @pings.dup
 
   def forget(person)
     person.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
