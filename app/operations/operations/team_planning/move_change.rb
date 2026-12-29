@@ -32,10 +32,17 @@ class Operations::TeamPlanning::MoveChange < Operations::Base
     scenario_id = scenario_id!(:scenario_id)
     to_scenario_id = refusing_bad_plans do
       handler.move_change(plan_id, scenario_id:, subject_id: params[:subject_id], facet: params[:facet],
-                                   direction: params[:direction], to_scenario_id: scenario_id!(:to_scenario_id)) do |plan, change, step_id|
+                                   direction: params[:direction], to_scenario_id: scenario_id!(:to_scenario_id),
+                                   settled: method(:moved_within_scope!)) do |plan, change, step_id|
         within_scope!(plan, change.class, change.data[:subject_id], change.data, scenario_id: step_id) if change
       end
     end
     { plan_id:, scenario_id:, to_scenario_id:, subject_id: params[:subject_id], facet: params[:facet], moved: true }
+  end
+
+  private
+
+  def moved_within_scope!(plan, step_ids)
+    step_ids.each { none_in_through_retired!(plan, it, params[:facet]) if plan.scenario?(it) }
   end
 end

@@ -6,8 +6,10 @@ person's address, their login moves with it (see
 login keeps its link and role, and the tenant's HRIS page lists the person
 under *Sign-ins to settle*. Its credentials are replaced too, unless another
 person it is linked to still holds its address. Until it is settled, the login can't sign in or
-reset its password by address, and provisioning leaves it alone. The person
-sees "contact your administrator".
+reset its password by address, and provisioning leaves it alone. A sign-in
+that proves the person, by password or Google, tells them to contact an
+administrator. A reset request gets the answer any address gets, and sends
+nothing.
 
 An admin whose own login is in this state still has two ways back: another
 admin of the tenant, or this task. The task never leaves a tenant without an

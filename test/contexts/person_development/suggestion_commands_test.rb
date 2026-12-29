@@ -174,6 +174,22 @@ class PersonDevelopment::SuggestionCommandsTest < ActiveSupport::TestCase
       assert_equal 0, suggest(proposal(@ownership, 3))
     end
 
+    should "keep both dismissals when a migration merges their cells" do
+      suggest(proposal(@ownership, 3), proposal(@collaboration, 3))
+      ownership_id, collaboration_id = suggestion_ids
+      with_aggregate { |agg| agg.dismiss_suggestion(ownership_id, evidence_id: @item.id, dismissed_by_id: @morgan.id) }
+      with_aggregate { |agg| agg.dismiss_suggestion(collaboration_id, evidence_id: @item.id, dismissed_by_id: @jordan.id) }
+
+      migrate(@ownership, @collaboration)
+
+      assert_equal %w[dismissed dismissed], [ ownership_id, collaboration_id ].map { aggregate.suggestion_status(it) }
+      assert_equal 0, suggest(proposal(@collaboration, 3))
+      before = table
+      rebuild
+      assert_equal 2, before.size
+      assert_equal before, table
+    end
+
     should "leave a table that a rebuild from the stream writes back the same after a collision" do
       suggest(proposal(@ownership, 3), proposal(@collaboration, 3), proposal(@collaboration, 4))
       _, collaboration_id, = suggestion_ids

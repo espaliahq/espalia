@@ -46,8 +46,8 @@ class LoginFollowsAddressTest < ActionDispatch::IntegrationTest
     should "get back in with a reset sent to the new address, and none to the old" do
       rename
 
-      assert_no_emails { post user_password_path, params: { user: { email: "first@example.com" } } }
-      assert_emails(1) { post user_password_path, params: { user: { email: "renamed@example.com" } } }
+      assert_no_emails { perform_enqueued_jobs { post user_password_path, params: { user: { email: "first@example.com" } } } }
+      assert_emails(1) { perform_enqueued_jobs { post user_password_path, params: { user: { email: "renamed@example.com" } } } }
     end
 
     should "close the login's live connections once the change is committed" do
