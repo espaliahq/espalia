@@ -132,11 +132,11 @@ new one. The maintainer asked for these to be folded in and closed.
 - **Fix every fault the PR introduces before it merges,** whatever kind it is.
   It is never filed.
 - **Fix a fault on your PR's own rule in that PR,** as its own commit, when any
-  review or your testing turns it up and the PR didn't introduce it, unless one
-  of the exceptions below applies.
-- **Fold in an open follow-up on the same rule in the same place.** Claim it
-  first (rule 1). Then add one commit per issue, and a `Closes #n` for each in
-  the PR body. The limits in
+  review or your testing turns it up and the PR didn't introduce it, unless the
+  list below says it waits.
+- **Fold in an open follow-up on the same rule in the same place,** unless the
+  list below says it waits. Claim it first (rule 1). Then add one commit per
+  issue, and a `Closes #n` for each in the PR body. The limits in
   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
   apply to a fold too.
 - **A fault the PR didn't introduce waits, with a record, in the first of
@@ -145,12 +145,13 @@ new one. The maintainer asked for these to be folded in and closed.
     maintainer privately, or report it as [SECURITY.md](../../SECURITY.md)
     says. On the PR, count it as one finding reported privately, answer any
     public thread on it with only that, and leave the fix to the maintainer;
-  - already tracked by an open issue: comment the finding on that issue. This
-    covers one another branch has in progress, and a P3 without the
-    coordinator's agreement (see [Issue priorities](#issue-priorities));
+  - tracked by an open issue that another branch has in progress, or that is a
+    P3 without the coordinator's agreement (see
+    [Issue priorities](#issue-priorities)): comment the finding on that issue;
   - on a different rule or module, a change of behaviour in its own right, a
     decision that is the maintainer's to make, or work that needs a new event
-    type or a production step: file it as its own issue.
+    type or a production step: comment it on the open issue that tracks it,
+    or file it as its own issue if none does.
 - **A fold never skips the gate.** A folded commit is a new commit, so the
   `/code-review` bar in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
