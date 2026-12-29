@@ -1805,15 +1805,9 @@ class PersonDevelopment::Aggregate
           [ cap == from ? to : cap, ordinal ]
         }.to_set
       end
-      # A role's frozen cells follow the survivor too, or a mid-alignment
-      # publish would thaw the evolved capability's cells.
-      @alignments.each_value do |alignment|
-        next if alignment[:cells] == :all
-
-        alignment[:cells] = alignment[:cells].to_set { |cap, ordinal| [ cap == from ? to : cap, ordinal ] }
-      end
       rekey_suggestions(from, to) unless from == to
       rekey_ratings(from, to) unless from == to || @ratings_frozen
+      rekey_alignment_cells(from, to) unless from == to
     end
   end
 
@@ -1829,6 +1823,20 @@ class PersonDevelopment::Aggregate
       @rated_cells << target
       [ @self_ratings, @manager_ratings, @aligned_ratings ].each do |ratings|
         ratings[target] = ratings.delete(cell) if ratings.key?(cell)
+      end
+    end
+  end
+
+  # A role's cells follow the survivor, or a mid-alignment publish would thaw
+  # the evolved capability's cells. A cell whose rating stayed under the
+  # retiring id, merged or frozen, stays covered as well.
+  def rekey_alignment_cells(from, to)
+    @alignments.each_value do |alignment|
+      next if alignment[:cells] == :all
+
+      alignment[:cells] = alignment[:cells].each_with_object(Set.new) do |(cap, ordinal), cells|
+        cells << [ cap, ordinal ] unless cap == from && !@rated_cells.include?([ cap, ordinal ])
+        cells << [ to, ordinal ] if cap == from
       end
     end
   end
