@@ -148,7 +148,7 @@ gem "csv", "~> 3.3"
 # Event sourcing for Framework and Person Development aggregates.
 # `rails_event_store/all` is required instead of the umbrella's default entrypoint
 # because the latter loads the deprecated `rails_event_store_active_record` gem.
-gem "rails_event_store", "~> 3.1", require: "rails_event_store/all"
+gem "rails_event_store", "~> 3.3", require: "rails_event_store/all"
 gem "ruby_event_store-active_record", "~> 3.2"
 
 # HTTP client for HRIS and external API integrations
