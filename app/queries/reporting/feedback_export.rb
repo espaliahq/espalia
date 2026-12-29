@@ -107,9 +107,15 @@ class Reporting::FeedbackExport
 
   # The links an item applies to now. A withdrawn item a framework migration
   # orphaned has none left, so it shows the ones it had rather than nothing.
+  # An active item with none, such as feedback a publish stranded, is
+  # unplaced and applies to no cell.
   def shown_links(items)
+    withdrawn = items.select { |item| item.link_status == "withdrawn" }.to_set(&:id)
     EvidenceLink.where(evidence_id: items.map(&:id)).order(:linked_at, :id).group_by(&:evidence_id)
-      .transform_values { |links| links.select { |link| link.link_status == "active" }.presence || links }
+      .to_h do |evidence_id, links|
+        active = links.select { |link| link.link_status == "active" }
+        [ evidence_id, active.presence || (withdrawn.include?(evidence_id) ? links : []) ]
+      end
   end
 
   def load_people(placed_ids, items, requests)
