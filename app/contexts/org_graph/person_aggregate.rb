@@ -149,7 +149,8 @@ class OrgGraph::PersonAggregate
   #
   # @param provider [String] one of {PROVIDERS}
   # @param effective_on [Date, String] their leaving date
-  # @param marker [Hash] who marked them as left in Espalia: :marked_by_id, or :marked_by_user_id for an account with no person
+  # @param marker [Hash] who marked them as left in Espalia: :marked_by_id, or :marked_by_user_id for an account with no person,
+  #   with :acting_account_id or :as_platform_admin
   # @raise [RuntimeError] unless the person has been recorded, or for a date
   #   before {#refuse_early_leaving!} allows, unless it repeats the leaving held
   def leave(provider:, effective_on:, **marker)
@@ -1121,7 +1122,9 @@ class OrgGraph::PersonAggregate
     ))
   end
 
-  def marked(marked_by_id: nil, marked_by_user_id: nil) = { marked_by_id:, marked_by_user_id: }.compact
+  def marked(marked_by_id: nil, marked_by_user_id: nil, acting_account_id: nil, as_platform_admin: nil)
+    { marked_by_id:, marked_by_user_id:, acting_account_id:, as_platform_admin: }.compact
+  end
 
   def write_return(replacing, provider:, effective_on:, **marker)
     replaced = @return_id
