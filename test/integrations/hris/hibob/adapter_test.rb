@@ -2050,13 +2050,16 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         assert_equal [ Date.current.iso8601, "first_recorded" ], recorded(stray).values_at(:left_on, :left_on_source)
       end
 
-      should "pass over a termination date still to come for a leaver with no stream" do
+      should "hold a termination date still to come for a leaver with no stream as upcoming, under the sync's account" do
+        terminates = (Date.current + 30).iso8601
         stray = create(:person, tenant: @tenant, external_id: "bob-009", hris_source: "hibob",
-                                hris_raw_data: { "internal" => { "terminationDate" => (Date.current + 30).iso8601 } })
+                                hris_raw_data: { "internal" => { "terminationDate" => terminates } })
 
         build_adapter(@fixture["employees"]).sync_people
 
         assert_equal [ Date.current.iso8601, "first_recorded" ], recorded(stray).values_at(:left_on, :left_on_source)
+        held = Rails.configuration.event_store.read.stream(stream_of(stray)).of_type(OrgGraph::Events::UpcomingLeavingDateRecorded).to_a.sole
+        assert_equal [ terminates, @tenant.reload.hris_connection_digest ], [ held.data[:left_on].to_s, held.data[:connection_digest] ]
       end
 
       should "record someone with no stream as having left when Espalia holds their title and manager" do

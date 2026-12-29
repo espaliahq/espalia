@@ -33,11 +33,16 @@ class OrgGraph::CommandHandler
   # Records a person the Org Graph has not seen before.
   #
   # @param person_id [String] UUID of the person
+  # @param upcoming_left_on [Date, nil] a later leaving date the HRIS holds
+  #   for someone recorded as left, held as upcoming
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#record}
-  def record_person(person_id, **facts)
+  def record_person(person_id, upcoming_left_on: nil, **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
-    with_facts(person_id, plan, facts[:provider], *facts.keys) { |person| person.record(person_id, **facts) }
+    with_facts(person_id, plan, facts[:provider], *facts.keys) do |person|
+      person.record(person_id, **facts)
+      hold_upcoming_leaving(person, upcoming_left_on, **facts.slice(:provider, :effective_on)) if upcoming_left_on && facts[:employment_status] == "left"
+    end
   end
 
   # Applies the facts a provider supplies for one person in one load of their
@@ -83,6 +88,8 @@ class OrgGraph::CommandHandler
   # @param left_on_source [String, nil] where a leaving date worked out from
   #   the person's row came from; kept only when they are first recorded
   # @param withheld [Array<String>] fact kinds, such as "site", the provider read only part of
+  # @param upcoming_left_on [Date, nil] a later leaving date to hold for
+  #   someone first recorded as left on `left_on`; ignored once recorded
   # @param syncing_as [#call, nil] asked once the person's stream is locked,
   #   inside its transaction: the digest of the HRIS account the sync runs
   #   under, which an upcoming leaving date it records carries, or false when
@@ -92,7 +99,7 @@ class OrgGraph::CommandHandler
   #   date the stream holds in place of `left_on`, later or earlier, if a return held it
   # @return [Integer] how many events were written
   def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [],
-                  syncing_as: nil, **facts)
+                  upcoming_left_on: nil, syncing_as: nil, **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
@@ -120,6 +127,7 @@ class OrgGraph::CommandHandler
         left_on = nil unless employment_status == "left"
         later_left_on = left_on if left_on.present? && left_on.to_date > effective_on.to_date && !leaves_before_start?(left_on, started_on)
         left_on = effective_on if later_left_on
+        later_left_on ||= upcoming_left_on if employment_status == "left" && upcoming_left_on.present? && upcoming_left_on.to_date > effective_on.to_date
         if employment_status == "left" && (left_on.blank? || leaves_before_start?(left_on, started_on))
           left_on, left_on_source = effective_on, "first_recorded"
         end
@@ -726,6 +734,14 @@ class OrgGraph::CommandHandler
   end
 
   def today = ActsAsTenant.current_tenant.today
+
+  # Stamped with the account saved now, read under the lock a settings save
+  # takes, so a disconnect that commits after this drops the date.
+  def hold_upcoming_leaving(person, left_on, provider:, effective_on:)
+    return if provider == ESPALIA
+
+    person.match_status("left", provider:, effective_on:, left_on:, connection_digest: ActsAsTenant.current_tenant.saved_hris_connection_digest)
+  end
 
   # After a return the stream and the HRIS can each hold the later start, so
   # a leaving is dropped only when it falls before both. For someone employed,
