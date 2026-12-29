@@ -924,6 +924,67 @@ class Operations::BaseTest < ActiveSupport::TestCase
     end
   end
 
+  ExactlyOneFixture = Class.new(Operations::Base) do
+    parameter :to_unit_id, String
+    parameter :to_position_id, String
+    parameter :to_team_id, String
+    exactly_one_of :to_unit_id, :to_position_id, :to_team_id
+    def policy_check = nil
+    def perform = params
+  end
+
+  context "exactly_one_of DSL" do
+    should "accept a call supplying one of the group, a blank included" do
+      assert_equal "u", ExactlyOneFixture.call(context: build_context, params: { to_unit_id: "u" })[:to_unit_id]
+      assert_equal "", ExactlyOneFixture.call(context: build_context, params: { to_team_id: "" })[:to_team_id]
+    end
+
+    should "refuse a call supplying none of the group" do
+      err = assert_raises(Operations::Base::ParameterError) { ExactlyOneFixture.new(context: build_context, params: {}) }
+      assert_equal "give one of: to_unit_id, to_position_id, to_team_id", err.message
+    end
+
+    should "refuse a call supplying more than one, a blank alongside included" do
+      [ { to_unit_id: "u", to_position_id: "p" }, { to_position_id: "p", to_team_id: "" } ].each do |params|
+        err = assert_raises(Operations::Base::ParameterError) { ExactlyOneFixture.new(context: build_context, params:) }
+        assert_equal "give only one of: to_unit_id, to_position_id, to_team_id", err.message
+      end
+    end
+
+    should "refuse in the group's own words, one message for both or one for each" do
+      both = Class.new(Operations::Base) do
+        parameter :a, String
+        parameter :b, String
+        exactly_one_of :a, :b, message: "Give a or b"
+        def policy_check = nil
+        def perform = params
+      end
+      each = Class.new(Operations::Base) do
+        parameter :a, String
+        parameter :b, String
+        exactly_one_of :a, :b, neither: "Give a or b", several: "Give a or b, not both"
+        def policy_check = nil
+        def perform = params
+      end
+
+      assert_equal "Give a or b", assert_raises(Operations::Base::ParameterError) { both.new(context: build_context, params: {}) }.message
+      assert_equal "Give a or b", assert_raises(Operations::Base::ParameterError) { both.new(context: build_context, params: { a: "1", b: "2" }) }.message
+      assert_equal "Give a or b", assert_raises(Operations::Base::ParameterError) { each.new(context: build_context, params: {}) }.message
+      assert_equal "Give a or b, not both", assert_raises(Operations::Base::ParameterError) { each.new(context: build_context, params: { a: "1", b: "2" }) }.message
+    end
+
+    should "reject an undeclared name, a repeated name or a group of one at load time" do
+      [ %i[a nope], %i[a a], %i[a] ].each do |names|
+        assert_raises(ArgumentError) do
+          Class.new(Operations::Base) do
+            parameter :a, String
+            exactly_one_of(*names)
+          end
+        end
+      end
+    end
+  end
+
   BlankFixture = Class.new(Operations::Base) do
     parameter :name, String, allow_blank: false
     parameter :description, String

@@ -170,6 +170,41 @@ class Mcp::OperationToToolTest < ActiveSupport::TestCase
     end
   end
 
+  ExactlyOneFixture = Class.new(Operations::Base) do
+    parameter :to_unit_id, String
+    parameter :to_position_id, String
+    exactly_one_of :to_unit_id, :to_position_id
+    def policy_check = nil
+    def perform = nil
+  end
+
+  ExactlyOneAndAnyOfFixture = Class.new(Operations::Base) do
+    parameter :a, String
+    parameter :b, String
+    parameter :c, String
+    parameter :d, String
+    requires_any_of :a, :b
+    exactly_one_of :c, :d
+    def policy_check = nil
+    def perform = nil
+  end
+
+  context "exactly_one_of" do
+    should "emit a bare oneOf for a single group, each branch required alone" do
+      assert_equal [ { required: [ "to_unit_id" ] }, { required: [ "to_position_id" ] } ], schema_for(ExactlyOneFixture)[:oneOf]
+    end
+
+    should "nest beside the other constraints under allOf" do
+      assert_equal(
+        [
+          { anyOf: [ { required: [ "a" ] }, { required: [ "b" ] } ] },
+          { oneOf: [ { required: [ "c" ] }, { required: [ "d" ] } ] }
+        ],
+        schema_for(ExactlyOneAndAnyOfFixture)[:allOf]
+      )
+    end
+  end
+
   ConditionalFixture = Class.new(Operations::Base) do
     parameter :evidence_type, String, required: true, allowed: %w[note other]
     parameter :custom_type_label, String

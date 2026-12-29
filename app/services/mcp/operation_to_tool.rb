@@ -72,8 +72,8 @@ class Mcp::OperationToTool
   # Cross-parameter constraints → JSON Schema, the only way to advertise rules
   # the flat `required` array above (an "all of") can't express.
   #
-  # Four kinds are emitted: `requires_any_of` groups as `anyOf`, `excludes`
-  # pairs as `not`, and both `requires_when` and `forbids_when` declarations as
+  # Five kinds are emitted: `requires_any_of` groups as `anyOf`,
+  # `exactly_one_of` groups as `oneOf`, `excludes` pairs as `not`, and both `requires_when` and `forbids_when` declarations as
   # `if`/`then` (the latter with a `not`). One constraint is merged bare; several must ALL hold, so they
   # nest under `allOf` — flattening them would say "satisfy any one", which is
   # weaker than declared.
@@ -86,7 +86,7 @@ class Mcp::OperationToTool
   #
   # @return [Hash] merged into the input schema (empty when unconstrained)
   def constraint_schema
-    constraints = any_of_groups + if_then_schemas + dependent_required_schema + exclusion_schemas
+    constraints = any_of_groups + one_of_groups + if_then_schemas + dependent_required_schema + exclusion_schemas
 
     case constraints.size
     when 0 then {}
@@ -99,6 +99,13 @@ class Mcp::OperationToTool
   def any_of_groups
     @operation_class.parameter_constraints.map do |names|
       { anyOf: names.map { |name| { required: [ name.to_s ] } } }
+    end
+  end
+
+  # @return [Array<Hash>] one `oneOf` per `exactly_one_of` group
+  def one_of_groups
+    @operation_class.exactly_one_groups.map do |group|
+      { oneOf: group.names.map { |name| { required: [ name.to_s ] } } }
     end
   end
 
