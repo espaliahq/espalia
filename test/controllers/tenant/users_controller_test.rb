@@ -54,6 +54,8 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
 
     context "GET /tenant/users/:id" do
       should "render the user detail page" do
+        ActsAsTenant.with_tenant(@tenant) { @member_tu.link_to!(create(:person, tenant: @tenant, email: @member_user.email), match: :admin) }
+
         get tenant_user_path(@member_tu)
         assert_response :success
         assert_includes response.body, @member_user.email
@@ -61,33 +63,49 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_includes response.body, "Framework involvement"
       end
 
-      should "show the account with no person, saying why, when its person is held by another account" do
+      should "create and link nobody for an account whose email matches no person" do
+        assert_no_page_writes { get tenant_user_path(@member_tu) }
+
+        assert_response :success
+        assert_includes response.body, "This account has no person here yet"
+        assert_select "button", text: "Link account"
+        assert_select "button", text: "Remove account"
+        assert_nil @member_tu.reload.person_id
+      end
+
+      should "link nobody for an account whose email names a person here" do
+        ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, email: @member_user.email, name: "Same Address") }
+
+        assert_no_page_writes { get tenant_user_path(@member_tu) }
+
+        assert_select "button", text: "Link account"
+        assert_not_includes response.body, "Same Address"
+        assert_nil @member_tu.reload.person_id
+      end
+
+      should "show the account with no person when its person is held by another account" do
         ActsAsTenant.with_tenant(@tenant) do
           held = create(:person, tenant: @tenant, email: @member_user.email, name: "Held Elsewhere")
           create(:tenant_user, tenant: @tenant, person: nil).link_to!(held, match: :admin)
         end
 
-        get tenant_user_path(@member_tu)
+        assert_no_page_writes { get tenant_user_path(@member_tu) }
 
         assert_response :success
-        assert_includes response.body, "already has an account here, so it can&#39;t link to them"
         assert_select "button", text: "Link account"
         assert_select "button", text: "Remove account"
         assert_not_includes response.body, "Held Elsewhere"
         assert_nil @member_tu.reload.person_id
       end
 
-      should "show the account with no person, saying why, when its email names someone who has left" do
+      should "show the account with no person when its email names someone who has left" do
         ActsAsTenant.with_tenant(@tenant) do
           create(:person, tenant: @tenant, email: @member_user.email, name: "Gone Already", status: "inactive")
         end
 
-        get tenant_user_path(@member_tu)
+        assert_no_page_writes { get tenant_user_path(@member_tu) }
 
         assert_response :success
-        assert_includes response.body, "signs in with has left, so it can&#39;t link to them"
-        assert_select "button[disabled]", text: "Promote to admin"
-        assert_includes response.body, "Link this account to a person here to make it an admin."
         assert_select "button", text: "Remove account"
         assert_not_includes response.body, "Gone Already"
         assert_nil @member_tu.reload.person_id
@@ -227,6 +245,17 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    context "GET then DELETE /tenant/users/:id for an account nobody has signed in to" do
+      should "remove it, as opening its page gave it no person" do
+        get tenant_user_path(@member_tu)
+        delete tenant_user_path(@member_tu)
+
+        assert_redirected_to tenant_users_path
+        assert_equal "Account removed.", flash[:notice]
+        assert_not TenantUser.exists?(@member_tu.id)
+      end
+    end
+
     context "DELETE /tenant/users/:id" do
       should "remove an account with no person and say so" do
         personless = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, person: nil) }
@@ -247,6 +276,20 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_match "could not be removed", flash[:alert]
         assert TenantUser.exists?(@member_tu.id)
       end
+    end
+  end
+
+  context "once the account signs in" do
+    should "give it its person, though an admin opened its page first" do
+      sign_in @admin_user
+      get tenant_user_path(@member_tu)
+      assert_nil @member_tu.reload.person_id
+
+      reset!
+      sign_in @member_user
+      get root_path
+
+      assert_equal @member_user.email, @member_tu.reload.person&.email
     end
   end
 
@@ -291,5 +334,11 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
 
   def sign_in(user)
     post user_session_path, params: { user: { email: user.email, password: "password123" } }
+  end
+
+  private
+
+  def assert_no_page_writes(&)
+    assert_no_difference([ -> { Person.unscoped.where(tenant: @tenant).count }, -> { Rails.configuration.event_store.read.count } ], &)
   end
 end

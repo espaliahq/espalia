@@ -31,7 +31,7 @@ class Tenant::UsersController < ApplicationController
   # GET /tenant/users/:id
   def show
     authorize @tenant_user
-    person, refusal = person_to_show
+    person = @tenant_user.person
 
     collaborators = person ? FrameworkState::Collaborator.for_person(person.id).order(:framework_id, :role).to_a : []
     frameworks = person ? FrameworkState::Framework.all.to_a : []
@@ -42,7 +42,6 @@ class Tenant::UsersController < ApplicationController
       frameworks: frameworks,
       last_admin: last_admin?(@tenant_user),
       no_person: person ? nil : @tenant_user.no_person_state,
-      refusal:,
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
       tenants: tenants_for_user
@@ -130,8 +129,8 @@ class Tenant::UsersController < ApplicationController
 
   private
 
-  # The page still opens when the account's email can't link it, so an admin
-  # can link, demote or remove it from here.
+  # A role change links the account to its person first, so promoting one
+  # whose email can't link it is refused before it becomes an admin.
   def person_to_show
     [ @tenant_user.ensure_person!, nil ]
   rescue AccountGrants::Aggregate::LinkRefused => e

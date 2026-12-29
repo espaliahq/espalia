@@ -57,7 +57,7 @@ class LinkAccountSystemTest < ApplicationSystemTestCase
       assert @account.reload.member?
     end
 
-    should "let an admin open an account whose email names a leaver, and see why it has no person, at #{width} width" do
+    should "let an admin open an account whose email names a leaver, and refuse to promote it, at #{width} width" do
       other = ActsAsTenant.with_tenant(@tenant) do
         create(:person, tenant: @tenant, email: "left.us@example.com", status: "inactive")
         FactoryBot.create(:tenant_user, tenant: @tenant, person: nil, user: FactoryBot.create(:user, email: "left.us@example.com"))
@@ -67,11 +67,35 @@ class LinkAccountSystemTest < ApplicationSystemTestCase
       visit tenant_user_path(other)
 
       assert_current_path tenant_user_path(other)
-      assert_text "The person whose email this account signs in with has left, so it can't link to them."
-      assert_button "Promote to admin", disabled: true
+      assert_text "This account has no person here yet"
       assert_button "Link account"
       assert_button "Remove account"
       screenshot("link_account_leaver_address_#{width}")
+
+      click_on "Promote to admin"
+
+      assert_text "Link this account to a person here to make it an admin."
+      assert other.reload.member?
+      assert_nil other.person_id
+    end
+
+    should "let an admin open a mistyped invite's page and remove it, at #{width} width" do
+      typo = ActsAsTenant.with_tenant(@tenant) do
+        FactoryBot.create(:tenant_user, tenant: @tenant, person: nil, user: FactoryBot.create(:user, email: "jane.doe@exmaple.com"))
+      end
+      resize_page_to(*size) if size
+      sign_in_as(@admin_user)
+      visit tenant_user_path(typo)
+
+      assert_text "This account has no person here yet"
+      assert_no_text "Framework involvement"
+      assert_nil typo.reload.person_id
+      screenshot("mistyped_invite_#{width}")
+
+      auto_confirm { click_button_with_js_fallback("Remove account", expect_text: "Account removed.") }
+
+      assert_not TenantUser.exists?(typo.id)
+      assert_not ActsAsTenant.with_tenant(@tenant) { Person.exists?(email: "jane.doe@exmaple.com") }
     end
 
     should "let an admin remove a refused account at #{width} width" do
