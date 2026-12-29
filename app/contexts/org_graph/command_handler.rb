@@ -560,7 +560,7 @@ class OrgGraph::CommandHandler
         [ ensure_live_unit!(unit_id), existing_unit!(from_unit_id) ]
       end
       provider = person.membership_provider(from.id) or raise "Not a member of this unit"
-      next hand_to_espalia(person, person_id, from, unit, provider, options) if from.retired? && !may_place?(unit, provider)
+      next hand_to_espalia(person, person_id, from, unit, provider, options) if hands_to_espalia?(from, unit, provider)
 
       # Espalia keeps a membership it holds as it moves between one provider's units.
       unless provider == OrgGraph::StructureAggregate::ESPALIA && from.provider == unit.provider
@@ -821,7 +821,7 @@ class OrgGraph::CommandHandler
   # ([#170](https://github.com/espaliahq/espalia/issues/170)).
   def ensure_provides_unit!(unit, provider, person_id, held:)
     return if unit.provider == provider.to_s
-    return if unit.retired? && held == provider.to_s
+    return if system? && unit.retired? && held == provider.to_s
     return if provider.to_s == OrgGraph::StructureAggregate::ESPALIA &&
               (held == provider.to_s || !known_to?(unit.provider, person_id))
 
@@ -829,6 +829,12 @@ class OrgGraph::CommandHandler
   end
 
   def may_place?(unit, provider) = unit.provider == provider || provider == OrgGraph::StructureAggregate::ESPALIA
+
+  # Only the system's own close of a retirement hands a membership on, and
+  # only out of a unit Espalia supplies now: nobody else ends what an HRIS holds.
+  def hands_to_espalia?(from, unit, provider)
+    system? && from.retired? && from.provider == OrgGraph::StructureAggregate::ESPALIA && !may_place?(unit, provider)
+  end
 
   # The holder of a retired unit's membership can't place people in the
   # successor, so it ends the membership and Espalia places them there on the

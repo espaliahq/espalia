@@ -153,6 +153,19 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
       assert_equal [ @billing, "espalia", "2026-06-30" ], set.data.values_at(:unit_id, :provider, :effective_on)
     end
 
+    should "let an admin neither move nor end it as the HRIS" do
+      hand_back_with_held_membership
+      strand_into_billing
+
+      as_tenant do
+        assert_raises(OrgGraph::ProviderRefused) { @admin_people.move_membership(@ada.id, @payments, @billing, effective_on: "2026-07-01") }
+        assert_raises(OrgGraph::ProviderRefused) do
+          @admin_people.end_membership(@ada.id, @payments, provider: "hibob", effective_on: "2026-07-01")
+        end
+      end
+      assert_kind_of OrgGraph::Events::MembershipSet, person_events.last
+    end
+
     should "be counted as ended when the sweep can't place the person in the successor" do
       hand_back_with_held_membership do
         @people.set_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-02-01")
