@@ -111,6 +111,56 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
     assert_includes kept.map { it.change.event_id }, title.event_id
   end
 
+  context "a unit created after the window's end" do
+    setup do
+      @through = Date.new(2026, 1, 10)
+      @scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
+      @created = ->(parent_id, on = 20) { change(:unit_created, on, person_id: nil, unit_id: "platform", after: { "parent_id" => parent_id, "name" => "Platform" }) }
+      @moved = ->(from, to, on) { change(:unit_moved, on, person_id: nil, unit_id: "platform", before: { "parent_id" => from }, after: { "parent_id" => to }) }
+    end
+
+    should "be covered beneath a unit the plan covers" do
+      @scope.call([ @created.call(@engineering) ], through: @through)
+
+      assert @scope.covers_unit?("platform")
+    end
+
+    should "be covered beneath another unit created after the end beneath one the plan covers" do
+      squad = change(:unit_created, 25, person_id: nil, unit_id: "squad", after: { "parent_id" => "platform" })
+      @scope.call([ @created.call(@engineering), squad ], through: @through)
+
+      assert @scope.covers_unit?("squad")
+    end
+
+    should "not be covered beneath a unit outside the plan" do
+      @scope.call([ @created.call(@sales) ], through: @through)
+
+      assert_not @scope.covers_unit?("platform")
+    end
+
+    should "not be covered once a later change moves it out" do
+      @scope.call([ @created.call(@engineering), @moved.call(@engineering, @sales, 25) ], through: @through)
+
+      assert_not @scope.covers_unit?("platform")
+    end
+
+    should "be covered once a later change moves it in, without showing where it was" do
+      cuts = @scope.call([ @created.call(@sales), @moved.call(@sales, @engineering, 25) ], through: @through)
+
+      assert @scope.covers_unit?("platform")
+      assert_equal [ [ :unit_moved, nil, %w[before] ] ], cuts.map { [ it.change.kind, it.change.before["parent_id"], it.outside ] }
+    end
+  end
+
+  should "not cover a unit created under the plan and moved out before the window's end" do
+    scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
+    created = change(:unit_created, 5, person_id: nil, unit_id: "platform", after: { "parent_id" => @engineering })
+    moved = change(:unit_moved, 8, person_id: nil, unit_id: "platform", before: { "parent_id" => @engineering }, after: { "parent_id" => @sales })
+    scope.call([ created, moved ], through: Date.new(2026, 1, 10))
+
+    assert_not scope.covers_unit?("platform")
+  end
+
   should "show a unit known to be created inside the plan, so its first rename keeps the name it was given" do
     created = change(:unit_created, 5, person_id: nil, unit_id: "field", after: { "parent_id" => @engineering, "name" => "Field" })
     renamed = change(:unit_renamed, 20, person_id: nil, unit_id: "field", before: { "name" => "Field" }, after: { "name" => "Field Ops" })

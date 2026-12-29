@@ -1509,7 +1509,8 @@ plan covers, never for the unit above a scope root.
 A change that took effect before the base, learned since, always drops its earlier
 value, since coverage is judged only from the base on; a plan covering the whole
 organisation keeps it. A unit is named only if the plan covers it today, since a unit's
-name now may have been set after it left. A joiner's first-day facts keep only the units, owned units and manager the plan
+name now may have been set after it left. A unit created after today is named when the
+last change leaves it under a unit the plan covers today. A joiner's first-day facts keep only the units, owned units and manager the plan
 covers. `outside` lists the fields nulled or trimmed,
 and the Changes tab words each one.
 

@@ -31,7 +31,8 @@
 # while its subject was outside.
 #
 # A unit is named only if the plan covers it at the window's end: today's name
-# of one that has left may have been set while it was outside.
+# of one that has left may have been set while it was outside. One created
+# after the window's end is judged by where the last change leaves it.
 class TeamPlanning::DriftScope
   PERSON_KINDS = %i[joined left fact_changed].freeze
   MEMBERSHIP_KINDS = %i[membership_started membership_ended membership_changed moved].freeze
@@ -89,12 +90,14 @@ class TeamPlanning::DriftScope
       facts.each { |change, index| cuts[index] = judge(change) }
     end
     settle(pending, through) if through
+    @ending = @parents.merge(@settled) if @settled
     cuts.compact.map { backdated(it) }
   end
 
   # @param unit_id [String]
-  # @return [Boolean] whether the plan covers the unit at the window's end, once {#call} has walked it
-  def covers_unit?(unit_id) = covered_unit?(unit_id, @settled || @parents)
+  # @return [Boolean] whether the plan covers the unit at the window's end, once {#call} has walked it; a unit created
+  #   after that end is covered when the last change leaves it under one the plan covers then
+  def covers_unit?(unit_id) = covered_unit?(unit_id, @ending || @parents)
 
   private
 
