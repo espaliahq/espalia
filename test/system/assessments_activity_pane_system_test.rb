@@ -133,6 +133,23 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     JS
   end
 
+  def tap_feed_entry_in_open_pane
+    mark_history_entry
+    assert_no_match(/category=/, current_url)
+    page.execute_script("document.querySelector(arguments[0]).click()", TOGGLE)
+    assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
+    page.execute_script(<<~JS)
+      document.querySelector("#assessment-activity-pane [data-action*='activity-feed#focusEntry'][data-capability-stable-id='#{@cap_stable}'][data-level-ordinal='1']").click()
+    JS
+    assert wait_until_js { page.evaluate_script("location.search.includes('category=#{@cat_id}')") },
+      "the tap never wrote its category to the URL"
+  end
+
+  def assert_category_from_tap_kept
+    params = Rack::Utils.parse_query(URI.parse(current_url).query)
+    assert_equal [ "closed", @cat_id ], params.values_at("activity", "category")
+  end
+
   def assert_back_landed
     assert wait_until_js { page.evaluate_script("window.backLanded !== false") }, "Back never landed"
   end
@@ -726,6 +743,44 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
 
         wait_for_stimulus "activity-pane"
         close_overlay_by_its_button
+      end
+    end
+  end
+
+  context "a tap in the feed, then the pane's close" do
+    should "keep the category the tap moved to when the pane closes beside the matrix" do
+      tap_feed_entry_in_open_pane
+      toggle_activity_pane
+      assert_selector "#assessment-activity-pane[data-pane-state='closed']", visible: :all
+      assert_category_from_tap_kept
+    end
+
+    context "on a phone" do
+      setup { resize_page_to(*MOBILE_SIZE) }
+
+      should "keep the category the tap moved to when the overlay's close button shuts it" do
+        tap_feed_entry_in_open_pane
+        expect_a_back
+        page.execute_script("document.querySelector(\"#assessment-activity-pane button[aria-label='Close activity']\").click()")
+        assert_selector "#assessment-activity-pane[data-pane-state='closed']", visible: :all
+        assert_back_landed
+        assert_category_from_tap_kept
+      end
+
+      should "keep the category the tap moved to when Escape closes the overlay" do
+        tap_feed_entry_in_open_pane
+        expect_a_back
+        press_escape
+        assert_selector "#assessment-activity-pane[data-pane-state='closed']", visible: :all
+        assert_back_landed
+        assert_category_from_tap_kept
+      end
+
+      should "keep the category the tap moved to when Back closes the overlay" do
+        tap_feed_entry_in_open_pane
+        go_back_and_wait_until_landed
+        assert_selector "#assessment-activity-pane[data-pane-state='closed']", visible: :all
+        assert_category_from_tap_kept
       end
     end
   end

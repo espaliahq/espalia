@@ -957,9 +957,11 @@ export default class extends BaseController {
 
   // Every assessment URL write replaces the entry, so one Back leaves the
   // page (#433). Turbo restores a page on Back only from an entry carrying
-  // its own state, so the state is kept.
+  // its own state, so the state is kept. The activity overlay listens, to
+  // carry the URL down when it closes.
   #replaceUrl(url) {
     window.history.replaceState(window.history.state, "", url)
+    window.dispatchEvent(new CustomEvent("history:replaced"))
   }
 
   // A card swap updates only the browser URL, so a whole-frame reload built

@@ -26,6 +26,7 @@
 import BaseController from "controllers/base_controller"
 import { useClickOutside, useTransition } from "stimulus-use"
 import { somethingElseIsOpen } from "controllers/overlay_guard"
+import { carryUrlOnBack } from "controllers/overlay_history"
 
 const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365
 const MOBILE_BREAKPOINT = 1024
@@ -91,6 +92,8 @@ export default class extends BaseController {
   #leaving = false
   #wanted = null
   #fading = false
+  #overlayUrl = null
+  #belowEntryId = null
 
   connect() {
     super.connect()
@@ -107,6 +110,8 @@ export default class extends BaseController {
 
     this.onPopState = (event) => this.#applyFromHistory(event.state)
     window.addEventListener("popstate", this.onPopState)
+    this.onUrlReplaced = () => { if (this.#onOwnEntry()) this.#overlayUrl = window.location.href }
+    window.addEventListener("history:replaced", this.onUrlReplaced)
     this.onBeforeVisit = () => this.#stampOwnEntry()
     document.addEventListener("turbo:before-visit", this.onBeforeVisit)
 
@@ -124,6 +129,7 @@ export default class extends BaseController {
 
   disconnect() {
     window.removeEventListener("popstate", this.onPopState)
+    window.removeEventListener("history:replaced", this.onUrlReplaced)
     document.removeEventListener("turbo:before-visit", this.onBeforeVisit)
     this.narrowQuery.removeEventListener("change", this.onNarrowChange)
     this.#unobserveViewport()
@@ -269,8 +275,10 @@ export default class extends BaseController {
     if (this.#leaving) return
     const ownEntry = this.#onOwnEntry()
     if (screen && state === "open" && !ownEntry) {
+      this.#belowEntryId = window.history.state?.turbo?.restorationIdentifier
       window.history.replaceState(window.history.state, "", this.#urlWith("closed"))
       window.history.pushState({ [HISTORY_KEY]: this.urlKeyValue }, "", this.#urlWith("open"))
+      this.#carryOnBack()
     } else if (state === "closed" && ownEntry) {
       this.#leaving = true
       window.history.back()
@@ -371,6 +379,7 @@ export default class extends BaseController {
     if (ownEntry && this.#actsAsScreen() && !this.#onOwnEntry()) {
       window.history.replaceState({ ...window.history.state, [HISTORY_KEY]: this.urlKeyValue }, "")
     }
+    if (ownEntry) this.#carryOnBack()
     const state = ownEntry ? "open" : fromUrl
     if ((state === "open" || state === "closed") && state !== this.#visualState()) {
       this.#animate(state)
@@ -382,6 +391,20 @@ export default class extends BaseController {
     }
     // Forward can return to the entry a widening stepped off.
     if (ownEntry && !this.#actsAsScreen()) this.#stepOffOverlayEntry()
+  }
+
+  // The page can change its URL while the overlay is up, on the overlay's own
+  // entry. Back from it lands on the entry below, whose URL predates that, and
+  // Turbo restores the page from that URL; so the entry below takes the URL
+  // the overlay's entry ended on. A Back the pane queued may leave it open: a
+  // widening, or a reopen before the Back landed.
+  #carryOnBack() {
+    this.#overlayUrl = window.location.href
+    carryUrlOnBack(this.#belowEntryId, () => {
+      const url = new URL(this.#overlayUrl)
+      url.searchParams.set(this.urlKeyValue, this.#leaving ? this.#visualState() : "closed")
+      return url
+    })
   }
 
   // The overlay's entry means nothing beside the page: Back from it would only

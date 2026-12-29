@@ -137,6 +137,7 @@ export default class extends BaseController {
     url.searchParams.delete("capability")
     url.searchParams.delete("level_ordinal")
     window.history.replaceState(window.history.state, "", url)
+    window.dispatchEvent(new CustomEvent("history:replaced"))
 
     window.dispatchEvent(new CustomEvent("matrix:focus-changed", {
       detail: {
