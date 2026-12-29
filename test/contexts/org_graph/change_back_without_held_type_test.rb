@@ -204,6 +204,20 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     assert_equal [ "Lane" ], as_tenant { OrgGraph::Repository.new.load_structure.declared_structures.fetch(@basket).kinds.map(&:name) }
   end
 
+  should "offer the choice for a held type whose name runs over two lines" do
+    declare_structure(@checkout, @group, name: "Group\nLane", also: team_level)
+    declare_structure(@hub, SecureRandom.uuid_v7, name: "Band")
+    as_tenant do
+      OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply").retire_unit(@checkout, effective_on: @retired_on)
+      @admin.add_level(@group, "Group\nLane", effective_on: @retired_on + 1, structure_unit_id: @hub)
+      @admin.remove_level(@group, effective_on: @today, structure_unit_id: @hub)
+    end
+
+    item = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context).items.find { it.group.cause_id == "plan-apply" } }
+
+    assert_equal({ @group => "Group\nLane" }, item.held_types)
+  end
+
   context "with a unit of the held type retired before its parent came back under a new id twice" do
     setup do
       @basket = SecureRandom.uuid_v7

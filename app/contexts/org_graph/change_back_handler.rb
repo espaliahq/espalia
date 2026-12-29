@@ -34,7 +34,7 @@ class OrgGraph::ChangeBackHandler
   # A trial's reasons that name a rule or a date, not the change that stands in the way.
   DATED = /, so date (this|the change)\b.*\z/
   # A held type is chosen for the whole change, so one part alone points there instead.
-  HELD_CHOICE = /\. Change it back without .+, or with .+ under a new id\z/
+  HELD_CHOICE = /\. Change it back without .+, or with .+ under a new id\z/m
   # A reason a later shape near the unit may explain; other dated reasons are blamed only on a later structure.
   UNACTIONABLE = [ /, so date this then or later\z/, /\A.+ can't sit under .+\z/ ].freeze
   # The rows a change back reads to choose what to invert.
