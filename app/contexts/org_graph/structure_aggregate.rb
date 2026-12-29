@@ -920,6 +920,11 @@ class OrgGraph::StructureAggregate
       unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
     }.merge(ends_kept.positive? ? { ends_kept: } : {}, kept_cap_ids.any? ? { kept_cap_ids: } : {},
             superseded_cap_ids.any? ? { superseded_cap_ids: } : {})))
+    if withdrawal_id
+      declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
+                                            defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on), returning:,
+                                            checked: true, renamed:)
+    end
     retypes(unit, level_id, on).reduce(unit.level_id) do |previous_level_id, (retyped_to, retyped_on)|
       apply(OrgGraph::Events::UnitKindChanged.new(data: {
         unit_id: unit.unit_id, level_id: retyped_to, previous_level_id:, provider: unit.provider, effective_on: retyped_on,
@@ -927,11 +932,6 @@ class OrgGraph::StructureAggregate
       }))
       retyped_to
     end
-    return unless withdrawal_id
-
-    declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
-                                          defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on), returning:,
-                                          checked: true, renamed:)
   end
 
   # States that the successors carry on from the predecessors: a split, a

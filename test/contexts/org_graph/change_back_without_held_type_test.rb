@@ -183,6 +183,27 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     end
   end
 
+  should "bring back a unit with its own structure, retired before its parent, under the new id" do
+    @basket = SecureRandom.uuid_v7
+    declare_structure(@checkout, @group, also: team_level)
+    declare_structure(@hub, SecureRandom.uuid_v7, name: "Band")
+    as_tenant do
+      @system.create_unit(@basket, "Basket", level_id: @group, parent_id: @checkout, effective_on: @start)
+    end
+    declare_structure(@basket, SecureRandom.uuid_v7, name: "Lane")
+    as_tenant do
+      OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "earlier").retire_unit(@basket, effective_on: @retired_on - 3)
+      OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply").retire_unit(@checkout, effective_on: @retired_on)
+      @admin.add_level(@group, "Group", effective_on: @retired_on + 1, structure_unit_id: @hub)
+      @admin.remove_level(@group, effective_on: @today, structure_unit_id: @hub)
+      OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply", held_kinds: { @group => :new_id })
+      OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("earlier")
+    end
+    renamed = as_tenant { OrgTaxonomyLevel.find_by!(structure_unit_id: @checkout, name: "Group").id }
+    assert_equal renamed, as_tenant { OrgUnit.find(@basket).level_id }
+    assert_equal [ "Lane" ], as_tenant { OrgGraph::Repository.new.load_structure.declared_structures.fetch(@basket).kinds.map(&:name) }
+  end
+
   context "with a unit of the held type retired before its parent came back under a new id twice" do
     setup do
       @basket = SecureRandom.uuid_v7
