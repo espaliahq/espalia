@@ -34,7 +34,7 @@ class Operations::TeamPlanning::SetCapacityOverride < Operations::Base
   parameter :amount, String, required: true, allow_blank: false,
                              schema: { description: "What the person delivers there, 0 or more, as a decimal such as \"0.8\".",
                                        pattern: "^\\d+(\\.\\d+)?$" }
-  requires_any_of :position_id, :unit_id
+  exactly_one_of :position_id, :unit_id, several: "An override is for a position or a unit, not both"
 
   # @return [Hash] `{ plan_id, scenario_id, person_id, position_id, unit_id, amount }`
   def perform
