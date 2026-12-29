@@ -31,9 +31,11 @@ touches **before** writing code; do not rely on defaults.
    watching. Decide, do it, and state the assumption in the PR body.
 4. **Stay inside the issue's scope.** Neighbouring problems usually have their
    own issues; one of the same class may belong in your PR (see
-   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)). If you must touch shared code, keep the change minimal and say
-   so in the PR. Drift you find but don't fix belongs in a comment on the
-   relevant issue, not in your diff.
+   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
+   and [Folding follow-ups into the PR in flight](#folding-follow-ups-into-the-pr-in-flight)). If you must touch shared code, keep the change minimal and say
+   so in the PR. Drift you find but don't fix waits as
+   [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) says, which
+   keeps a security fault out of public view.
 5. **Commit each discrete change the moment it is complete and verified** —
    stacked commits, one PR, conventional messages that say what value was
    created. This is the repo-wide rule in
@@ -70,7 +72,10 @@ touches **before** writing code; do not rely on defaults.
    exact head meets it, as the maintainer ruled on 28 December 2026.
 10. **Run `/code-review` on the branch diff before opening the PR.** Verify each
     finding against the code, land the real ones as their own stacked commits,
-    and say in your final report which you skipped and why. Whether this pass
+    and say in your final report which you skipped and why, a security fault
+    only as a count. Reject a false
+    finding with its reason on the PR. A real one may be left for later only as
+    [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows. Whether this pass
     is enough to merge is set by the `/code-review` bar in
     [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself).
 11. **Update the guidelines your change falsifies** — in the same PR, not as a
@@ -92,8 +97,10 @@ touches **before** writing code; do not rely on defaults.
     GraphQL — `gh pr checks` does not reveal findings, and on a **stacked** PR
     CodeRabbit skips auto-review entirely (see
     [Reading a PR's review](#reading-a-prs-review-what-coderabbit-can-hide)). Fix each
-    real finding as its own commit, push, re-watch, and repeat until CI is
-    green and nothing unresolved is left unanswered.
+    real finding as its own commit, unless
+    [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) says it
+    waits. Push, re-watch, and repeat until CI is green and nothing unresolved
+    is left unanswered.
 14. **Never merge, force-push, rewrite pushed history, delete branches, or
     touch production.** Writes to the dev tenant during verification are fine;
     keep them recognisable.
@@ -114,9 +121,70 @@ ship together.
   aggregates, or two rules in one, is two PRs. Review finds more in a larger diff,
   so a group that touches an aggregate, a policy or a migration stays small.
 - **Leave out** an issue that changes behaviour in its own right, and a security
-  fix: each ships alone, the security fix first.
+  fix: each ships alone, the security fix first, once the maintainer has
+  scheduled it. A fault the PR itself introduces is always fixed in the PR. A security fault no one has reported goes privately, as
+  [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) says.
 - **When a group outgrows that limit mid-build, split it** and say so on the
   issues that move out.
+
+## Folding follow-ups into the PR in flight
+
+A follow-up on the rule your PR already changes costs less in that PR than in a
+new one. The maintainer asked for these to be folded in and closed.
+
+- **Fix every fault the PR introduces before it merges,** whatever kind it is.
+  It is never filed.
+- **Fix a fault on your PR's own rule in that PR,** as its own commit, when any
+  review or your testing turns it up and the PR didn't introduce it, unless the
+  list below says it waits.
+- **Fold in an open follow-up on the same rule in the same place,** unless the
+  list below says it waits. Claim it first (rule 1). Then add one commit per
+  issue, and a `Closes #n` for each in the PR body. The limits in
+  [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
+  apply to a fold too.
+- **A fault the PR didn't introduce, or an open follow-up, waits with a record
+  only when one of these fits.** Take the first that fits. Anything else is
+  fixed or folded in as above.
+  - a security fault no one has reported: describe it in no issue, PR, commit
+    or comment. Tell the maintainer privately, or report it as
+    [SECURITY.md](../../SECURITY.md) says. On the PR, count it as one finding
+    reported privately, answer any public thread on it with only that, and
+    leave the fix to the maintainer;
+  - a security fault already reported: count it on the PR as one finding
+    already reported, and leave the fix to ship alone once the maintainer
+    schedules it, as [Grouping](#grouping-related-issues-into-one-pr) says;
+  - tracked by an open issue that another branch has in progress, or that is a
+    P3 without the coordinator's agreement (see
+    [Issue priorities](#issue-priorities)): leave the issue to wait, with a
+    comment on it for any new finding;
+  - on a different rule or module, a change of behaviour in its own right, a
+    decision that is the maintainer's to make, or work that needs a new event
+    type or a production step: comment it on the open issue that tracks it,
+    or file it as its own issue if none does.
+- **A fold never skips the gate.** A folded commit is a new commit, so the
+  `/code-review` bar in
+  [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
+  applies again at the head after it.
+
+A real finding is left for later only in one of those ways.
+
+## Issue priorities
+
+Every open issue carries one priority label:
+
+- **P0:** in flight now, wrong data, or work that blocks other work.
+- **P1:** next. Reachable in real use with a real effect, or a decided change.
+- **P2:** later. Rare or low harm, or a worthwhile enhancement.
+- **P3:** someday. Speculative, cosmetic, or waiting on a measurement.
+
+How to use them:
+
+- **Name the priority whenever you mention an issue,** in a message, a PR body
+  or a report: "#123 (P1)".
+- **Propose a priority when you file an issue.** Say which label you'd give it
+  to whoever hands out the work; they set it.
+- **Work is handed out by priority,** P0 before P1 before P2. A P3 is taken up
+  only with the coordinator's agreement.
 
 ## Reading a PR's review: what CodeRabbit can hide
 
@@ -142,7 +210,9 @@ CodeRabbit can also post no review at all and still show a green row. Check for 
   sets for a commit CodeRabbit has not reviewed. It verifies its findings
   against the code and reports them rather than editing. The branch owner
   lands the real findings as stacked commits and says in the PR which were
-  rejected and why. The pass creates no GitHub review, and main requires
+  rejected and why, and which wait as
+  [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows, a
+  security fault only as a count. The pass creates no GitHub review, and main requires
   none. If an
   earlier CodeRabbit review left open threads, close them with
   `@coderabbitai resolve` when the conditions in
@@ -173,11 +243,12 @@ Two of them close review threads, and they are not the same thing.
      stated reason, including any in a review body.
   2. The fixes, and the reasons for leaving any finding for later, have met
      the `/code-review` bar below on the branch at its latest commit, and no
-     finding from it is left open, except one an issue tracks under 3. A
+     finding from it is left open, except one left for later under 3. A
      commit after that pass needs it again.
      A clean merge of main carries the pass forward (see the `approve` rule
      below).
-  3. Every finding left for later has an issue that tracks it.
+  3. Every finding left for later is left as
+     [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows.
 
   CI must also be green, and CodeRabbit's check must not still be pending on
   the head: a review still running can post new threads after the resolve.
@@ -206,7 +277,8 @@ Two of them close review threads, and they are not the same thing.
   A finding rejected with its reason stated on the PR counts as not left open.
 - **A PR is ready to merge when** it has no conflict with main, CI is green,
   no thread is unresolved, no "changes requested" stands, and it meets the
-  `/code-review` bar with no finding left open. A maintainer merges it through
+  `/code-review` bar with no finding left open, except one that waits as
+  [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows. A maintainer merges it through
   GitHub's merge queue, never its author. The queue builds the PR on main and
   the PRs queued ahead of it, and merges it only once the required checks pass
   on that build; checks that skip in a group, such as `mcp-cli-test` and
@@ -277,7 +349,8 @@ Two of them close review threads, and they are not the same thing.
      answered, and every thread is resolved.
   3. The `/code-review` bar holds at the head, or carries forward to it
      through a clean merge of main, and its findings are dealt with and
-     reported on the PR.
+     reported on the PR, a security fault only as a count (see
+     [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight)).
   4. CI is green at the head, and the head has no conflict with current
      main. The precommit holds at that head: every required CI check green
      at that exact head meets it, as does a full precommit that exited 0
@@ -353,5 +426,5 @@ usually a comment on the issue pinning down what you assumed.
 
 Whoever delegated the issue sees only your closing message. Include: the PR
 link, the commits, before/after numbers, what the visual pass showed, findings
-you skipped and why, anything deliberately left out of scope, and the branch
-name.
+you skipped and why (a security fault only as a count), anything deliberately
+left out of scope, and the branch name.
