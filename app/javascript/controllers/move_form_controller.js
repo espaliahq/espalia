@@ -47,6 +47,8 @@ export default class extends BaseController {
     this.element.action = data.moveAction
     this.nameTarget.textContent = data.moveName || ""
     this.toTarget.value = data.moveTo || data.moveAt || data.moveFrom || ""
+    // A position whose unit is no longer live has no option to start on, so the select asks for one.
+    if (this.toTarget.selectedIndex === -1) this.toTarget.value = ""
     if (this.hasFromTarget) this.fromTarget.value = data.moveFrom || ""
     if (this.hasFromPositionTarget) this.fromPositionTarget.value = data.moveFromPosition || ""
     if (this.hasAllocationTarget) this.allocationTarget.value = data.moveAllocation || "100"

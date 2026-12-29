@@ -1,9 +1,16 @@
 {
   "name": "assessments_mine",
-  "description": "List the caller's own assessment assignments plus the ones they review: their team's (direct reports and active rating delegations) and, view-only, their skip-level reports' assignments. explorations lists the open explorations of other roles on the caller's own assessments and, read only, on those of everyone below them in the line.",
+  "description": "List the caller's own assessment assignments plus the ones they review: their team's (direct reports and active rating delegations) and, view-only, their skip-level reports' assignments. explorations lists the open explorations of other roles on the caller's own assessments and, read only, on those of everyone below them in the line. direct_reports and skip_level_reports page together, oldest assignment first: limit rows a page across both (default 100, at most 200). Pass next_cursor back as cursor for the next page; it is null on the last. explorations.team covers the page's rows; own and explorations.own are always whole.",
   "inputSchema": {
     "type": "object",
-    "properties": {},
+    "properties": {
+      "limit": {
+        "type": "integer"
+      },
+      "cursor": {
+        "type": "string"
+      }
+    },
     "required": [],
     "additionalProperties": false
   },

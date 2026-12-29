@@ -72,7 +72,7 @@ class Hris::LevelMirrorAccountRaceTest < ActiveSupport::TestCase
     reached, resume = Queue.new, Queue.new
     mirror = mirroring(midway: [ at, reached, resume ], saved:)
     reached.pop(timeout: 15) or flunk("the mirror never got to #{at}: #{mirror.join(1)&.value.inspect}")
-    save = in_thread { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") }
+    save = in_thread { Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user") }
     wait_until_blocked(save, behind: mirror.thread_variable_get(:backend_pid))
     resume << true
     save.join(15) or flunk("the save never finished")

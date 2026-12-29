@@ -368,8 +368,8 @@ class Views::Integrations::HrisView < Views::Base
 
   def confirmation_voided_note
     render Components::Kit::Alert.new(tone: :warning, id: "connection-voids-confirmation") do
-      "The held leavings are confirmed for the next sync. Saving another provider, service user id or API token " \
-        "voids that confirmation, and you confirm again after the next sync."
+      "The held leavings are confirmed for the next sync. Saving another provider or service user id voids that " \
+        "confirmation, and you confirm again after the next sync. A new API token keeps it."
     end
   end
 

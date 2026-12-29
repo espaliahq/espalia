@@ -42,6 +42,10 @@ class HrisConfig
   # when, for the HRIS page. A sync that finishes clears both.
   attribute :first_sync_stopped, :string
   attribute :first_sync_stopped_at, :datetime
+  # Legacy digests ({Tenant::HrisConnection#legacy_digest}) a new API token
+  # replaced, by the account digest they belong to, so what releases before
+  # this one recorded still names the account until it is restamped.
+  attribute :replaced_legacy_digests, default: -> { {} }
 
   # {#first_sync_stopped}: a cut-over refused, the sync waited out its
   # retries, the HRIS refused its key, or it ended on any other error.

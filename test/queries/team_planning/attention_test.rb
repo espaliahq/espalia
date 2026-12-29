@@ -470,7 +470,20 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
     other_root = SecureRandom.uuid_v7
     units = [ unit(ROOT, nil), unit(LIVE, RETIRED), unit(other_root, GONE) ]
 
-    assert_equal [ "Its parent is a retired unit" ], reasons(map(units:, scope_ids: [ LIVE, other_root, RETIRED ]))
+    assert_equal [ "Its parent is a retired unit" ], reasons(map(units:, scope_ids: [ LIVE, other_root, RETIRED ], org_unit_levels: { GONE => LEVEL }))
+  end
+
+  should "mark a scoped plan's root once a unit the plan made for it leaves the scenario" do
+    scoped = map(units: [ unit(ROOT, nil), unit(LIVE, SecureRandom.uuid_v7) ], retired_units: [], scope_ids: [ LIVE ])
+
+    assert_equal [ "Its parent is a unit no longer in this scenario" ], reasons(scoped)
+  end
+
+  should "never judge a scoped plan's root under a unit the Org Graph holds or retired, as it may be outside the plan" do
+    outside = SecureRandom.uuid_v7
+    scoped = map(units: [ unit(ROOT, nil), unit(LIVE, outside) ], retired_units: [], scope_ids: [ LIVE ], org_unit_levels: { outside => LEVEL })
+
+    assert_empty reasons(scoped)
   end
 
   should "tell a retired unit from one no longer in the scenario" do

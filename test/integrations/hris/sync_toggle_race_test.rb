@@ -31,7 +31,7 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
   end
 
   should "record no hold once another account is saved while a run records one" do
-    outcomes = race(first: -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") },
+    outcomes = race(first: -> { Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user") },
                     second: -> { Adapter.new(@began).send(:record_empty_response) })
 
     assert_equal %i[committed committed], outcomes
@@ -53,7 +53,7 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
                                              held_left_on: Date.current, syncing_as: @began)
     end
     saves = [ -> { Tenant.find(@tenant.id).disconnect_hris! },
-              -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") } ]
+              -> { Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user") } ]
 
     saves.each do |save|
       @tenant.update_columns(hris_config: @began.hris_config, hris_credentials: @began.hris_credentials)
@@ -65,7 +65,7 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
   should "clear no leaving date another account recorded once it is saved while a run clears" do
     person_id = ActsAsTenant.with_tenant(@tenant) { Person.first.id }
     save_and_record = lambda do
-      Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+      Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user")
       HrisSyncIssue.record_leaving_date_held(person_id:, provider: "hibob", hris_left_on: Date.current - 30, held_left_on: Date.current)
     end
 
@@ -120,7 +120,7 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
 
   should "record no hold for an account saved before the passes reload the tenant" do
     adapter = Adapter.new(Tenant.find(@tenant.id))
-    Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+    Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user")
     adapter.send(:tenant).reload
     ActsAsTenant.with_tenant(@tenant) { adapter.send(:record_empty_response) }
 
@@ -138,7 +138,7 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     setup { @tenant.claim_hris_facts! }
 
     should "write no fact once another account is saved while a run writes one" do
-      outcomes = race(first: -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") },
+      outcomes = race(first: -> { Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user") },
                       second: -> { record_differences })
 
       assert_equal %i[committed committed], outcomes
@@ -154,7 +154,7 @@ class Hris::SyncToggleRaceTest < ActiveSupport::TestCase
     end
 
     should "write no fact for anyone after another account is saved between two people" do
-      result = record_differences(between: -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") })
+      result = record_differences(between: -> { Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user") })
 
       assert_equal [ staff.first.id ], people_written
       assert_equal 2, result[:org_graph_skipped_after_account_change]

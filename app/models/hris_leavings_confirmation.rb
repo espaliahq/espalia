@@ -4,8 +4,9 @@
 # ({Hris::BaseAdapter::ABSENCE_BRAKE}). It binds to the hold the admin saw:
 # its row, provider, counts and a keyed digest of the people counted, so the
 # same counts with one person swapped don't match. It binds to the HRIS account
-# it was given under too ({Tenant#hris_connection_digest}), so a sync under any
-# other account voids it, even one a release from before this saved.
+# it was given under too ({Tenant#hris_connection}), so a sync under any other
+# account voids it, even one a release from before this saved. A new API token
+# for the same service user is the same account.
 #
 # The next sync that reaches the brake settles it. If the row, provider, people
 # and leaving counts match ({#answers_run?}), the run records an attempt and
@@ -71,16 +72,16 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # answers no run.
   #
   # @return [Boolean]
-  def answers_run?(hold_id:, provider:, counts:, people_digest:, connection_digest:)
+  def answers_run?(hold_id:, provider:, counts:, people_digest:, connection:)
     self.hold_id == hold_id && self.provider == provider && self.people_digest == people_digest &&
-      self.class.leaving_counts(self.counts) == self.class.leaving_counts(counts) && given_under?(connection_digest)
+      self.class.leaving_counts(self.counts) == self.class.leaving_counts(counts) && given_under?(connection)
   end
 
-  # Whether it was given under the HRIS account with this digest.
+  # Whether it was given under this HRIS account.
   #
-  # @param connection_digest [String] a {Tenant#hris_connection_digest}
+  # @param connection [Tenant::HrisConnection]
   # @return [Boolean]
-  def given_under?(connection_digest) = self.connection_digest.present? && self.connection_digest == connection_digest
+  def given_under?(connection) = connection.names?(connection_digest)
 
   # @param hold [HrisSyncIssue]
   # @return [Boolean]
@@ -95,7 +96,7 @@ class HrisLeavingsConfirmation < ApplicationRecord
   #
   # @param hold [HrisSyncIssue]
   # @return [Boolean]
-  def stands_for?(hold) = answers_hold?(hold) && given_under?(Tenant.find(tenant_id).hris_connection_digest)
+  def stands_for?(hold) = answers_hold?(hold) && given_under?(Tenant.find(tenant_id).hris_connection)
 
   # A keyed digest of the people a hold counts. It names no one, and needs no
   # credential beyond the app's own key, so the brake never waits on one.
@@ -120,15 +121,15 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @param provider [String]
   # @param counts [Hash{String => Integer}] the run's {HrisSyncIssue::HELD_COUNTS}
   # @param people_digest [String]
-  # @param connection_digest [String] the account the run read, as {Tenant#hris_connection_digest}
+  # @param connection [Tenant::HrisConnection] the account the run read
   # @param syncing_as [Tenant] the tenant as the run read it when it began
   # @return [HrisLeavingsConfirmation, nil]
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
-  def self.take_for(hold_id:, provider:, counts:, people_digest:, connection_digest:, syncing_as:)
+  def self.take_for(hold_id:, provider:, counts:, people_digest:, connection:, syncing_as:)
     pending = self.pending.where(tenant: Tenant.current!).lock.first or return
     # A plain read: a save locks the tenant before it voids this row, so a tenant lock here could deadlock.
     return unless Tenant.find(Tenant.current!.id).hris_syncs_as?(syncing_as)
-    return pending if pending.answers_run?(hold_id:, provider:, counts:, people_digest:, connection_digest:)
+    return pending if pending.answers_run?(hold_id:, provider:, counts:, people_digest:, connection:)
 
     void_pending!(counts: held_counts(counts))
     nil
@@ -147,13 +148,13 @@ class HrisLeavingsConfirmation < ApplicationRecord
   # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
   def self.confirm!(hold, user_id:, as_platform_admin: false)
     tenant = Tenant.current!
-    connection_digest = Tenant.find(tenant.id).hris_connection_digest
+    connection = Tenant.find(tenant.id).hris_connection
     pending = self.pending.where(tenant:).lock.first
-    return [ pending, false ] if pending&.answers_hold?(hold) && pending.given_under?(connection_digest)
+    return [ pending, false ] if pending&.answers_hold?(hold) && pending.given_under?(connection)
 
     void_pending! if pending
     [ create!(hold_id: hold.id, provider: hold.provider, counts: held_counts(hold.counts), people_digest: hold.held_people_digest,
-              connection_digest:, hold_first_seen_on: hold.first_seen_on, confirmed_by_user_id: user_id,
+              connection_digest: connection.digest, hold_first_seen_on: hold.first_seen_on, confirmed_by_user_id: user_id,
               confirmed_as_platform_admin: as_platform_admin, confirmed_at: Time.current), true ]
   end
 
@@ -186,6 +187,18 @@ class HrisLeavingsConfirmation < ApplicationRecord
     outcome = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN 'attempted' ELSE 'voided' END")
     void_reason = Arel.sql("CASE WHEN jsonb_array_length(attempts) > 0 THEN NULL ELSE #{connection.quote(reason)} END")
     pending.where(tenant:).update_all(outcome:, void_reason:, settled_at: now, settled_counts: counts, updated_at: now)
+  end
+
+  # Moves the current tenant's pending confirmation from the digest releases
+  # before {Tenant::HrisConnection} stored to the one stored now, so a new API
+  # token for the same account, which changes the old digest, keeps it.
+  #
+  # @param from [String] the old digest under the token being replaced
+  # @param to [String] the account's digest now
+  # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.restamp_pending!(from:, to:)
+    pending.where(tenant: Tenant.current!, connection_digest: from).update_all(connection_digest: to, updated_at: Time.current)
   end
 
   # The current tenant's pending confirmation.
