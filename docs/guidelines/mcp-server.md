@@ -640,6 +640,11 @@ Two rules for any complex param:
   request handler maps `ParameterError → -32602`; a client mistake must always
   classify as invalid-params, never internal-error, so MCP error monitors only
   fire on genuine server bugs.
+- **An aggregate refuses with `DomainRefusal`.** `Operations::Base#call` turns
+  it into a `ParameterError`, so the refusal's own reason reaches the client as
+  -32602. A bare `raise "..."` in an aggregate is a `RuntimeError` and reaches
+  the client as -32603. `test/contexts/domain_refusal_test.rb` fails one in any
+  aggregate or command handler; org_graph is exempt until it is converted.
 
 ### 14. The CLI parity test must pass `--strict-mcp-config`
 
