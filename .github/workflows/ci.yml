@@ -118,9 +118,13 @@ jobs:
       - name: Eager-load the app as production would
         run: bin/rails zeitwerk:check
 
-  # test_helper runs one worker per processor, so more vCPUs is a straight speed-up.
-  test:
-    runs-on: ${{ vars.CI_RUNNER_LARGE || 'ubuntu-latest' }}
+  # Split by test across the matrix (test/support/test_shard.rb), one worker per core in each.
+  test-shard:
+    runs-on: ${{ vars.CI_RUNNER_TEST || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(vars.CI_TEST_SHARDS || '[1, 2, 3, 4]') }}
 
     services:
       postgres:
@@ -158,6 +162,7 @@ jobs:
           SKIP_MCP_CLI_TEST: "1"
           # Records every write, for the next step to check (docs/architecture/direct-writes.md).
           WRITE_CATALOGUE: "1"
+          TEST_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
         run: bin/rails db:test:prepare test
 
       - name: Check every write against config/write_ownership.yml
@@ -165,6 +170,20 @@ jobs:
           RAILS_ENV: test
           DB_HOST: localhost
         run: bin/rails write_ownership:check
+
+  # The required check: always() because a skipped job reports success.
+  test:
+    needs: test-shard
+    if: always()
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
+
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.test-shard.result }}
+        run: |
+          echo "Shards: $RESULT"
+          [ "$RESULT" = "success" ]
 
   # Runs only the claude CLI parity test (test/integration/mcp_claude_cli_test.rb)
   # in isolation. Pulled out of the main `test` job because:
@@ -273,13 +292,14 @@ jobs:
           bin/rails db:test:prepare
           bin/rails test test/integration/mcp_claude_cli_test.rb
 
-  # Ten workers on 32 vCPUs leaves each Chrome about three cores: a starved
-  # Chrome drops clicks. Matched 12 sharded jobs for speed (.github/AGENTS.md).
-  # CI_SYSTEM_TEST_WORKERS and CI_RUNNER_XLARGE are separate variables — size
-  # them together (~3 vCPUs per Chrome). Without them (a fork) the job runs
-  # one worker on the GitHub-hosted fallback: slow, but no starved Chromes.
-  system-test:
-    runs-on: ${{ vars.CI_RUNNER_XLARGE || 'ubuntu-latest' }}
+  # Split by test across the matrix. Each worker runs its own Chrome, and a starved
+  # Chrome drops clicks, so size the workers to the runner (.github/AGENTS.md).
+  system-test-shard:
+    runs-on: ${{ vars.CI_RUNNER_SYSTEM_TEST || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(vars.CI_SYSTEM_TEST_SHARDS || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
 
     services:
       postgres:
@@ -307,7 +327,8 @@ jobs:
         env:
           RAILS_ENV: test
           DB_HOST: localhost
-          SYSTEM_TEST_WORKERS: ${{ vars.CI_SYSTEM_TEST_WORKERS || '1' }}
+          SYSTEM_TEST_WORKERS: ${{ vars.CI_SYSTEM_TEST_SHARD_WORKERS || '1' }}
+          TEST_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
           # Records every write, for the next step to check (docs/architecture/direct-writes.md).
           WRITE_CATALOGUE: "1"
         run: bin/rails db:test:prepare test:system
@@ -322,9 +343,23 @@ jobs:
         uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: screenshots
+          name: screenshots-${{ strategy.job-index }}
           path: ${{ github.workspace }}/tmp/screenshots
           if-no-files-found: ignore
+
+  # The required check: always() because a skipped job reports success.
+  system-test:
+    needs: system-test-shard
+    if: always()
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
+
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.system-test-shard.result }}
+        run: |
+          echo "Shards: $RESULT"
+          [ "$RESULT" = "success" ]
 
   # The feedback exchange's Pact contract with Chip (docs/guidelines/feedback-exchange.md
   # → Contract tests). Our consumer pact must be what the consumer tests write; then
@@ -410,7 +445,7 @@ jobs:
   # dependabot[bot] on someone else's PR ("Dependabot confusion"). Fork PRs get a
   # read-only token whatever this job asks for. See .github/AGENTS.md before editing.
   dependabot-auto-merge:
-    needs: [scan_ruby, scan_js, lint, production_boot, test, mcp-cli-test, system-test, contract, gitleaks]
+    needs: [scan_ruby, scan_js, lint, production_boot, test-shard, test, mcp-cli-test, system-test-shard, system-test, contract, gitleaks]
     if: >-
       github.event_name == 'pull_request' &&
       github.event.pull_request.user.login == 'dependabot[bot]' &&
