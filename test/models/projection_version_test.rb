@@ -710,6 +710,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       armed = Queue.new
       connection = nil
       interrupted = false
+      pending_at_release = false
       thread = nil
       # The reaper leases idle connections to itself and checks in those of dead threads, so either
       # would hide or fake the release this asserts; keep it out until the assertion has run.
@@ -728,6 +729,7 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
                   armed << true
                   deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
                   Thread.pass until Thread.pending_interrupt? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+                  pending_at_release = Thread.pending_interrupt?
                 end
                 gate.synchronize(&block)
               end
@@ -740,7 +742,8 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
         thread.raise(Interrupt)
         thread.join
 
-        assert interrupted, "the hold ended before the interrupt landed, so nothing tested the release under one"
+        assert pending_at_release, "the release ran with no interrupt waiting, so nothing tested the release under one"
+        assert interrupted, "the interrupt never reached the hold's thread"
 
         locks = ProjectionVersion.send(:session_locks, connection)
         assert_not connection.in_use?,
