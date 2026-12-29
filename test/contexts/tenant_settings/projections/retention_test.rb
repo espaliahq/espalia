@@ -33,6 +33,16 @@ class TenantSettings::Projections::RetentionTest < ActiveSupport::TestCase
     assert_equal [ 4, true ], [ row.retention_years, row.scheduled_forgetting ]
   end
 
+  should "write the row another event store's stream ends on, in a rebuild from that store" do
+    @handler.set_retention_period(3)
+    elsewhere = store_holding(EventStreamNaming.tenant_settings_stream(tenant: @tenant))
+    @handler.set_retention_period(9)
+
+    Projections::Replayer.rebuild(projection_class: PROJECTION, tenant: @tenant, event_store: elsewhere)
+
+    assert_equal 3, row.retention_years
+  end
+
   should "remove a row the stream doesn't hold" do
     ActsAsTenant.with_tenant(@tenant) { TenantRetentionSetting.create!(tenant: @tenant, retention_years: 1, scheduled_forgetting: true) }
 
