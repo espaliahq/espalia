@@ -890,12 +890,14 @@ class OrgGraph::ChangeBackHandler
     %w[UnitMoved UnitKindChanged].include?(entry.event_type) && named_day.to_date == entry.effective_on
   end
 
-  # Named on its own day, a change back of a chain with a withdrawn withdrawal withdraws the whole chain.
+  # Named on its own day, a change back of a chain with a withdrawn withdrawal withdraws the whole chain; any later
+  # day the brought-back rule leaves is its latest step's, which a restoration counted after it can't take.
   def ensure_on_or_after_restorations!(entries, effective_on)
     restored = entries.select { it.redone? && it.in_force_again_from && !withdrawn_on_own_day?(it, effective_on) }
                       .reject { it.effective_on == effective_on.to_date && withdrawal_withdrawn_in_chain?(it) }
                       .max_by { counted_again_from(it) }
     return unless restored && effective_on.to_date < counted_again_from(restored)
+    raise out_of_force_refusal(restored) if withdrawal_withdrawn_in_chain?(restored)
 
     raise "A change to #{unit_name(unit_for(restored.unit_id))} is in force again from " \
           "#{counted_again_from(restored).iso8601}, so change this back on that day or later"
