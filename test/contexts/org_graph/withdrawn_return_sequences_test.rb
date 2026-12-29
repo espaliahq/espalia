@@ -108,6 +108,17 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal [ day(-25), day(-25).iso8601 ], [ person.left_on, ends[@unit] ]
   end
 
+  should "still refuse a leaving before their start once a sync's return, their only one, cancelled the leaving ahead" do
+    start_sequence
+    in_tenant { append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601) }
+    assert attempt([ :sync_return, 0 ])
+
+    assert_not attempt([ :leave, -250 ])
+    assert_not person.left?
+    assert attempt([ :leave, -30 ])
+    assert_equal day(-30), person.left_on
+  end
+
   context "with a leaving still ahead that a stream written before leavings waited holds" do
     setup do
       start_sequence

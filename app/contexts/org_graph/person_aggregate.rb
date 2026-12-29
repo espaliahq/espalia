@@ -829,7 +829,7 @@ class OrgGraph::PersonAggregate
   def leaving_held_from(sent, today:)
     sent = normalize_date(sent, :left_on)&.to_date
     return unless left? && sent && sent <= normalize_date(today, :effective_on).to_date
-    return unless before_return?(sent) || (returned_on && start_floor && sent < start_floor)
+    return unless before_return?(sent) || (standing_returned_on && start_floor && sent < start_floor)
 
     left_on if sent < left_on || restored_too_early?(sent)
   end
@@ -1343,7 +1343,7 @@ class OrgGraph::PersonAggregate
 
   # A leaving before the latest standing return replaces it, so the start of
   # the spell that return opened doesn't bind it (#1178).
-  def withdraws_return?(left_on) = returned_on.present? && left_on < returned_on
+  def withdraws_return?(left_on) = standing_returned_on.present? && left_on < standing_returned_on
 
   # A hire who never started may drop out at any date, before or after a correction.
   def ensure_leaves_after_start!(left_on)
@@ -1388,10 +1388,11 @@ class OrgGraph::PersonAggregate
   # return still may, as it withdraws the return.
   def start_leaving_floor(left_on, others)
     return unless start_floor
-    return [ start_floor, "They started on #{start_floor.iso8601}, the earliest leaving date" ] unless returned_on
+    returned = standing_returned_on
+    return [ start_floor, "They started on #{start_floor.iso8601}, the earliest leaving date" ] unless returned
     return if left_on && withdraws_return?(left_on)
 
-    [ start_floor, spell_start_refusal(others.map(&:first).max, returned: returned_on, start: start_floor, leaving_before: "withdraws the return") ]
+    [ start_floor, spell_start_refusal(others.map(&:first).max, returned:, start: start_floor, leaving_before: "withdraws the return") ]
   end
 
   # A standing return's own floor is the day before it or later, so only that day can withdraw it.
