@@ -25,7 +25,7 @@ class PersonDevelopment::CommandHandler
   # @param assigned_by [String, nil] UUID of the Person who triggered the
   #   assignment; nil for system-driven HRIS syncs
   def assign_to_framework(person_id, framework_id, role_id, level_id, assigned_by: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: assigned_by) do |aggregate|
       aggregate.assign_to_framework(person_id, framework_id, role_id, level_id, assigned_by: assigned_by)
     end
   end
@@ -41,7 +41,7 @@ class PersonDevelopment::CommandHandler
   #   nil for system-driven HRIS syncs
   def change_person_role(person_id, framework_id, new_role_id, new_level_id, reason: "hris_sync",
                          changed_by: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: changed_by) do |aggregate|
       aggregate.change_role(new_role_id, new_level_id, reason: reason, changed_by: changed_by)
     end
   end
@@ -55,7 +55,7 @@ class PersonDevelopment::CommandHandler
   # @param changed_by [String, nil] UUID of the Person who triggered the change;
   #   nil for system-driven HRIS syncs
   def change_person_level(person_id, framework_id, new_level_id, reason: "hris_sync", changed_by: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: changed_by) do |aggregate|
       aggregate.change_level(new_level_id, reason: reason, changed_by: changed_by)
     end
   end
@@ -71,7 +71,7 @@ class PersonDevelopment::CommandHandler
   #   nil for system-driven actions
   # @raise [RuntimeError] if not assigned, or still enrolled in a cycle
   def unassign_from_framework(person_id, framework_id, reason: "manual", unassigned_by: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: unassigned_by) do |aggregate|
       aggregate.unassign_from_framework(reason: reason, unassigned_by: unassigned_by)
     end
   end
@@ -134,7 +134,7 @@ class PersonDevelopment::CommandHandler
   # @param reason [String, nil] optional note
   def delegate_manager_rating(person_id, framework_id, delegate_person_id, granted_by_id:,
                               expires_at: nil, reason: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: granted_by_id) do |aggregate|
       aggregate.delegate_manager_rating(delegate_person_id, granted_by_id: granted_by_id,
         expires_at: expires_at, reason: reason)
     end
@@ -155,7 +155,7 @@ class PersonDevelopment::CommandHandler
   def request_rating_revisit(person_id, framework_id, capability_stable_id:, level_ordinal:,
                              calibration_session_id:, rater_id:, note:,
                              session_name: nil, requested_by_id: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: requested_by_id) do |aggregate|
       aggregate.request_rating_revisit(
         capability_stable_id: capability_stable_id, level_ordinal: level_ordinal,
         calibration_session_id: calibration_session_id, rater_id: rater_id,
@@ -176,7 +176,7 @@ class PersonDevelopment::CommandHandler
   # @param note [String, nil]
   def start_exploration(person_id, framework_id, exploration_id, target_role_id:, target_level_id:,
                         target_level_ordinal:, started_by_id:, note: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: started_by_id) do |aggregate|
       aggregate.start_exploration(exploration_id, target_role_id: target_role_id, target_level_id: target_level_id,
                                   target_level_ordinal: target_level_ordinal, started_by_id: started_by_id,
                                   note: note)
@@ -192,7 +192,7 @@ class PersonDevelopment::CommandHandler
   # @param outcome [String] "pursue" | "not_now" | "moved"
   # @param note [String, nil]
   def close_exploration(person_id, framework_id, exploration_id, closed_by_id:, outcome:, note: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: closed_by_id) do |aggregate|
       aggregate.close_exploration(exploration_id, closed_by_id: closed_by_id, outcome: outcome, note: note)
     end
   end
@@ -204,7 +204,7 @@ class PersonDevelopment::CommandHandler
   # @param delegate_person_id [String] UUID of the delegate
   # @param revoked_by_id [String] UUID of the revoker
   def revoke_manager_rating_delegation(person_id, framework_id, delegate_person_id, revoked_by_id:)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: revoked_by_id) do |aggregate|
       aggregate.revoke_manager_rating_delegation(delegate_person_id, revoked_by_id: revoked_by_id)
     end
   end
@@ -364,7 +364,7 @@ class PersonDevelopment::CommandHandler
   def rate_as_manager(person_id, framework_id, capability_stable_id,
                       level_ordinal:, frequency:, cycle_id:, comment: nil,
                       source: "human", seeded_from_cycle_id: nil, rated_by_id: nil, via_role_id: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: rated_by_id) do |aggregate|
       aggregate.rate_as_manager(capability_stable_id, level_ordinal: level_ordinal,
         frequency: frequency, cycle_id: cycle_id, comment: comment,
         source: source, seeded_from_cycle_id: seeded_from_cycle_id, rated_by_id: rated_by_id,
@@ -387,7 +387,7 @@ class PersonDevelopment::CommandHandler
   def revise_manager_rating(person_id, framework_id, capability_stable_id,
                             level_ordinal:, frequency:, rationale:, cycle_id:, comment: nil,
                             rated_by_id: nil, via_role_id: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: rated_by_id) do |aggregate|
       aggregate.revise_manager_rating(capability_stable_id, level_ordinal: level_ordinal,
         frequency: frequency, rationale: rationale, cycle_id: cycle_id, comment: comment,
         rated_by_id: rated_by_id, via_role_id: via_role_id)
@@ -404,7 +404,7 @@ class PersonDevelopment::CommandHandler
   # @param rated_by_id [String, nil] UUID of the manager clearing the rating
   def clear_manager_rating(person_id, framework_id, capability_stable_id, level_ordinal:, cycle_id:,
                            rated_by_id: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: rated_by_id) do |aggregate|
       aggregate.clear_manager_rating(capability_stable_id, level_ordinal: level_ordinal, cycle_id: cycle_id,
         rated_by_id: rated_by_id)
     end
@@ -606,7 +606,7 @@ class PersonDevelopment::CommandHandler
     # Load the aggregate ONCE, emit all seed + skip events inside a
     # single with_person_development block. Avoids per-event aggregate
     # replays.
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: seeded_by_id) do |aggregate|
       prior_rows.each do |rating|
         stable_id = rating.capability_stable_id
         pair = [ stable_id, rating.level_ordinal ]
@@ -841,7 +841,7 @@ class PersonDevelopment::CommandHandler
   # @param responded_by_id [String] the requestee
   def respond_to_evidence_request(person_id, framework_id, request_id,
                                   evidence_id:, responded_by_id:)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: responded_by_id) do |aggregate|
       aggregate.respond_to_evidence_request(request_id,
         evidence_id: evidence_id, responded_by_id: responded_by_id)
     end
@@ -873,7 +873,7 @@ class PersonDevelopment::CommandHandler
   # @param reason [String, nil]
   def decline_evidence_request(person_id, framework_id, request_id,
                                declined_by_id:, reason: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: declined_by_id) do |aggregate|
       aggregate.decline_evidence_request(request_id,
         declined_by_id: declined_by_id, reason: reason)
     end
@@ -886,7 +886,7 @@ class PersonDevelopment::CommandHandler
   # @param kind [String] "no_response" | "due_soon" | "manual"
   # @param nudged_by_id [String, nil] the Person nudging (manual kind only)
   def remind_evidence_request(person_id, framework_id, request_id, kind:, nudged_by_id: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: nudged_by_id) do |aggregate|
       aggregate.remind_evidence_request(request_id, kind: kind, nudged_by_id: nudged_by_id)
     end
   end
@@ -895,7 +895,7 @@ class PersonDevelopment::CommandHandler
   #
   # @param cancelled_by_id [String]
   def cancel_evidence_request(person_id, framework_id, request_id, cancelled_by_id:)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: cancelled_by_id) do |aggregate|
       aggregate.cancel_evidence_request(request_id, cancelled_by_id: cancelled_by_id)
     end
   end
