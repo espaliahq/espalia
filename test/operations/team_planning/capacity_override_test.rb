@@ -174,6 +174,7 @@ class Operations::TeamPlanning::CapacityOverrideTest < ActiveSupport::TestCase
       assert_equal "An override is for a position or a unit, not both",
                    refusal(as:, tenant:, person_id: @ada.id, unit_id: @unit_id, position_id: SecureRandom.uuid_v7, amount: "1")
       assert_equal "give one of: position_id, unit_id", refusal(as:, tenant:, person_id: @ada.id, amount: "1")
+      assert_match "position_id", refusal(as:, tenant:, person_id: @ada.id, position_id: "", amount: "1")
     end
   end
 end
