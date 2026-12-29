@@ -845,6 +845,25 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     assert_includes resolve(@plan_id, @h2).outside_ids, @dee.id
   end
 
+  should "refuse to move a seat into a unit the scenario retired, but let a seat already there change" do
+    seat = sales_seat(@h1)
+    as_tenant do
+      handler.set_change(@plan_id, TeamPlanning::Events::AssignmentSet, scenario_id: @h1, subject_id: @dee.id,
+                                                                        end_state: { placements: [ { position_id: seat, allocation: 1 } ] })
+    end
+    there = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id, level_id: @e5.level_id,
+                                                        unit_id: @payments, fte: 1, basis: "new", target_start: "2026-03-01")[:position_id]
+    call(Operations::TeamPlanning::RetireUnit, plan_id: @plan_id, scenario_id: @h1, unit_id: @payments)
+    seat_in = ->(position_id, fte) { { plan_id: @plan_id, scenario_id: @h1, position_id:, role_id: @engineer.role_id, level_id: @e5.level_id, unit_id: @payments, fte:, basis: "new", target_start: "2026-03-01" } }
+
+    error = assert_raises(Operations::Base::ParameterError) { call(Operations::TeamPlanning::SetPosition, **seat_in.(seat, 1)) }
+    assert_equal "This unit is retired in this scenario. Bring it back before moving a seat into it.", error.message
+    assert_includes resolve(@plan_id, @h1).outside_ids, @dee.id
+
+    call(Operations::TeamPlanning::SetPosition, **seat_in.(there, 0.5))
+    assert_equal 0.5, resolve(@plan_id, @h1).positions.find { it.id == there }.fte
+  end
+
   should "refuse to bring someone in through a unit the scenario retired, by unit or by seat" do
     seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id, level_id: @e5.level_id,
                                                        unit_id: @payments, fte: 1, basis: "new", target_start: "2026-03-01")[:position_id]

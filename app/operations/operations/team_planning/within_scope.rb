@@ -5,6 +5,7 @@
 # restore one ([#365](https://github.com/espaliahq/espalia/issues/365)).
 module Operations::TeamPlanning::WithinScope
   PLACING = { ::TeamPlanning::Events::UnitSet => "unit", ::TeamPlanning::Events::PositionSet => "position" }.freeze
+  RETIRED_SEAT = "This unit is retired in this scenario. Bring it back before moving a seat into it."
 
   private
 
@@ -30,6 +31,8 @@ module Operations::TeamPlanning::WithinScope
   # that places it under a covered unit, and no change may place one outside.
   # A closed position is off the map, so its unit comes from `closed_units`.
   def place_within_scope!(map, kind, subject_id, end_state, closed_units: {})
+    raise Operations::Base::ParameterError, RETIRED_SEAT if moves_into_retired?(map, kind, subject_id, end_state)
+
     if (noun = PLACING[kind])
       return if lands_inside?(map, kind, subject_id, end_state)
     elsif map.cut_ids.include?(subject_id)
@@ -72,6 +75,16 @@ module Operations::TeamPlanning::WithinScope
     return map.outside_line?(line_id) if map.line?(line_id)
 
     !map.holds_cost_centre?(TenantPlanningInputs::Projections::Tables.unless_rebuilding { ::BudgetLine.find_by(id: line_id)&.cost_centre })
+  end
+
+  # A retired unit takes no seat moved in, as it takes no new people. A seat
+  # already there can still change.
+  def moves_into_retired?(map, kind, subject_id, end_state)
+    return false unless kind == ::TeamPlanning::Events::PositionSet
+
+    unit_id = end_state.to_h.symbolize_keys[:unit_id]
+    unit_of = map.position_units
+    unit_of.key?(subject_id) && unit_of[subject_id] != unit_id && map.retired_units.any? { it.id == unit_id }
   end
 
   def lands_inside?(map, kind, subject_id, end_state)
