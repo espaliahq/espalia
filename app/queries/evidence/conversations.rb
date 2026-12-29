@@ -210,10 +210,17 @@ class Evidence::Conversations
     request.requested_by_id == viewer_id ? request.requestee_person_id : request.requested_by_id
   end
 
+  # A person places their own self feedback only once a publish strands it,
+  # as Assessments::FeedbackToPlace lists it.
   def placeable?(item)
-    return false if item.author_id == viewer_id || !unplaced_ids.include?(item.id)
+    return false unless unplaced_ids.include?(item.id)
+    return item.person_id == viewer_id && stranded_ids.include?(item.id) if item.author_id == viewer_id
 
     item.person_id == viewer_id || report?(item.person_id)
+  end
+
+  def stranded_ids
+    @stranded_ids ||= EvidenceItem.stranded.where(id: unplaced_ids.to_a).pluck(:id).to_set
   end
 
   def messages(group)
@@ -265,13 +272,17 @@ class Evidence::Conversations
   end
 
   # Feedback about the viewer's reports from someone else. A report's own
-  # notes only while they wait on a placement decision.
+  # notes only while they wait on a placement decision, or on the viewer
+  # placing them: those come from FeedbackToPlace's own list, so every row it
+  # shows has a thread to place it from.
   def report_items
     return [] if report_keys.empty?
 
     about = EvidenceItem.active.where(person_id: report_ids.to_a).where.not(author_id: viewer_id)
     deciding = EvidencePlacementSuggestion.pending.where(person_id: report_ids.to_a).select(:evidence_id)
-    about.where.not("evidence_items.author_id = evidence_items.person_id").or(about.where(id: deciding))
+    to_place = placing.items(@scope).map(&:id)
+    about.where.not("evidence_items.author_id = evidence_items.person_id")
+      .or(about.where(id: deciding)).or(about.where(id: to_place))
       .includes(:author).to_a.select { |item| report_keys.include?([ item.person_id, item.framework_id ]) }
   end
 

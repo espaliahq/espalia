@@ -112,15 +112,15 @@ class Views::Home::Cards::RecentActivity < Views::Base
 
   def render_cap_link(item)
     label = cell_label(item)
-    return plain(label) unless item.assignment_id
+    return plain(label) if item.assignment_id.nil? || item.capability_retired
 
     a(href: item_path(item), data: { turbo_frame: "_top" },
       class: "font-medium text-brand hover:underline") { label }
   end
 
   def cell_label(item)
-    [ item.capability_name || "an assessment", item.level_ordinal && "L#{item.level_ordinal}" ]
-      .compact.join(" ")
+    [ item.capability_name || "an assessment", item.level_ordinal && "L#{item.level_ordinal}",
+      ("(retired capability)" if item.capability_retired) ].compact.join(" ")
   end
 
   def actor_name(item)

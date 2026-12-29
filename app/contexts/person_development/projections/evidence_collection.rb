@@ -30,7 +30,9 @@ class PersonDevelopment::Projections::EvidenceCollection
   #     `FrameworkVersionMigrated` maintain link rows. The
   #     `evidence_items` content row (incl. its origin coordinate columns)
   #     is unchanged from v2.
-  CODE_VERSION = 3
+  # 4 — an item whose last link an `archived` mapping removes stays active,
+  #     unplaced, instead of being withdrawn as orphaned (#616).
+  CODE_VERSION = 4
 
   # @return [Array<Class>] event classes this projection handles
   def self.handled_events
@@ -86,14 +88,16 @@ class PersonDevelopment::Projections::EvidenceCollection
   # there — see `rekey_links`); `same` carries no survivor and is a no-op, as
   # is a self-mapping; `archived`/`split` remove the matching link rows (the
   # underlying capability is gone, so the evidence has nowhere to live
-  # there). An item is withdrawn only when it has NO remaining active links
-  # after the pass — multi-link items that still have a home survive. `new`
-  # is a no-op (no predecessor evidence).
+  # there). An item an `archived` mapping leaves with no active link stays
+  # active and unplaced, waiting for a new placement, which becomes its
+  # origin (`adopt_origin`). One only a `split` leaves
+  # with none is withdrawn. `new` is a no-op (no predecessor evidence).
   def handle_framework_version_migrated(event)
     person_id = event.metadata[:person_id]
     framework_id = event.data[:framework_id]
     timestamp = event.metadata[:timestamp] || Time.current
     touched_evidence_ids = []
+    stranded_evidence_ids = []
 
     event.data[:mappings].each do |mapping|
       link_scope = EvidenceLink.where(
@@ -111,11 +115,12 @@ class PersonDevelopment::Projections::EvidenceCollection
 
         # Only mappings that actually touch links feed the withdrawal pass,
         # so a no-op mapping never sweeps up an unrelated link-less item.
-        touched_evidence_ids.concat(link_scope.pluck(:evidence_id))
+        touched_evidence_ids.concat(link_scope.where(link_status: "active").pluck(:evidence_id))
         rekey_links(link_scope, to_stable_id, timestamp)
         item_scope.update_all(capability_stable_id: to_stable_id, updated_at: Time.current)
       when "archived", "split"
-        touched_evidence_ids.concat(link_scope.pluck(:evidence_id))
+        (mapping[:mapping_type] == "archived" ? stranded_evidence_ids : touched_evidence_ids)
+          .concat(link_scope.where(link_status: "active").pluck(:evidence_id))
         link_scope.where(link_status: "active").update_all(
           link_status: "removed",
           removed_at: timestamp,
@@ -126,7 +131,10 @@ class PersonDevelopment::Projections::EvidenceCollection
       end
     end
 
-    withdraw_items_without_active_links(touched_evidence_ids.uniq, timestamp)
+    withdraw_items_without_active_links(touched_evidence_ids.uniq - stranded_evidence_ids, timestamp)
+    # The exchange feed pages on updated_at, and a stranded record's
+    # source_url now names the hub, so a peer must be sent it again.
+    EvidenceItem.stranded.where(id: stranded_evidence_ids.uniq).update_all(updated_at: Time.current)
   end
 
   # Moves every link in `scope` (links anchored on the retiring capability)
@@ -249,22 +257,26 @@ class PersonDevelopment::Projections::EvidenceCollection
   end
 
   def handle_link_added(event)
+    unplaced = !EvidenceLink.active.exists?(evidence_id: event.data[:evidence_id])
     upsert_link(event, event.data[:capability_stable_id], event.data[:level_ordinal],
                 linked_by_id: event.data[:linked_by_id], valence: event.data[:valence])
-    adopt_origin_from_first_placement(event)
+    adopt_origin(event) if unplaced
   end
 
-  # An item recorded unplaced has no origin; its first placement becomes it,
-  # so every reader anchored on the origin columns (the feed, the hub, the
-  # reporting joins) sees the cell the item now lives in. It also moves the item's
-  # `updated_at`: the exchange feed pages on it and the record's `source_url`
-  # names this cell. Deterministic on
-  # replay: the first EvidenceLinkAdded after an origin-less EvidenceRecorded
-  # always wins.
-  def adopt_origin_from_first_placement(event)
-    EvidenceItem.where(id: event.data[:evidence_id], capability_stable_id: nil)
+  # An unplaced item's next placement becomes its origin: one recorded
+  # unplaced has none, and one a publish stranded still names the retired cell,
+  # which stays on its removed link as history. Every reader anchored on the
+  # origin columns (the feed, the hub, the reporting joins) then sees the cell
+  # the item now lives in. The author chose neither cell, so the item is marked
+  # `recorded_unplaced` and the feed says it was placed later; the person who
+  # placed it shows on the link entry. It also moves the item's `updated_at`: the exchange
+  # feed pages on it and the record's `source_url` names this cell.
+  # Deterministic on replay: the first EvidenceLinkAdded while no link is
+  # active always wins.
+  def adopt_origin(event)
+    EvidenceItem.where(id: event.data[:evidence_id])
       .update_all(capability_stable_id: event.data[:capability_stable_id], level_ordinal: event.data[:level_ordinal],
-                  updated_at: Time.current)
+                  recorded_unplaced: true, updated_at: Time.current)
   end
 
   def handle_link_revalenced(event)

@@ -110,6 +110,22 @@ class Evidence::ConversationsTest < ActiveSupport::TestCase
       assert_equal [ @alex.id ], thread_ids(conversations(@maya))
     end
 
+    should "hold every report's own note the manager's Feedback to place lists, a stranded one included" do
+      stranded = unplaced(author: @alex, about: @alex)
+      ActsAsTenant.with_tenant(@tenant) do
+        EvidenceLink.create!(
+          tenant: @tenant, evidence_item: stranded, person_id: @alex.id, framework_id: @framework_id,
+          capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 2, link_status: "removed", linked_by_id: @alex.id,
+          linked_at: 2.days.ago, removed_at: 1.day.ago, removal_reason: "framework_migration_archived")
+      end
+
+      listed = ActsAsTenant.with_tenant(@tenant) { Assessments::FeedbackToPlace.new(@maya).items("team").map(&:id) }
+      convos = conversations(@maya)
+      assert_equal [ stranded.id ], listed
+      assert_equal listed, convos.find(@alex.id).messages.map { it.item.id }
+      assert ActsAsTenant.with_tenant(@tenant) { convos.owes?(convos.find(@alex.id).messages.first) }
+    end
+
     should "leave out withdrawn feedback" do
       item(author: @priya, about: @maya, link_status: "withdrawn")
 
@@ -252,6 +268,21 @@ class Evidence::ConversationsTest < ActiveSupport::TestCase
       convos = conversations(@maya)
       assert_not convos.find(@jordan.id).owes
       assert_not convos.find(@priya.id).waiting
+    end
+
+    should "owe placing the viewer's own self feedback only once a publish strands it" do
+      note = unplaced(author: @maya, about: @maya, at: 2.days.ago)
+      stranded = unplaced(author: @maya, about: @maya)
+      ActsAsTenant.with_tenant(@tenant) do
+        EvidenceLink.create!(
+          tenant: @tenant, evidence_item: stranded, person_id: @maya.id, framework_id: @framework_id,
+          capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 2, link_status: "removed", linked_by_id: @maya.id,
+          linked_at: 2.days.ago, removed_at: 1.day.ago, removal_reason: "framework_migration_archived")
+      end
+
+      convos = conversations(@maya, scope: "mine")
+      owed = convos.find(@maya.id).messages.to_h { |m| [ m.item.id, ActsAsTenant.with_tenant(@tenant) { convos.owes?(m) } ] }
+      assert_equal({ note.id => false, stranded.id => true }, owed)
     end
 
     should "owe placing feedback about the viewer or a report, never feedback they wrote" do

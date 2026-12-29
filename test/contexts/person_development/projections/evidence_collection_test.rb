@@ -467,7 +467,7 @@ class PersonDevelopment::Projections::EvidenceCollectionTest < ActiveSupport::Te
       end
     end
 
-    should "withdraw a single-link item when its only link is archived" do
+    should "keep a single-link item active and unplaced when its only link is archived" do
       emit(PersonDevelopment::Events::FrameworkVersionMigrated,
         framework_id: @framework_id, old_version: 1, new_version: 2,
         mappings: [ { from_stable_id: @from_stable_id, to_stable_id: nil,
@@ -475,11 +475,127 @@ class PersonDevelopment::Projections::EvidenceCollectionTest < ActiveSupport::Te
 
       ActsAsTenant.with_tenant(@tenant) do
         item = EvidenceItem.find(@ev_id)
+        assert_equal "active", item.link_status
+        assert_equal @from_stable_id, item.capability_stable_id, "the origin still names the retired cell"
+        assert item.stranded?
+        assert_includes EvidenceItem.unplaced.pluck(:id), @ev_id
+        link = EvidenceLink.find_by(evidence_id: @ev_id, capability_stable_id: @from_stable_id)
+        assert_equal [ "removed", "framework_migration_archived" ], [ link.link_status, link.removal_reason ]
+      end
+    end
+
+    should "move a stranded item's updated_at so the exchange feed sends it again, and leave a multi-link one" do
+      kept_id = SecureRandom.uuid_v7
+      emit(PersonDevelopment::Events::EvidenceRecorded,
+        evidence_id: kept_id, source: "peer", evidence_type: "peer_feedback", content: "Kept",
+        capability_stable_id: @from_stable_id, level_ordinal: 3, author_id: @author.id)
+      emit(PersonDevelopment::Events::EvidenceLinkAdded,
+        evidence_id: kept_id, capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 3,
+        linked_by_id: @author.id, rationale: nil)
+      before = ActsAsTenant.with_tenant(@tenant) { EvidenceItem.where(id: [ @ev_id, kept_id ]).pluck(:id, :updated_at).to_h }
+
+      travel 1.hour do
+        emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+          framework_id: @framework_id, old_version: 1, new_version: 2,
+          mappings: [ { from_stable_id: @from_stable_id, to_stable_id: nil,
+                        mapping_type: "archived", requires_reassessment: false } ])
+      end
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_operator EvidenceItem.find(@ev_id).updated_at, :>, before[@ev_id]
+        assert_equal before[kept_id], EvidenceItem.find(kept_id).updated_at
+      end
+    end
+
+    should "leave a stranded item stranded no longer once it is placed again" do
+      emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+        framework_id: @framework_id, old_version: 1, new_version: 2,
+        mappings: [ { from_stable_id: @from_stable_id, to_stable_id: nil,
+                      mapping_type: "archived", requires_reassessment: false } ])
+      emit(PersonDevelopment::Events::EvidenceLinkAdded,
+        evidence_id: @ev_id, capability_stable_id: @to_stable_id, level_ordinal: 2,
+        linked_by_id: @author.id, rationale: nil)
+
+      ActsAsTenant.with_tenant(@tenant) do
+        item = EvidenceItem.find(@ev_id)
+        assert_not item.stranded?
+        assert_equal [ @to_stable_id, 2 ], [ item.capability_stable_id, item.level_ordinal ], "the new cell becomes the origin"
+        assert item.recorded_unplaced, "its author never chose the new cell, so the feed says it was placed later"
+        assert_equal [ [ @to_stable_id, 2 ] ], EvidenceLink.active.where(evidence_id: @ev_id).pluck(:capability_stable_id, :level_ordinal)
+        assert_equal [ [ @from_stable_id, 3, "framework_migration_archived" ] ],
+          item.evidence_links.archived_by_publish.pluck(:capability_stable_id, :level_ordinal, :removal_reason),
+          "the retired cell stays readable on its removed link"
+      end
+    end
+
+    # EvidenceItem#stranded? reads "unplaced with a link a publish archived" as
+    # "a publish archived its last link". That holds only while nothing else can
+    # take a placed item's last link: the aggregate refuses it (aggregate_test,
+    # "raise when removing the only remaining link"), and a relink always adds
+    # back. A new event here that removes links must say whether it strands.
+    should "pin the events that can leave a placed item without a link" do
+      assert_equal %w[EvidenceRecorded EvidenceLinkAdded EvidenceLinkRemoved EvidenceLinkRevalenced
+                      EvidenceRelinked EvidenceUpdated EvidenceWithdrawn FrameworkVersionMigrated],
+        PersonDevelopment::Projections::EvidenceCollection.handled_events.map { it.name.demodulize },
+        "a new event here must say whether it can strand an item; then update this list"
+    end
+
+    should "withdraw a single-link item when its only link is split" do
+      emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+        framework_id: @framework_id, old_version: 1, new_version: 2,
+        mappings: [ { from_stable_id: @from_stable_id, to_stable_id: @to_stable_id,
+                      mapping_type: "split", requires_reassessment: true } ])
+
+      ActsAsTenant.with_tenant(@tenant) do
+        item = EvidenceItem.find(@ev_id)
         assert_equal "withdrawn", item.link_status
         assert_equal "framework_migration_orphaned", item.withdrawal_reason
-        assert_not_nil item.withdrawn_at
-        assert_equal "removed",
-          EvidenceLink.find_by(evidence_id: @ev_id, capability_stable_id: @from_stable_id).link_status
+      end
+    end
+
+    should "withdraw an item a split orphans even when the publish also archives a link someone removed earlier" do
+      emit(PersonDevelopment::Events::EvidenceLinkAdded,
+        evidence_id: @ev_id, capability_stable_id: @to_stable_id, level_ordinal: 3,
+        linked_by_id: @author.id, rationale: nil)
+      emit(PersonDevelopment::Events::EvidenceLinkRemoved,
+        evidence_id: @ev_id, capability_stable_id: @from_stable_id, level_ordinal: 3,
+        removed_by_id: @author.id, reason: "Mislinked")
+
+      emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+        framework_id: @framework_id, old_version: 1, new_version: 2,
+        mappings: [ { from_stable_id: @from_stable_id, to_stable_id: nil,
+                      mapping_type: "archived", requires_reassessment: false },
+                    { from_stable_id: @to_stable_id, to_stable_id: SecureRandom.uuid_v7,
+                      mapping_type: "split", requires_reassessment: true } ])
+
+      ActsAsTenant.with_tenant(@tenant) do
+        item = EvidenceItem.find(@ev_id)
+        assert_equal [ "withdrawn", "framework_migration_orphaned" ], [ item.link_status, item.withdrawal_reason ]
+      end
+    end
+
+    should "keep stranded feedback active when a later publish evolves a capability it was once removed from" do
+      other_stable_id = SecureRandom.uuid_v7
+      emit(PersonDevelopment::Events::EvidenceLinkAdded,
+        evidence_id: @ev_id, capability_stable_id: other_stable_id, level_ordinal: 3,
+        linked_by_id: @author.id, rationale: nil)
+      emit(PersonDevelopment::Events::EvidenceLinkRemoved,
+        evidence_id: @ev_id, capability_stable_id: other_stable_id, level_ordinal: 3,
+        removed_by_id: @author.id, reason: "Mislinked")
+      emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+        framework_id: @framework_id, old_version: 1, new_version: 2,
+        mappings: [ { from_stable_id: @from_stable_id, to_stable_id: nil,
+                      mapping_type: "archived", requires_reassessment: false } ])
+
+      emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+        framework_id: @framework_id, old_version: 2, new_version: 3,
+        mappings: [ { from_stable_id: other_stable_id, to_stable_id: @to_stable_id,
+                      mapping_type: "evolved", requires_reassessment: false } ])
+
+      ActsAsTenant.with_tenant(@tenant) do
+        item = EvidenceItem.find(@ev_id)
+        assert_equal "active", item.link_status
+        assert item.stranded?
       end
     end
 

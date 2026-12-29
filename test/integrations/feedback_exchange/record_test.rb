@@ -44,6 +44,21 @@ class FeedbackExchange::RecordTest < ActiveSupport::TestCase
     assert_empty FeedbackExchange::Record.for([ item ])
   end
 
+  should "link feedback a publish stranded to the hub, not to the retired cell" do
+    placed = create(:evidence_item, tenant: @tenant, author: @author, person_id: @recipient.id)
+    stranded = create(:evidence_item, tenant: @tenant, author: @author, person_id: @recipient.id,
+                                      framework_id: placed.framework_id)
+    stranded.evidence_links.update_all(link_status: "removed", removed_at: Time.current,
+                                       removal_reason: "framework_migration_archived")
+    create(:person_framework_assignment, tenant: @tenant, person_id: @recipient.id, framework_id: placed.framework_id)
+
+    urls = FeedbackExchange::Record.for([ placed, stranded ]).to_h { |record| [ record[:id], record[:source_url] ] }
+
+    assert_includes urls[placed.id], "capability=#{placed.capability_stable_id}"
+    assert_includes urls[stranded.id], "##{EvidenceItem.dom_id(stranded.id)}"
+    assert_not_includes urls[stranded.id], "capability="
+  end
+
   should "leave source_url null rather than fail when the app has no host" do
     item = create(:evidence_item, tenant: @tenant, author: @author, person_id: @recipient.id)
     options = Rails.application.config.action_mailer.default_url_options

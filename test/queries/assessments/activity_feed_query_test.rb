@@ -240,6 +240,21 @@ class Assessments::ActivityFeedQueryTest < ActiveSupport::TestCase
     end
   end
 
+  context "feedback a publish stranded" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        EvidenceLink.where(evidence_id: @evidence_id)
+          .update_all(link_status: "removed", removed_at: Time.current, removal_reason: "framework_migration_archived")
+      end
+      @entries = run_query(viewer: @assessee, sees_all: true, context: :self, alignment_started: false)
+    end
+
+    should "read as waiting to be placed, on no cell" do
+      entry = @entries.find { |e| e.id == "evidence_recorded:#{@evidence_id}" }
+      assert_equal [ nil, nil, nil ], [ entry.capability_stable_id, entry.level_ordinal, entry.capability_name ]
+    end
+  end
+
   # `EvidenceRelinked` is no longer emitted (the user-facing "move" action
   # was dropped in favour of add-link + remove-link), but historical streams
   # still contain it and the activity feed must keep rendering those entries.

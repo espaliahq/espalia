@@ -50,11 +50,11 @@ class PersonDevelopment::Projections::EvidenceSuggestionsTest < ActiveSupport::T
 
   def row_at(capability, level) = rows.find { it.capability_stable_id == capability.stable_id && it.level_ordinal == level }
 
-  def migrate(from, to)
+  def migrate(from, to, mapping_type: "evolved")
     event_store.with_metadata(tenant_id: @tenant.id, person_id: @alex.id, framework_id: @framework_id) do
       event_store.publish(PersonDevelopment::Events::FrameworkVersionMigrated.new(data: {
         framework_id: @framework_id, old_version: 1, new_version: 2,
-        mappings: [ { from_stable_id: from.stable_id, to_stable_id: to.stable_id, mapping_type: "evolved" } ]
+        mappings: [ { from_stable_id: from.stable_id, to_stable_id: to&.stable_id, mapping_type: mapping_type } ]
       }), stream_name: stream)
     end
   end
@@ -135,6 +135,25 @@ class PersonDevelopment::Projections::EvidenceSuggestionsTest < ActiveSupport::T
     migrate(@ownership, @collaboration)
 
     assert_equal [ [ dismissed, @collaboration.stable_id, "dismissed" ] ], rows.map { [ it.id, it.capability_stable_id, it.status ] }
+  end
+
+  should "close the open suggestions on a capability a publish retires, leave decided ones, and refuse a decision on them" do
+    suggest(proposal(@ownership, 3), proposal(@ownership, 4), proposal(@collaboration, 3))
+    dismiss(row_at(@ownership, 4).id)
+    closed = row_at(@ownership, 3).id
+    migrate(@ownership, nil, mapping_type: "archived")
+
+    assert_equal [ [ @ownership, 3, "closed" ], [ @ownership, 4, "dismissed" ], [ @collaboration, 3, "pending" ] ],
+                 [ [ @ownership, 3 ], [ @ownership, 4 ], [ @collaboration, 3 ] ].map { |cap, level| [ cap, level, row_at(cap, level).status ] }
+    error = assert_raises(PersonDevelopment::Aggregate::CommandError) { dismiss(closed) }
+    assert_equal "this suggestion was already closed", error.message
+  end
+
+  should "close them on a split too" do
+    suggest(proposal(@ownership, 3))
+    migrate(@ownership, @collaboration, mapping_type: "split")
+
+    assert_equal [ "closed" ], rows.map(&:status)
   end
 
   should "rebuild the same rows from the stream" do

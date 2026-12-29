@@ -27,6 +27,10 @@ class PersonDevelopment::Aggregate
 
   FREQUENCIES = %w[none some occasional consistent].freeze
   DECIDED_SUGGESTION_STATUSES = %w[accepted dismissed].freeze
+  # A suggestion that leaves the open set and never returns to it.
+  FINAL_SUGGESTION_STATUSES = (DECIDED_SUGGESTION_STATUSES + %w[closed]).freeze
+  # Mapping types that take a capability out of the framework, with its cells.
+  RETIRING_MAPPINGS = %w[archived split].freeze
   EVIDENCE_SOURCES = EvidenceItem::SOURCES
   EVIDENCE_TYPES = EvidenceItem::EVIDENCE_TYPES
   EVIDENCE_DIRECTIONS_BY_SOURCE = {
@@ -72,6 +76,9 @@ class PersonDevelopment::Aggregate
     @evidence_requests = {} # request_id => { status:, requestee_person_id:, capability_stable_id:, level_ordinal: }
     @comments = {}       # comment_id => { commentable_type:, capability_stable_id:, level_ordinal:, evidence_id:, parent_id:, author_id:, status: }
     @suggestions = {}    # suggestion_id => { evidence_id:, cell: [capability_stable_id, level_ordinal], status:, generated_at: }
+    # Stable ids a publish archived or split. No version brings one back: nothing
+    # restores an archived capability, and every new one gets a fresh stable id.
+    @retired_capabilities = Set.new
     @accepted_before_suggested = Set.new
     @last_migrated_to_version = nil # highest framework version this stream has been migrated to
     @assessed_framework_version = nil # framework version the CURRENT cycle is assessed against
@@ -234,7 +241,7 @@ class PersonDevelopment::Aggregate
   attr_reader :current_cycle_id
 
   # @param suggestion_id [String]
-  # @return [String, nil] "pending", "accepted", "dismissed" or "superseded"; nil when none is recorded
+  # @return [String, nil] "pending", "accepted", "dismissed", "superseded" or "closed"; nil when none is recorded
   def suggestion_status(suggestion_id) = @suggestions.dig(suggestion_id.to_s, :status)
 
   # ── Placement suggestions ──
@@ -242,7 +249,8 @@ class PersonDevelopment::Aggregate
   # Stores a model run's proposals for an evidence item. The item's pending
   # suggestions are superseded in one event; each proposal then becomes a
   # suggestion, keeping the id of the one already held for its cell. A cell
-  # someone accepted or dismissed is never proposed again.
+  # someone accepted or dismissed is never proposed again, nor one on a
+  # capability a publish retired.
   #
   # @param evidence_id [String]
   # @param proposals [Array<Hash>] each with :capability_stable_id, :level_ordinal,
@@ -263,7 +271,9 @@ class PersonDevelopment::Aggregate
     by_cell = held.to_h { |id, s| [ s[:cell], id ] }
     storable = proposals.select do |proposal|
       id = by_cell[[ proposal[:capability_stable_id], proposal[:level_ordinal] ]]
-      id.nil? || !DECIDED_SUGGESTION_STATUSES.include?(held[id][:status])
+      next false if @retired_capabilities.include?(proposal[:capability_stable_id])
+
+      id.nil? || !FINAL_SUGGESTION_STATUSES.include?(held[id][:status])
     end
     return 0 if pending.empty? && storable.empty?
 
@@ -1786,6 +1796,12 @@ class PersonDevelopment::Aggregate
     # with the survivor stable_id and fail the ever-linked / parent-cell
     # checks against the pre-migration id still held here.
     (event.data[:mappings] || []).each do |mapping|
+      if RETIRING_MAPPINGS.include?(mapping[:mapping_type])
+        @retired_capabilities << mapping[:from_stable_id]
+        drop_retired_links(mapping[:from_stable_id])
+        close_retired_suggestions(mapping[:from_stable_id])
+        next
+      end
       next unless %w[same evolved].include?(mapping[:mapping_type])
       next if mapping[:to_stable_id].nil?
 
@@ -1809,6 +1825,25 @@ class PersonDevelopment::Aggregate
       rekey_ratings(from, to) unless from == to || @ratings_frozen
       rekey_alignment_cells(from, to) unless from == to
     end
+  end
+
+  # The projection removes an evidence link on an archived or split
+  # capability, so the last-link guard counts only the links still live.
+  def drop_retired_links(stable_id)
+    @evidence.each_value do |evidence|
+      evidence[:links] = evidence[:links].reject { |(cap, _ordinal), _valence| cap == stable_id }
+    end
+  end
+
+  # A suggestion recorded on a capability already retired, from a model run
+  # before the aggregate refused those or carried over from the old table,
+  # closes as the publish would have closed it.
+  def retired_unless_decided(status, stable_id)
+    status == "pending" && @retired_capabilities.include?(stable_id) ? "closed" : status
+  end
+
+  def close_retired_suggestions(stable_id)
+    @suggestions.each_value { it[:status] = "closed" if it[:cell].first == stable_id && it[:status] == "pending" }
   end
 
   # Mirrors CurrentAssessment#rekey_ratings cell by cell: a rated cell moves to
@@ -2104,7 +2139,7 @@ class PersonDevelopment::Aggregate
   on PersonDevelopment::Events::EvidencePlacementSuggested do |event|
     id = event.data[:suggestion_id]
     status = @suggestions.dig(id, :status)
-    next if DECIDED_SUGGESTION_STATUSES.include?(status)
+    next if FINAL_SUGGESTION_STATUSES.include?(status)
 
     recorded = event.data[:status] == "edited" ? "accepted" : event.data[:status] || "pending"
     accepted_first = @accepted_before_suggested.delete?(id)
@@ -2112,13 +2147,13 @@ class PersonDevelopment::Aggregate
     @suggestions[id] = {
       evidence_id: event.data[:evidence_id],
       cell: [ event.data[:capability_stable_id], event.data[:level_ordinal] ],
-      status: accepted_first && !carried ? "accepted" : recorded,
+      status: accepted_first && !carried ? "accepted" : retired_unless_decided(recorded, event.data[:capability_stable_id]),
       generated_at: event.data[:generated_at]
     }
   end
 
   on PersonDevelopment::Events::EvidencePlacementSuggestionsSuperseded do |event|
-    Array(event.data[:suggestion_ids]).each { |id| decide_suggestion(id, "superseded") }
+    Array(event.data[:suggestion_ids]).each { |id| decide_suggestion(id, "superseded", over: %w[pending]) }
   end
 
   on PersonDevelopment::Events::EvidencePlacementSuggestionDismissed do |event|
@@ -2135,8 +2170,10 @@ class PersonDevelopment::Aggregate
     end
   end
 
-  def decide_suggestion(suggestion_id, status)
+  # A closed suggestion refuses every command, so a person's decision after one
+  # is from a stream recorded before publishes closed them, and it stands.
+  def decide_suggestion(suggestion_id, status, over: %w[pending closed])
     state = @suggestions[suggestion_id]
-    state[:status] = status if state&.dig(:status) == "pending"
+    state[:status] = status if over.include?(state&.dig(:status))
   end
 end

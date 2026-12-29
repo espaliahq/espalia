@@ -16,7 +16,7 @@
 # ([#590](https://github.com/espaliahq/espalia/issues/590)).
 class PersonDevelopment::Projections::EvidenceSuggestions
   PROJECTION_NAME = "person_development/evidence_suggestions"
-  CODE_VERSION = 2
+  CODE_VERSION = 3
 
   # @return [Array<Class>] event classes this projection handles
   def self.handled_events
@@ -91,10 +91,33 @@ class PersonDevelopment::Projections::EvidenceSuggestions
       capability_stable_id: data[:capability_stable_id], level_ordinal: data[:level_ordinal],
       valence: data[:valence], confidence: data[:confidence], rationale: data[:rationale],
       provider: data[:provider], model: data[:model], prompt_version: data[:prompt_version], generated_at: data[:generated_at],
-      status: data[:status] || "pending", decided_by_id: data[:decided_by_id], decided_at: data[:decided_at], dismiss_reason: nil
+      status: retired_unless_decided(data[:status] || "pending", event), decided_by_id: data[:decided_by_id], decided_at: data[:decided_at], dismiss_reason: nil
     )
     row.save!
   end
+
+  # A suggestion recorded on a capability an earlier publish retired closes,
+  # as the publish closed those it found; the aggregate does the same.
+  def retired_unless_decided(status, event)
+    return status unless status == "pending"
+
+    retired = Projections::Replayer.event_store.read
+      .stream(EventStreamNaming.person_development_stream(event.metadata[:person_id], event.metadata[:framework_id]))
+      .of_type([ PersonDevelopment::Events::FrameworkVersionMigrated ]).to(event.event_id).to_a
+      .any? { |migration| retires?(migration, event.data[:capability_stable_id]) }
+    retired ? "closed" : status
+  end
+
+  def retires?(migration, stable_id)
+    migration.data[:mappings].any? do
+      it[:from_stable_id] == stable_id && PersonDevelopment::Aggregate::RETIRING_MAPPINGS.include?(it[:mapping_type])
+    end
+  end
+
+  # A person's decision after a row closed comes from a stream recorded before
+  # publishes closed them, as a closed suggestion refuses every command; the
+  # aggregate lets it stand too.
+  def decidable = EvidencePlacementSuggestion.where(status: %w[pending closed])
 
   def handle_superseded(event)
     EvidencePlacementSuggestion.pending.where(id: Array(event.data[:suggestion_ids]))
@@ -107,14 +130,14 @@ class PersonDevelopment::Projections::EvidenceSuggestions
   end
 
   def handle_dismissed(event)
-    EvidencePlacementSuggestion.pending.where(id: event.data[:suggestion_id]).update_all(
+    decidable.where(id: event.data[:suggestion_id]).update_all(
       status: "dismissed", decided_by_id: event.data[:dismissed_by_id], decided_at: event.data[:dismissed_at],
       dismiss_reason: event.data[:reason].presence, updated_at: Time.current
     )
   end
 
   def handle_link(event, decided_by_id)
-    row = event.data[:via_suggestion_id] && EvidencePlacementSuggestion.pending.find_by(id: event.data[:via_suggestion_id])
+    row = event.data[:via_suggestion_id] && decidable.find_by(id: event.data[:via_suggestion_id])
     return unless row
 
     row.update!(status: event.data[:valence] == row.valence ? "accepted" : "edited",
@@ -124,19 +147,22 @@ class PersonDevelopment::Projections::EvidenceSuggestions
   # Moves suggestions on a retiring capability onto its survivor, so a
   # dismissal keeps blocking the cell it was about. Where the item already has
   # a suggestion at the survivor's cell, {PersonDevelopment::SuggestionCollision}
-  # picks what stays, as the aggregate does; two dismissals both stay. A suggestion on an archived
-  # or split capability is left as it is; accepting it is refused, as its cell
-  # is gone.
+  # picks what stays, as the aggregate does; two dismissals both stay. An open
+  # suggestion on an archived or split capability closes, as its cell is gone;
+  # a decided one stays as it is.
   def handle_framework_version_migrated(event)
     event.data[:mappings].each do |mapping|
       to_stable_id = mapping[:to_stable_id]
+      retiring = EvidencePlacementSuggestion.where(person_id: event.metadata[:person_id], framework_id: event.data[:framework_id],
+                                                   capability_stable_id: mapping[:from_stable_id])
+      if PersonDevelopment::Aggregate::RETIRING_MAPPINGS.include?(mapping[:mapping_type])
+        retiring.pending.update_all(status: "closed", updated_at: Time.current)
+        next
+      end
       next unless %w[same evolved].include?(mapping[:mapping_type])
       next if to_stable_id.nil? || to_stable_id == mapping[:from_stable_id]
 
-      EvidencePlacementSuggestion.where(person_id: event.metadata[:person_id], framework_id: event.data[:framework_id],
-                                        capability_stable_id: mapping[:from_stable_id]).find_each do |retiring|
-        rekey(retiring, to_stable_id)
-      end
+      retiring.find_each { rekey(it, to_stable_id) }
     end
   end
 

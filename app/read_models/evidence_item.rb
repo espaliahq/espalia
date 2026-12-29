@@ -16,7 +16,8 @@
 # scope); until then it appears on the hub, never in a cell. The first
 # placement becomes the origin, so a placed-later item reads like any other;
 # `recorded_unplaced` keeps the fact that someone else chose the cell, for
-# the feed to say so.
+# the feed to say so. Feedback a publish stranded and someone placed again is
+# marked the same way, though its author did pick its first cell.
 #
 # Materialised from PersonDevelopment evidence events
 # ({EvidenceRecorded}, {EvidenceUpdated}, {EvidenceWithdrawn}, and the
@@ -116,11 +117,16 @@ class EvidenceItem < ApplicationRecord
   scope :for_cycle, ->(cycle_id) { where(cycle_id: cycle_id) }
   scope :for_capability, ->(stable_id) { where(capability_stable_id: stable_id) }
   scope :at_level, ->(ordinal) { where(level_ordinal: ordinal) }
-  # Active items with no ACTIVE link. Only an item recorded unplaced can be
-  # here: the aggregate refuses to remove a placed item's last link, and a
-  # framework migration that strips every link withdraws the item.
+  # Active items with no ACTIVE link: one recorded unplaced, or one whose
+  # last link a publish removed by archiving its capability (see {#stranded?}).
   scope :unplaced, -> {
     active.where.not(EvidenceLink.active.where("evidence_links.evidence_id = evidence_items.id").arel.exists)
+  }
+
+  # Unplaced items a publish left there by archiving the capability that held
+  # their last link.
+  scope :stranded, -> {
+    unplaced.where(EvidenceLink.archived_by_publish.where("evidence_links.evidence_id = evidence_items.id").arel.exists)
   }
 
   # Whether the recipient wrote it. Answers to a request about one's own
@@ -204,6 +210,31 @@ class EvidenceItem < ApplicationRecord
   # @return [Boolean]
   def unplaced?
     !withdrawn? && !evidence_links.active.exists?
+  end
+
+  # The retired capability each stranded item was last placed on, its name
+  # nil where the framework no longer holds it, in two queries for the set.
+  #
+  # @param items [Array<EvidenceItem>]
+  # @return [Hash{String => Hash}] `{ capability_stable_id:, name: }` by item
+  #   id, stranded items only
+  def self.retired_capability_names(items)
+    rows = EvidenceLink.archived_by_publish.where(evidence_id: stranded.where(id: items.map(&:id)).select(:id))
+      .order(:evidence_id, removed_at: :desc).pluck(:evidence_id, :framework_id, :capability_stable_id).uniq(&:first)
+    return {} if rows.empty?
+
+    names = FrameworkState::Capability.joins(:category)
+      .where(stable_id: rows.map(&:third).uniq, framework_capability_categories: { framework_id: rows.map(&:second).uniq })
+      .pluck("framework_capability_categories.framework_id", :stable_id, :name)
+      .to_h { |framework_id, stable_id, name| [ [ framework_id, stable_id ], name ] }
+    rows.to_h { |id, framework_id, stable_id| [ id, { capability_stable_id: stable_id, name: names[[ framework_id, stable_id ]] } ] }
+  end
+
+  # Whether a publish archived the capability holding this item's last link.
+  #
+  # @return [Boolean]
+  def stranded?
+    unplaced? && evidence_links.archived_by_publish.exists?
   end
 
   private

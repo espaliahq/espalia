@@ -93,6 +93,29 @@ class Operations::Assessments::EvidenceSuggestionOperationsTest < ActiveSupport:
       end
     end
 
+    should "place feedback a publish stranded, keeping the retired link as history" do
+      stranded = record_peer_feedback(placed_on: @ownership)
+      ActsAsTenant.with_tenant(@tenant) do
+        PersonDevelopment::CommandHandler.new.migrate_framework_version(@alex.id, @framework_id, 1, 2,
+          [ { from_stable_id: @ownership.stable_id, to_stable_id: nil, mapping_type: "archived", requires_reassessment: false } ])
+        assert_predicate stranded.reload, :stranded?
+        @stranded_suggestion = create(:evidence_placement_suggestion, tenant: @tenant, item: stranded,
+          capability_stable_id: @collaboration.stable_id, level_ordinal: 3, valence: "demonstrated", confidence: 0.7)
+        assert_includes Assessments::FeedbackToPlace.new(@morgan).items("team").map(&:id), stranded.id
+      end
+
+      run_op(Operations::Assessments::AcceptEvidenceSuggestion, as: @morgan, suggestion_id: @stranded_suggestion.id)
+
+      ActsAsTenant.with_tenant(@tenant) do
+        stranded.reload
+        assert_not_predicate stranded, :unplaced?
+        assert_not_includes Assessments::FeedbackToPlace.new(@morgan).items("team").map(&:id), stranded.id
+        assert_equal [ [ @ownership.stable_id, "removed" ], [ @collaboration.stable_id, "active" ] ],
+          EvidenceLink.where(evidence_id: stranded.id).order(:created_at).pluck(:capability_stable_id, :link_status)
+        assert_equal @collaboration.stable_id, stranded.capability_stable_id, "the new cell becomes the origin"
+      end
+    end
+
     should "refuse someone who may not place this feedback" do
       assert_raises(Pundit::NotAuthorizedError) do
         run_op(Operations::Assessments::AcceptEvidenceSuggestion, as: @stranger, suggestion_id: @suggestion.id)
@@ -128,6 +151,43 @@ class Operations::Assessments::EvidenceSuggestionOperationsTest < ActiveSupport:
     should "refuse someone who may not place this feedback" do
       assert_raises(Pundit::NotAuthorizedError) do
         run_op(Operations::Assessments::DismissEvidenceSuggestion, as: @stranger, suggestion_id: @suggestion.id)
+      end
+    end
+  end
+
+  context "a suggestion on a capability a publish retires" do
+    setup do
+      @stranded = record_peer_feedback(placed_on: @ownership)
+      ActsAsTenant.with_tenant(@tenant) do
+        @suggestion.update!(capability_stable_id: @collaboration.stable_id)
+        PersonDevelopment::Repository.new.with_person_development(@alex.id, @framework_id) do |agg|
+          agg.suggest_placements(@stranded.id, proposals: [ { capability_stable_id: @ownership.stable_id, level_ordinal: 4,
+                                                              valence: "demonstrated", confidence: "0.7", rationale: "Owned it." } ],
+                                 provider: "anthropic", model: "test-model", prompt_version: "v1", generated_at: "2026-11-24T10:00:00Z")
+        end
+        @retired = EvidencePlacementSuggestion.find_by!(evidence_id: @stranded.id)
+        PersonDevelopment::CommandHandler.new.migrate_framework_version(@alex.id, @framework_id, 1, 2,
+          [ { from_stable_id: @ownership.stable_id, to_stable_id: nil, mapping_type: "archived", requires_reassessment: false } ])
+      end
+    end
+
+    should "close, and refuse accepting or dismissing it in the words a closed suggestion uses" do
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "closed", @retired.reload.status }
+      [ Operations::Assessments::AcceptEvidenceSuggestion, Operations::Assessments::DismissEvidenceSuggestion ].each do |op|
+        err = assert_raises(Operations::Base::ParameterError) { run_op(op, as: @morgan, suggestion_id: @retired.id) }
+        assert_equal "this suggestion was already closed", err.message
+      end
+      ActsAsTenant.with_tenant(@tenant) { assert_empty EvidenceLink.active.where(evidence_id: @stranded.id) }
+    end
+
+    should "leave the hub's count, the hub's rows and the list agreeing" do
+      listed = run_op(Operations::Assessments::EvidenceSuggestionsList, as: @morgan, assignment_id: @assignment.id)[:suggestions]
+      ActsAsTenant.with_tenant(@tenant) do
+        items = [ @item.reload, @stranded.reload ]
+        rows = Evidence::PlacementSuggestionRows.for(items)
+        assert_equal rows.transform_values { it[:suggestions].size }, EvidencePlacementSuggestion.pending_counts(items.map(&:id))
+        assert_equal [ @suggestion.id ], listed.map { it[:suggestion_id] }
+        assert_equal({ @item.id => 1 }, EvidencePlacementSuggestion.pending_counts(items.map(&:id)))
       end
     end
   end

@@ -227,6 +227,20 @@ class Operations::Reporting::FeedbackExportTest < ActiveSupport::TestCase
       assert_equal "Strategic Thinking · E2", row[:applies_to]
     end
 
+    should "list feedback a publish stranded as unplaced, on no cell" do
+      stranded = feedback(person: @second, content: "stranded")
+      [ 2.days.ago, 1.day.ago ].each_with_index do |linked_at, index|
+        EvidenceLink.create!(
+          tenant: @tenant, evidence_item: stranded, person_id: @second.id, framework_id: @framework_id,
+          capability_stable_id: @capability.stable_id, level_ordinal: index + 1,
+          link_status: "removed", linked_by_id: @peer.id, linked_at: linked_at, removed_at: Time.current,
+          removal_reason: index.zero? ? nil : "framework_migration_archived")
+      end
+
+      row = call_op[:rows].find { |candidate| candidate[:feedback] == "stranded" }
+      assert_equal [ "Active", "" ], [ row[:status], row[:applies_to] ]
+    end
+
     should "accept the boolean-ish string a web form submits" do
       assert_equal 4, call_op(include_withdrawn: "1")[:rows].size
     end

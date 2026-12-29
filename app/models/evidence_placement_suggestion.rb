@@ -13,8 +13,8 @@
 # again.
 #
 # Forgetting the person the feedback is about closes their pending rows, and
-# nobody decides a closed row
-# ([#590](https://github.com/espaliahq/espalia/issues/590)).
+# so does a publish that retires the suggested capability; nobody decides a
+# closed row ([#590](https://github.com/espaliahq/espalia/issues/590)).
 class EvidencePlacementSuggestion < ApplicationRecord
   STATUSES = %w[pending accepted edited dismissed superseded closed].freeze
   DECIDED_STATUSES = %w[accepted edited dismissed].freeze
@@ -56,4 +56,10 @@ class EvidencePlacementSuggestion < ApplicationRecord
 
     pending.where(evidence_id: evidence_ids).most_confident_first.group_by(&:evidence_id)
   end
+
+  # The hub's count reads the same rows its list shows.
+  #
+  # @param evidence_ids [Array<String>]
+  # @return [Hash{String => Integer}] pending rows per item, only for items with some
+  def self.pending_counts(evidence_ids) = pending_by_evidence(evidence_ids).transform_values(&:size)
 end

@@ -118,7 +118,7 @@ class Operations::Assessments::RecentActivity < Operations::Base
       actor: item.actor_other? ? { id: item.actor_id, name: item.actor_name } : nil,
       framework_id: item.framework_id,
       assignment_id: item.assignment_id,
-      capability: item.capability_stable_id && { stable_id: item.capability_stable_id, name: item.capability_name },
+      capability: item.capability_stable_id && { stable_id: item.capability_stable_id, name: item.capability_name, retired: item.capability_retired },
       level_ordinal: item.level_ordinal
     }
     row.merge!(role_id: item.role_id, role_code: item.role_code, role_name: item.role_name, home: item.home) if item.role_id

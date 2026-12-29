@@ -43,11 +43,11 @@ class PersonDevelopment::SuggestionCommandsTest < ActiveSupport::TestCase
     end
   end
 
-  def migrate(from, to)
+  def migrate(from, to, mapping_type: "evolved", new_version: 2)
     event_store.with_metadata(tenant_id: @tenant.id, person_id: @alex.id, framework_id: @framework_id) do
       event_store.publish(PersonDevelopment::Events::FrameworkVersionMigrated.new(data: {
-        framework_id: @framework_id, old_version: 1, new_version: 2,
-        mappings: [ { from_stable_id: from.stable_id, to_stable_id: to.stable_id, mapping_type: "evolved" } ]
+        framework_id: @framework_id, old_version: new_version - 1, new_version: new_version,
+        mappings: [ { from_stable_id: from.stable_id, to_stable_id: to&.stable_id, mapping_type: mapping_type } ]
       }), stream_name: stream)
     end
   end
@@ -92,6 +92,60 @@ class PersonDevelopment::SuggestionCommandsTest < ActiveSupport::TestCase
       assert_equal 0, suggest(proposal(@ownership, 3), proposal(@collaboration, 3))
       assert_equal 2, suggestion_ids.size
       assert_empty events_of(PersonDevelopment::Events::EvidencePlacementSuggestionsSuperseded)
+    end
+
+    should "store nothing on a capability a publish retired while the model was answering" do
+      migrate(@ownership, nil, mapping_type: "archived")
+
+      assert_equal 1, suggest(proposal(@ownership), proposal(@collaboration))
+      assert_equal [ @collaboration.stable_id ],
+        events_of(PersonDevelopment::Events::EvidencePlacementSuggested).map { it.data[:capability_stable_id] }
+    end
+
+    should "close a suggestion recorded on a capability already retired, in the aggregate and the table" do
+      migrate(@ownership, nil, mapping_type: "archived")
+      id = SecureRandom.uuid_v7
+      event_store.with_metadata(tenant_id: @tenant.id, person_id: @alex.id, framework_id: @framework_id) do
+        event_store.publish(PersonDevelopment::Events::EvidencePlacementSuggested.new(data: {
+          suggestion_id: id, evidence_id: @item.id, capability_stable_id: @ownership.stable_id, level_ordinal: 3,
+          valence: "demonstrated", confidence: "0.8", rationale: "Owned the follow-up.", provider: "anthropic",
+          model: "test-model", prompt_version: "v1", generated_at: "2026-11-24T10:00:00Z", already_held: true,
+          status: "pending"
+        }), stream_name: stream)
+      end
+
+      assert_equal "closed", aggregate.suggestion_status(id)
+      assert_equal "closed", ActsAsTenant.with_tenant(@tenant) { EvidencePlacementSuggestion.find(id).status }
+      rebuild
+      assert_equal "closed", ActsAsTenant.with_tenant(@tenant) { EvidencePlacementSuggestion.find(id).status }
+    end
+
+    should "keep a decision recorded after the publish closed its suggestion, through a rebuild" do
+      migrate(@ownership, nil, mapping_type: "archived")
+      dismissed, accepted = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+      event_store.with_metadata(tenant_id: @tenant.id, person_id: @alex.id, framework_id: @framework_id) do
+        [ [ dismissed, 3 ], [ accepted, 4 ] ].each do |id, level|
+          event_store.publish(PersonDevelopment::Events::EvidencePlacementSuggested.new(data: {
+            suggestion_id: id, evidence_id: @item.id, capability_stable_id: @ownership.stable_id, level_ordinal: level,
+            valence: "demonstrated", confidence: "0.8", rationale: "Owned the follow-up.", provider: "anthropic",
+            model: "test-model", prompt_version: "v1", generated_at: "2026-11-24T10:00:00Z", status: "pending"
+          }), stream_name: stream)
+        end
+        event_store.publish(PersonDevelopment::Events::EvidencePlacementSuggestionDismissed.new(data: {
+          suggestion_id: dismissed, evidence_id: @item.id, dismissed_by_id: @alex.id, reason: "Not this one.",
+          dismissed_at: "2026-11-24T11:00:00Z"
+        }), stream_name: stream)
+        event_store.publish(PersonDevelopment::Events::EvidenceLinkAdded.new(data: {
+          evidence_id: @item.id, capability_stable_id: @ownership.stable_id, level_ordinal: 4,
+          linked_by_id: @morgan.id, valence: "demonstrated", rationale: nil, via_suggestion_id: accepted
+        }), stream_name: stream)
+      end
+
+      assert_equal %w[dismissed accepted], [ dismissed, accepted ].map { aggregate.suggestion_status(it) }
+      rebuild
+      rows = ActsAsTenant.with_tenant(@tenant) { EvidencePlacementSuggestion.find([ dismissed, accepted ]).index_by(&:id) }
+      assert_equal [ "dismissed", "Not this one." ], [ rows[dismissed].status, rows[dismissed].dismiss_reason ]
+      assert_equal "accepted", rows[accepted].status
     end
 
     should "write nothing when nothing is pending and nothing is proposed" do

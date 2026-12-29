@@ -114,6 +114,23 @@ class EvidenceHubControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "ask a person to place their own stranded self feedback as theirs, not as someone else's" do
+      ActsAsTenant.with_tenant(@tenant) do
+        own_id = SecureRandom.uuid_v7
+        @handler.record_evidence(@assessee.id, @framework_id, own_id,
+          source: "self", evidence_type: "observation", content: "Led the retro.", author_id: @assessee.id)
+        EvidenceLink.create!(
+          tenant: @tenant, evidence_id: own_id, person_id: @assessee.id, framework_id: @framework_id,
+          capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 2, link_status: "removed", linked_by_id: @assessee.id,
+          linked_at: 2.days.ago, removed_at: 1.day.ago, removal_reason: "framework_migration_archived")
+      end
+      sign_in @assessee_user
+      get evidence_hub_path
+      assert_select "#needs-you [data-testid='needs-you-place']", text: /Place your own feedback/, count: 1
+      assert_select "#needs-you [data-testid='needs-you-place']", text: /Place Alex's feedback/, count: 0
+      assert_select "#needs-you [data-testid='needs-you-place']", text: /Place Jordan's feedback about you/, count: 1
+    end
+
     should "mark the author as a former member once they are forgotten" do
       ActsAsTenant.with_tenant(@tenant) do
         @peer.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)

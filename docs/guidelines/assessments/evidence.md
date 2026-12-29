@@ -184,6 +184,15 @@ shared by web, MCP and Slack:
   feedback, not yet placed on a capability"), never in a cell and never in a
   score. The first placement becomes the item's origin cell, so the feed,
   the hub and the reporting joins read a placed-later item like any other.
+  A publish can also leave an item unplaced: when it archives the capability
+  holding an item's last link, the link goes and the item stays
+  (`EvidenceItem#stranded?`, `.stranded`: unplaced, with a link removed as
+  `framework_migration_archived`). The removed link names the retired cell,
+  and the next placement becomes the item's origin, as for one recorded
+  unplaced. It waits on Feedback to place like any unplaced item; the hub row and the MCP evidence list name the retired
+  capability, and recent activity marks it retired. A split capability still
+  withdraws such items until
+  [#1281](https://github.com/espaliahq/espalia/issues/1281).
   The last-link rule protects a *placed* item only: an unplaced item
   has nothing to remove, and its first link puts it under the rule. The
   aggregate refuses half a cell, a valence with no cell, and additional

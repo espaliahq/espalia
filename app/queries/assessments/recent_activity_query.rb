@@ -23,7 +23,7 @@ class Assessments::RecentActivityQuery
   # `role_id` and `home` are set on alignment milestones.
   Item = Data.define(
     :kind, :occurred_at, :person_id, :person_name, :actor_id, :actor_name,
-    :framework_id, :assignment_id, :capability_stable_id, :capability_name, :level_ordinal,
+    :framework_id, :assignment_id, :capability_stable_id, :capability_name, :capability_retired, :level_ordinal,
     :detail, :reply, :role_id, :role_code, :role_name, :home
   ) do
     # Whether the actor differs from the assessee (e.g. a manager rated them).
@@ -31,9 +31,11 @@ class Assessments::RecentActivityQuery
   end
 
   # Pre-resolution row gathered from a read model.
+  # `retired` marks feedback a publish stranded: its cell names a capability
+  # the person's assessment no longer shows.
   Candidate = Data.define(:kind, :occurred_at, :person_id, :actor_id, :framework_id,
-                          :capability_stable_id, :level_ordinal, :detail, :reply, :role_id, :home) do
-    def initialize(role_id: nil, home: nil, **rest) = super
+                          :capability_stable_id, :level_ordinal, :detail, :reply, :role_id, :home, :retired) do
+    def initialize(role_id: nil, home: nil, retired: false, **rest) = super
   end
 
   RATING_SOURCES = {
@@ -155,16 +157,28 @@ class Assessments::RecentActivityQuery
   def evidence_candidates
     return [] unless wanted?("evidence_recorded")
 
-    narrow(EvidenceItem.active.where(person_id: @person_ids), :recorded_at)
+    rows = narrow(EvidenceItem.active.where(person_id: @person_ids), :recorded_at)
       .order(recorded_at: :desc).limit(@limit)
-      .pluck(:person_id, :framework_id, :capability_stable_id, :level_ordinal, :recorded_at, :author_id)
-      .map do |person_id, framework_id, stable_id, ordinal, occurred_at, author_id|
-        Candidate.new(
-          kind: "evidence_recorded", occurred_at: occurred_at, person_id: person_id,
-          actor_id: author_id, framework_id: framework_id,
-          capability_stable_id: stable_id, level_ordinal: ordinal, detail: nil, reply: false
-        )
-      end
+      .pluck(:id, :person_id, :framework_id, :capability_stable_id, :level_ordinal, :recorded_at, :author_id)
+    retired_cells = retired_cells_of(rows.map(&:first))
+    rows.map do |id, person_id, framework_id, stable_id, ordinal, occurred_at, author_id|
+      stable_id, ordinal = retired_cells[id] if retired_cells.key?(id)
+      Candidate.new(
+        kind: "evidence_recorded", occurred_at: occurred_at, person_id: person_id,
+        actor_id: author_id, framework_id: framework_id,
+        capability_stable_id: stable_id, level_ordinal: ordinal, detail: nil, reply: false,
+        retired: retired_cells.key?(id)
+      )
+    end
+  end
+
+  # A stranded item's origin can be a live cell it was later unlinked from,
+  # so the retired cell is read from the link the publish archived.
+  def retired_cells_of(ids)
+    EvidenceLink.archived_by_publish.where(evidence_id: EvidenceItem.stranded.where(id: ids).select(:id))
+      .order(:evidence_id, removed_at: :desc)
+      .pluck(:evidence_id, :capability_stable_id, :level_ordinal)
+      .uniq(&:first).to_h { |id, stable_id, ordinal| [ id, [ stable_id, ordinal ] ] }
   end
 
   def comment_candidates
@@ -261,6 +275,7 @@ class Assessments::RecentActivityQuery
         assignment_id: assignments[[ candidate.person_id, candidate.framework_id ]],
         capability_stable_id: candidate.capability_stable_id,
         capability_name: candidate.capability_stable_id && cap_names[candidate.capability_stable_id],
+        capability_retired: candidate.retired,
         level_ordinal: candidate.level_ordinal,
         detail: candidate.detail,
         reply: candidate.reply,
