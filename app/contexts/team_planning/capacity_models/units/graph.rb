@@ -46,7 +46,8 @@ class TeamPlanning::CapacityModels::Units::Graph
     @units = map.units.index_by(&:id)
     @positions = map.positions.index_by(&:id)
     @replacing = map.backfills.select { |id, ids| ids.all? { @people.key?(it) } && (facts.not_started.include?(id) || !facts.open_fte.key?(id)) }
-    @open = facts.open_fte.merge(vacant_fte) { |_, open, vacant| open + vacant }
+    @occupants = map.occupants
+    @open = facts.open_fte.merge(vacant_fte)
     @lines = Hash.new { |hash, key| hash[key] = [] }
     @unmanaged = []
     route_lines
@@ -99,7 +100,6 @@ class TeamPlanning::CapacityModels::Units::Graph
   # person unmanaged.
   def route_lines
     @backfill_of = @map.backfills.flat_map { |position_id, ids| ids.map { [ it, position_id ] } }.to_h
-    @occupants = @map.occupants
     @people.each_value do |person|
       target = manager_for(person)
       target && target != person.id ? @lines[target] << person.id : @unmanaged << person
@@ -130,14 +130,12 @@ class TeamPlanning::CapacityModels::Units::Graph
     position_id if leaving.empty? && @open.key?(position_id)
   end
 
-  # A hire who starts after the step leaves their seat vacant for it, priced
-  # as an open seat of their FTE, so naming them changes nothing until they
-  # start. A backfill that isn't in the step stays out with them.
+  # A hire who starts after the step leaves their seat as open as it was
+  # before they were named, so naming them changes nothing until they start.
+  # A backfill that isn't in the step stays out with them.
   def vacant_fte
-    @waiting.each_value.with_object(Hash.new(0r)) do |hire, vacant|
-      position_id = seat_for(hire)
-      vacant[position_id] += hire.fte_or_one.to_r if position_id && !replacing?(position_id)
-    end
+    held = @occupants.select { |id, placed| @positions.key?(id) && !replacing?(id) && placed.any? { @waiting.key?(it.first.id) } }
+    held.to_h { |id, placed| [ id, [ @map.open_fte(@positions[id], placed.reject { @waiting.key?(it.first.id) }), 0 ].max.to_r ] }
   end
 
   def seat_for(person) = person.memberships.map(&:position_id).find { @positions.key?(it) }

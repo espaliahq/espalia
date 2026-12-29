@@ -342,13 +342,14 @@ class TeamPlanning::Capacity
   end
 
   # A person's level is their own, or failing that the level of the first
-  # position they fill.
+  # position they fill. A position with no seat of its own, held by a hire who
+  # hasn't started, keeps its level and roles for a model that prices it open.
   def facts(seats)
-    level_ids = seats.to_h { |seat, _| [ seat.id, (@own_levels || {})[seat.id] || seat.places.filter_map(&:level_id).first ] }
+    level_ids = positions.transform_values(&:level_id).merge(seats.to_h { |seat, _| [ seat.id, (@own_levels || {})[seat.id] || seat.places.filter_map(&:level_id).first ] })
     every_level = level_ids.values + seats.flat_map { |seat, _| seat.places.map(&:level_id) }
     ordinal_of = FrameworkState::Level.where(tenant_id: @plan.tenant_id, level_id: every_level.compact.uniq).pluck(:level_id, :ordinal).to_h
     Model::Facts.new(level_of: level_ids.transform_values { ordinal_of[it] }.compact, ordinal_of:,
-                     role_ids_of: seats.to_h { |seat, _| [ seat.id, seat.places.filter_map(&:role_id).uniq ] },
+                     role_ids_of: positions.transform_values { [ it.role_id ].compact }.merge(seats.to_h { |seat, _| [ seat.id, seat.places.filter_map(&:role_id).uniq ] }),
                      open_fte: seats.select { |seat, _| seat.kind == "position" }.to_h { |seat, _| [ seat.id, seat.fte ] },
                      not_started: seats.filter_map { |seat, reasons| seat.id if seat.kind == "position" && reasons.include?("not_started") }.to_set)
   end

@@ -502,6 +502,18 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     assert_equal empty, named
   end
 
+  should "price a seat an unstarted hire takes part of, or that is on hold, at no more than it was open before" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("x", "team").with(target_start: Date.new(2027, 7, 1))
+    @open["x"] = 1r
+    @not_started << "x"
+    memberships = [ Baseline::Membership.new(unit_id: "team", allocation: 0.5, role: nil, position_id: "x"),
+                    Baseline::Membership.new(unit_id: "studio", allocation: 0.5, role: nil, position_id: nil) ]
+    @people << member("h", "team").with(placeholder: "Engineer", memberships:)
+
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("m").map { [ it.id, it.fte ] }, [ "x", 1r ]
+  end
+
   should "send a line to an unstarted hire to the first of their seats still on the map" do
     @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
     @positions << position("y", "squad").with(target_start: Date.new(2027, 7, 1))

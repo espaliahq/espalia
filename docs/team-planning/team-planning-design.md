@@ -851,8 +851,8 @@ flatters a scenario.
   counts as one, at the FTE capacity counts for it, though never against a leaver it
   replaces, nor beside one who manages in its unit as a second manager there.
 - **A placeholder hire who starts after the step's last day is not in it**, as the seat
-  count leaves them out. Their seat is a vacancy of their FTE, priced as it was before they
-  were named. A line to them is a line to that seat, whichever way it is drawn, so it
+  count leaves them out. Their seat stays as open as it was before they were named, at its
+  own level and role. A line to them is a line to that seat, whichever way it is drawn, so it
   reaches whoever is in post there, or the seat while it is vacant.
 - **A leaver keeps the positions they fill filled for the step**, so their capacity goes to
   their backfill or nowhere. Reopening those positions too would count the seat twice
