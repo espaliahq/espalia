@@ -1512,7 +1512,7 @@ class OrgGraph::PersonAggregate
       going.sort_by { [ @returns[it].first.to_date, it ] }.reverse_each do
         cleared = @return_ends[it]
         cleared.merge!(time_back_start: shown_spell_start(@status_events.first(closed_by)), span: time_back_span(cleared[:since]))
-        closed_by = cleared[:at]
+        closed_by = cleared[:since]
         withdraw_return(@returns[it], cleared)
       end
       @returns, @return_ends = [ @returns, @return_ends ].map { |list| list.reject.with_index { |_, at| going.include?(at) } }

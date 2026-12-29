@@ -548,6 +548,20 @@ class OrgGraph::PersonAggregateTest < ActiveSupport::TestCase
         end
       end
 
+      should "bring back the earlier of two withdrawn returns with its own time back when the later one was replaced" do
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2026-03-01")
+        @aggregate.leave(provider: "hibob", effective_on: "2026-04-30")
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
+        @aggregate.return_to_work(provider: "hibob", effective_on: "2026-05-20")
+        @aggregate.leave(provider: "hibob", effective_on: "2026-08-31")
+        @aggregate.send(:apply, OrgGraph::Events::PersonLeft.new(data: { provider: "hibob", effective_on: "2026-02-15" }))
+
+        @aggregate.leave(provider: "hibob", effective_on: "2026-04-30")
+
+        assert_equal Date.new(2026, 4, 30), @aggregate.left_on
+        assert_equal Date.new(2026, 3, 1), @aggregate.returned_on
+      end
+
       should "show the same absence in History as the record once a leaving withdraws the return before a later start" do
         @aggregate.return_to_work(provider: "hibob", effective_on: "2026-06-01")
         @aggregate.change_start_date("2026-07-01", **TODAY)
