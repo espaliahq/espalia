@@ -432,21 +432,26 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "bf"
   end
 
-  should "keep a line to a hire who starts after the step on them, so it counts against nobody" do
+  should "send a line to a hire who starts after the step to the seat they will fill, however it is drawn" do
     @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
     @positions << position("lead", "squad").with(target_start: Date.new(2027, 7, 1), fte: 2)
     @people << member("h", "squad", position_id: "lead").with(placeholder: "Engineer") << member("e", "squad", position_id: "lead")
     @people.map! { it.id == "d" ? member("d", "squad", manager_id: "h") : it }
     graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
-    assert_not(graph.manager?("h") || graph.span("e").map(&:id).include?("d") || graph.span("c").map(&:id).include?("d"))
+    assert_not graph.manager?("h")
+    assert_includes graph.span("e").map(&:id), "d"
+    @people.map! { it.id == "d" ? member("d", "squad", manager_position_id: "lead") : it }
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("e").map(&:id), "d"
 
     @people.reject! { it.id == "e" }
+    @people.map! { it.id == "d" ? member("d", "squad", manager_id: "h") : it }
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("lead").map(&:id), "d"
 
     @people.map! { it.id == "d" ? member("d", "squad", manager_position_id: "lead") : it }
     assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("lead").map(&:id), "d"
   end
 
-  should "count a backfill for several leavers in post as a vacancy, and a line to it as its own" do
+  should "leave out a backfill for several leavers in post, and a line to it with it" do
     @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
     @positions << position("bf", "squad")
     @open["bf"] = 1r
@@ -460,8 +465,7 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     end
     graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
 
-    assert_includes graph.span("bf").map(&:id), "d"
-    assert_not(graph.span("c").map(&:id).include?("bf") || graph.span("b").map(&:id).include?("bf"))
+    assert_not(%w[a c b].any? { |id| graph.span(id).map(&:id).intersect?(%w[bf d]) } || graph.manager?("bf"))
   end
 
   should "never count a backfill beside the leaver it replaces as a second manager of their unit" do
@@ -475,6 +479,10 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
 
     assert_includes graph.span("l").select { it.distance == "direct" }.map(&:id), "pq"
     assert_empty graph.notes_for("pq")
+
+    @people.reject! { it.id == "r" }
+    alone = Units::Graph.new(map:, facts:, manager_role_ids: [ "lead-role" ])
+    assert_includes alone.span("bf").select { it.distance == "direct" }.map(&:id), "pq"
   end
 
   should "price a seat whose level resolves to none as nothing, with a reason" do
