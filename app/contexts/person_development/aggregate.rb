@@ -1208,14 +1208,14 @@ class PersonDevelopment::Aggregate
   end
 
   # Soft-deletes an evidence item. Original record stays in history;
-  # the read model flips `link_status` to "withdrawn".
+  # the read model flips `link_status` to "withdrawn". It needs no assignment:
+  # feedback about someone who has left the framework must stay withdrawable.
   #
   # @param evidence_id [String] UUID of the evidence
   # @param withdrawn_by_id [String] UUID of the Person withdrawing
   # @param reason [String, nil] optional explanation
-  # @raise [CommandError] if not assigned, evidence not found, or already withdrawn
+  # @raise [CommandError] if evidence not found, or already withdrawn
   def withdraw_evidence(evidence_id, withdrawn_by_id:, reason: nil)
-    ensure_assigned!
     state = @evidence[evidence_id]
     raise CommandError, "No evidence with id #{evidence_id}" unless state
     raise CommandError, "Evidence already withdrawn" if state[:status] == "withdrawn"

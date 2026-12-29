@@ -183,10 +183,66 @@ class Operations::Assessments::WithdrawEvidenceTest < ActiveSupport::TestCase
     end
   end
 
-  should "still ask for an assignment on a live subject's withdrawal" do
-    error = assert_raises(Operations::Base::ParameterError) { call_op(assignment_id: nil) }
+  should "withdraw a live subject's item with no assignment_id" do
+    assert_equal "withdrawn", call_op(assignment_id: nil, reason: "Duplicate")[:status]
+  end
 
-    assert_equal "missing required parameter: assignment_id", error.message
+  context "on a live person who left the framework" do
+    setup do
+      @author_user = create(:user)
+      ActsAsTenant.with_tenant(@tenant) do
+        @author = create(:person, tenant: @tenant, email: @author_user.email, name: "Peer")
+        author_tu = create(:tenant_user, tenant: @tenant, user: @author_user, person: @author, role: :member)
+        @author_context = AuthorizationContext.new(user: @author_user, tenant_user: author_tu, person: @author)
+        @peer_evidence_id = SecureRandom.uuid_v7
+        @pd.record_evidence(@person.id, @framework_id, @peer_evidence_id,
+          source: "peer", evidence_type: "peer_feedback", content: "Calm on the call.", author_id: @author.id)
+        @pd.offboard_from_framework(@person.id, @framework_id)
+      end
+    end
+
+    should "let the author withdraw it, with a reason, and no assignment" do
+      result = call_op(context: @author_context, assignment_id: nil, evidence_id: @peer_evidence_id, reason: "Wrong person")
+
+      assert_equal "withdrawn", result[:status]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal "Wrong person", EvidenceItem.find(@peer_evidence_id).withdrawal_reason
+        assert_not EvidenceItem.active.exists?(@peer_evidence_id)
+      end
+    end
+
+    should "ignore the assignment_id that leaving deleted" do
+      assert_equal "withdrawn", call_op(context: @author_context, evidence_id: @peer_evidence_id)[:status]
+    end
+
+    should "let a tenant admin withdraw it" do
+      admin_user = create(:user)
+      admin_context = ActsAsTenant.with_tenant(@tenant) do
+        admin = create(:person, tenant: @tenant, email: admin_user.email)
+        tu = create(:tenant_user, tenant: @tenant, user: admin_user, person: admin, role: :admin)
+        AuthorizationContext.new(user: admin_user, tenant_user: tu, person: admin)
+      end
+
+      assert_equal "withdrawn", call_op(context: admin_context, assignment_id: nil, evidence_id: @peer_evidence_id)[:status]
+    end
+
+    should "refuse an assignment_id that isn't the item's" do
+      other_assignment = ActsAsTenant.with_tenant(@tenant) do
+        other = create(:person, tenant: @tenant)
+        @pd.assign_to_framework(other.id, @framework_id, @role.role_id, @assignment.level_id)
+        PersonFrameworkAssignment.for_person(other.id).first
+      end
+
+      error = assert_raises(Operations::Base::ParameterError) do
+        call_op(context: @author_context, assignment_id: other_assignment.id, evidence_id: @peer_evidence_id)
+      end
+
+      assert_equal "evidence_id is not on that assignment", error.message
+    end
+
+    should "still refuse the subject, who didn't write it" do
+      assert_raises(Pundit::NotAuthorizedError) { call_op(assignment_id: nil, evidence_id: @peer_evidence_id) }
+    end
   end
 
   context "a stranger passing only an evidence id" do
