@@ -1127,8 +1127,11 @@ class OrgGraph::ChangeBackHandler
                    .select { recorded(it).data[:created_id] == creation.event_id }
   end
 
-  # The structures the creation held across, as it found them, which its change back needs the right to change.
-  def creation_held(creation) = loaded_structure.structures_held_beneath(creation.after["parent_id"], creation.effective_on.to_s)
+  # The structure the creation held across, and the one above it that day, which its change back needs the right to change.
+  def creation_held(creation)
+    held_id = recorded(creation).data[:structure_held_across_id]
+    [ held_id, loaded_structure.structure_declared_above(held_id, creation.effective_on.to_s) ]
+  end
 
   def trial_held_creation_back!(trial, creation)
     trial.change_held_creation_back(creation.unit_id, kinds: created_kinds(creation).map(&:event_id), changed_back_id: creation.event_id,
@@ -1278,7 +1281,8 @@ class OrgGraph::ChangeBackHandler
   end
 
   def undo_held_creation(entry)
-    @structure.change_held_creation_back(entry.unit_id, held: creation_held(entry), kinds: created_kinds(entry).map(&:event_id),
+    @structure.change_held_creation_back(entry.unit_id, held_across_id: recorded(entry).data[:structure_held_across_id],
+                                                        kinds: created_kinds(entry).map(&:event_id),
                                                         changed_back_id: entry.event_id, effective_on: entry.effective_on.to_s)
   end
 
