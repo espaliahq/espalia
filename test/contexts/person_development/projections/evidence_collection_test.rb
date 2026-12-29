@@ -502,11 +502,11 @@ class PersonDevelopment::Projections::EvidenceCollectionTest < ActiveSupport::Te
       end
     end
 
-    # EvidenceItem#stranded? reads "unplaced with an origin" as "a publish
-    # archived its last link". That holds only while nothing else can take a
-    # placed item's last link: the aggregate refuses it (aggregate_test, "raise
-    # when removing the only remaining link"), and a relink always adds back.
-    # A new event here that removes links must say whether it strands.
+    # EvidenceItem#stranded? reads "unplaced with a link a publish archived" as
+    # "a publish archived its last link". That holds only while nothing else can
+    # take a placed item's last link: the aggregate refuses it (aggregate_test,
+    # "raise when removing the only remaining link"), and a relink always adds
+    # back. A new event here that removes links must say whether it strands.
     should "pin the events that can leave a placed item without a link" do
       assert_equal %w[EvidenceRecorded EvidenceLinkAdded EvidenceLinkRemoved EvidenceLinkRevalenced
                       EvidenceRelinked EvidenceUpdated EvidenceWithdrawn FrameworkVersionMigrated],

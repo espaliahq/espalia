@@ -53,6 +53,7 @@ class EvidenceLink < ApplicationRecord
 
   scope :active, -> { where(link_status: "active") }
   scope :removed, -> { where(link_status: "removed") }
+  scope :archived_by_publish, -> { removed.where(removal_reason: "framework_migration_archived") }
   scope :for_person, ->(person_id) { where(person_id: person_id) }
   scope :for_framework, ->(framework_id) { where(framework_id: framework_id) }
   scope :for_capability, ->(stable_id) { where(capability_stable_id: stable_id) }

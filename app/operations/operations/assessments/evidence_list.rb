@@ -122,7 +122,7 @@ class Operations::Assessments::EvidenceList < Operations::Base
         { capability_stable_id: link.capability_stable_id, level_ordinal: link.level_ordinal,
           valence: link.valence }
       },
-      retired_capability: retired.key?(item.id) ? { capability_stable_id: item.capability_stable_id, name: retired[item.id] } : nil
+      retired_capability: retired[item.id]
     }
   end
 

@@ -109,6 +109,19 @@ class Operations::Assessments::EvidenceListTest < ActiveSupport::TestCase
       assert_nil retired[@unplaced_id]
     end
 
+    should "name the capability whose retirement stranded the item, not its first cell" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @pd.remove_evidence_link(@person.id, @framework_id, @evidence_id, capability_stable_id: @cap.stable_id,
+          level_ordinal: 2, removed_by_id: @person.id)
+        @pd.migrate_framework_version(@person.id, @framework_id, 1, 2,
+          [ { from_stable_id: @other_cap.stable_id, to_stable_id: nil, mapping_type: "archived", requires_reassessment: false } ])
+        @other_cap.update!(status: "archived")
+      end
+
+      retired = call_op(assignment_id: @assignment.id)[:evidence].to_h { |e| [ e[:evidence_id], e[:retired_capability] ] }
+      assert_equal({ capability_stable_id: @other_cap.stable_id, name: "Communication" }, retired[@evidence_id])
+    end
+
     should "drop an item from the unplaced list once it is placed" do
       ActsAsTenant.with_tenant(@tenant) do
         @pd.add_evidence_link(@person.id, @framework_id, @unplaced_id,
