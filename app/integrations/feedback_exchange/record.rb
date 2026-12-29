@@ -106,7 +106,7 @@ class FeedbackExchange::Record
     return nil if url_options[:host].blank?
 
     assignment_id = assignment_ids[[ item.person_id, item.framework_id ]]
-    if assignment_id && item.capability_stable_id
+    if assignment_id && item.capability_stable_id && !stranded_ids.include?(item.id)
       url_helpers.assessment_url(assignment_id, capability: item.capability_stable_id,
                                                 level_ordinal: item.level_ordinal, **url_options)
     else
@@ -147,6 +147,12 @@ class FeedbackExchange::Record
 
   def cycles
     @cycles ||= AssessmentCycle.where(cycle_id: @items.filter_map(&:cycle_id).uniq).index_by(&:cycle_id)
+  end
+
+  # Active items a publish left with no link: their origin names a retired
+  # cell, which the assessment no longer shows, so they link to the hub.
+  def stranded_ids
+    @stranded_ids ||= EvidenceItem.stranded.where(id: @items.map(&:id)).pluck(:id).to_set
   end
 
   def assignment_ids
