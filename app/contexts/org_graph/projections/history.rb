@@ -36,8 +36,9 @@ class OrgGraph::Projections::History
   # withdrawn, back once a later leaving moves to on or after it. Version 9
   # folds an owner or membership again when a change back withdraws the
   # withdrawal before it. Version 10 moves the period a withdrawal of a
-  # withdrawal brought back when an end move names that withdrawal.
-  CODE_VERSION = 10
+  # withdrawal brought back when an end move names that withdrawal. Version
+  # 11 learns a settled start at the moment of the return it settles.
+  CODE_VERSION = 11
 
   # The events a person's employment status folds from.
   STATUS_EVENTS = [ OrgGraph::Events::PersonRecorded, OrgGraph::Events::PersonJoined, OrgGraph::Events::PersonLeft,
