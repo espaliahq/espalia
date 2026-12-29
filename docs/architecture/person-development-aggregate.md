@@ -73,7 +73,9 @@ links is maintained by EvidenceLinkAdded/Removed):
       Authorization is strictly author-only — no admin override — see
       EvidencePolicy#update?.
   EvidenceWithdrawn { evidence_id, reason, withdrawn_by }
-    ← Withdraws the item everywhere (all its links at once).
+    ← Withdraws the item everywhere (all its links at once). Needs no
+      assignment: feedback stays withdrawable after the person leaves the
+      framework, and the operation reads the stream from the item.
 
   Link management (add_link / remove_link) authorization mirrors the retired
   relink: author + assessee + manager chain + an active manager-rating
@@ -420,7 +422,7 @@ Today the list holds four:
   subject's withdrawals here and refuses one with a reason; the ordinary
   `withdraw_evidence` stays refused. It needs no assignment, since most
   forgotten people left and were offboarded first: the operation reads the
-  stream from the item, and takes `assignment_id` only for a live subject. An item with no recorded author can't be
+  stream from the item, as it does for every subject. An item with no recorded author can't be
   withdrawn once its subject is forgotten; none exists today, since
   `evidence_items.author_id` is required.
 
