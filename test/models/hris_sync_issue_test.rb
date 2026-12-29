@@ -169,6 +169,29 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     end
   end
 
+  context "unrecorded_person" do
+    setup { @person = create(:person, tenant: @tenant) }
+
+    should "keep one row per person, with the day it was first seen" do
+      HrisSyncIssue.record_unrecorded_person(person_id: @person.id, today: Date.new(2026, 11, 1))
+      HrisSyncIssue.record_unrecorded_person(person_id: @person.id, today: Date.new(2026, 11, 8))
+
+      assert_equal [ [ @person.id, Date.new(2026, 11, 1), Date.new(2026, 11, 8) ] ],
+        HrisSyncIssue.where(kind: "unrecorded_person").pluck(:person_id, :first_seen_on, :last_seen_on)
+    end
+
+    should "refuse a second row for one person, and clear the one there is" do
+      HrisSyncIssue.record_unrecorded_person(person_id: @person.id)
+      row = { tenant_id: @tenant.id, provider: "espalia", kind: "unrecorded_person", person_id: @person.id,
+              first_seen_on: Date.current, last_seen_on: Date.current }
+
+      assert_raises(ActiveRecord::RecordNotUnique) { HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert!(row.merge(id: SecureRandom.uuid_v7)) } }
+
+      HrisSyncIssue.remove_unrecorded_person(@person.id)
+      assert_not HrisSyncIssue.exists?(kind: "unrecorded_person")
+    end
+  end
+
   context "leaving_date_held" do
     setup { @person = create(:person, tenant: @tenant) }
 

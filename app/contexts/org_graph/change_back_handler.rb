@@ -164,7 +164,11 @@ class OrgGraph::ChangeBackHandler
     when "UnitMoved"
       authorize_move_unit!(entry.unit_id, entry.before["parent_id"])
       authorize_move_back_across!(entry) if across?(entry)
-    when "UnitKindChanged" then authorize_unit_kind!(entry.unit_id, loaded_structure.structure_left_by(entry.unit_id))
+    when "UnitKindChanged"
+      authorize_unit_kind!(entry.unit_id, loaded_structure.structure_left_by(entry.unit_id)) unless created_kind?(entry)
+    when "UnitCreated"
+      authorize_unit!(entry.unit_id)
+      authorize_create_across!(*creation_held(entry)) if held_creation?(entry)
     when "TaxonomyDefined" then authorize_structure_of!(entry.unit_id)
     when "UnitRetired"
       caps_of([ entry ]).map(&:person_id).uniq.each { authorize_membership!(it, entry.unit_id) }
@@ -198,10 +202,14 @@ class OrgGraph::ChangeBackHandler
   # Sends each inverse through the handlers {#build_handlers} made, or a trial's.
   def write_inverses(entries, effective_on:, apart_from:)
     inverted(entries).sum do |entry|
+      next 0 if created_kind?(entry)
+
       options = { effective_on: (effective_on || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
       next undo_retirement(entry, options, entries) if entry.event_type == "UnitRetired"
 
-      if entry.event_type == "UnitCreated"
+      if entry.event_type == "UnitCreated" && held_creation?(entry)
+        undo_held_creation(entry)
+      elsif entry.event_type == "UnitCreated"
         undo_unit_created(entry, options, entries, named: !effective_on.nil?, apart_from:)
       elsif entry.subject == "structure"
         undo_structure(entry, options, structure_kinds(entry, entries))
@@ -390,6 +398,7 @@ class OrgGraph::ChangeBackHandler
       raise "Part of this change has already been changed back; change the rest back one entry at a time"
     end
     raise WITHDREW_RESTORED if entries.any? { withdrew_later_restoration?(it) }
+    raise "This changed back a unit created across a withdrawal, so create it again instead" if entries.any? { unmade_held_creation?(it) }
 
     causes = OrgUnitActivity.where(cause_id: entries.map(&:cause_id))
     move_causes = causes.where(event_type: "UnitMoved").where("after ? 'conversion'").distinct.pluck(:cause_id)
@@ -426,7 +435,7 @@ class OrgGraph::ChangeBackHandler
       raise whole_structure_refusal(entry.cause_id) if !structure && structure_causes.include?(entry.cause_id)
       raise whole_refusal(entry.cause_id, WHOLE_MOVE) if !move && move_causes.include?(entry.cause_id)
       raise GRANT if entry.grant?
-      raise created_with_refusal(entry) if entry.event_type == "UnitKindChanged" && recorded(entry).data[:created_id]
+      raise created_with_refusal(entry) if created_kind?(entry) && entries.none? { it.event_id == recorded(entry).data[:created_id] }
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
       raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
       raise supplied_elsewhere(entry, retirements.any?) unless espalia?(entry)
@@ -441,12 +450,20 @@ class OrgGraph::ChangeBackHandler
 
   # A creation changes back with the rest of its request, and only while nothing else has changed the unit.
   def ensure_creation_reversible!(creation, retirements, entries, apart_from:, named_day:)
-    if !apart_from && OrgUnitActivity.caused_by(creation.cause_id).where.not(event_id: creation.event_id).reject { changed_back_still?(it) }.any?
+    own = held_creation?(creation) ? created_kinds(creation).map(&:event_id) : []
+    if !apart_from && OrgUnitActivity.caused_by(creation.cause_id).where.not(event_id: [ creation.event_id, *own ]).reject { changed_back_still?(it) }.any?
       raise whole_refusal(creation.cause_id, WHOLE_CREATION)
     end
     name = unit_name(unit_for(creation.unit_id))
-    raise "#{name} was created across a withdrawal, which can't be changed back yet" if recorded(creation).data[:structure_held_across_id]
     raise "#{name} has changed since it was created, so its creation can't be changed back" if changed_since_created?(creation, entries)
+    if held_creation?(creation)
+      date = creation.effective_on.to_date
+      return if named_day.nil?
+      raise "A creation held across a withdrawal changes back on its own date, #{date.iso8601}" unless named_day.to_date == date
+      return unless entries.any? { !created_kind?(it) && it.effective_on.to_date > date }
+
+      raise "Name no date: this request also changed things after #{date.iso8601}, and each part changes back on its own day"
+    end
 
     earliest = creation_retired_on(creation, entries, apart_from:)
     return unless named_day && named_day.to_date < earliest
@@ -518,7 +535,11 @@ class OrgGraph::ChangeBackHandler
     trial = @repository.load_structure
     created = entries.select { it.event_type == "UnitCreated" }.map(&:unit_id)
     inverted(entries).each do |entry|
+      next if created_kind?(entry)
+
       options = { effective_on: (named_day || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
+      next trial_held_creation_back!(trial, entry) if entry.event_type == "UnitCreated" && held_creation?(entry)
+
       case entry.event_type
       when "UnitMoved" then trial.move_unit(entry.unit_id, entry.before["parent_id"], **options)
       when "UnitKindChanged" then trial.change_unit_kind(entry.unit_id, entry.before["level_id"], **options)
@@ -613,7 +634,7 @@ class OrgGraph::ChangeBackHandler
                                                        changed_back_id: retirement.event_id, **structure_back(retirement, entries))
     end
     structures = reshaped.select { it.subject == "structure" }
-    reshaped.uniq(&:event_id).each do |entry|
+    reshaped.uniq(&:event_id).reject { created_kind?(it) }.each do |entry|
       failing = structures.find { reshaped_by?(entry, it, trial, entries) }
       options = { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id }
       next trial_structure_back(trial, entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
@@ -627,6 +648,8 @@ class OrgGraph::ChangeBackHandler
       trial_detail_back(trial, entry, { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id })
     end
     creations_last(alongside(entries, retirements).select { it.event_type == "UnitCreated" }).each do |creation|
+      next trial_held_creation_back!(trial, creation) if held_creation?(creation)
+
       trial.retire_unit(creation.unit_id, effective_on: creation_retired_on(creation, entries, apart_from:).to_s, changed_back_id: creation.event_id)
     end
   rescue StandardError => e
@@ -1158,8 +1181,38 @@ class OrgGraph::ChangeBackHandler
     elsif created.any?
       names = created.map { |kind, _| unit_name(unit_for(kind.unit_id)) }.uniq.sort.to_sentence
       verb = created.map { |kind, _| kind.unit_id }.uniq.one? ? "was" : "were"
-      "#{names} #{verb} created beneath #{owner}'s structure across this change, so it can't be changed back"
+      creations = created.map { |kind, _| kind.unit_id }.uniq.one? ? "that creation" : "those creations"
+      "#{names} #{verb} created beneath #{owner}'s structure across this change, so change #{creations} back first"
     end
+  end
+
+  def held_creation?(creation) = recorded(creation).data[:structure_held_across_id].present?
+
+  # Bringing it back would write its type changes without the held creation's checks.
+  def unmade_held_creation?(entry)
+    return false unless entry.changes_back_id
+
+    changed = recorded_id(entry.changes_back_id).data
+    changed[:created_id].present? || changed[:structure_held_across_id].present?
+  end
+
+  def created_kind?(entry) = entry.event_type == "UnitKindChanged" && recorded(entry).data[:created_id].present?
+
+  # The type changes a creation held across a withdrawal wrote, which name it.
+  def created_kinds(creation)
+    OrgUnitActivity.where(cause_id: creation.cause_id, event_type: "UnitKindChanged").order(:position).to_a.uniq(&:event_id)
+                   .select { recorded(it).data[:created_id] == creation.event_id }
+  end
+
+  # The structure the creation held across, and the one above it that day, which its change back needs the right to change.
+  def creation_held(creation)
+    held_id = recorded(creation).data[:structure_held_across_id]
+    [ held_id, loaded_structure.structure_declared_above(held_id, creation.effective_on.to_s) ]
+  end
+
+  def trial_held_creation_back!(trial, creation)
+    trial.change_held_creation_back(creation.unit_id, kinds: created_kinds(creation).map(&:event_id), changed_back_id: creation.event_id,
+                                                      effective_on: creation.effective_on.to_s)
   end
 
   def created_across?(created_id, structure_unit_id)
@@ -1234,10 +1287,9 @@ class OrgGraph::ChangeBackHandler
 
   def whole_refusal(cause_id, refusal) = cause_refusal(cause_id) || refusal
 
-  # The creation can't be changed back, and without the type change it would
-  # hold a type its rules didn't on those days.
+  # Without the type change the unit would hold a type its rules didn't on those days.
   def created_with_refusal(entry)
-    "This came with creating #{unit_name(unit_for(entry.unit_id))} across a withdrawal, so it can't be changed back alone"
+    "This came with creating #{unit_name(unit_for(entry.unit_id))} across a withdrawal, so change that creation back instead"
   end
 
   # A set dated before the membership it changed gave that membership an
@@ -1303,6 +1355,11 @@ class OrgGraph::ChangeBackHandler
 
     @structure.change_held_move_back(entry.unit_id, entry.before["parent_id"], held: held_structures(entry),
                                                                                kinds: held_move_kinds(entry), **options)
+  end
+
+  def undo_held_creation(entry)
+    @structure.change_held_creation_back(entry.unit_id, kinds: created_kinds(entry).map(&:event_id),
+                                                        changed_back_id: entry.event_id, effective_on: entry.effective_on.to_s)
   end
 
   def undo_unit_created(entry, options, entries, named:, apart_from:)

@@ -33,6 +33,11 @@ class OrgGraph::ChangeBackTrial
     unless_kinds_rebuilding { structure.change_held_move_back(unit_id, parent_id, **) }
   end
 
+  # As {#change_held_move_back}, for a creation held across a withdrawal.
+  def change_held_creation_back(unit_id, **)
+    unless_kinds_rebuilding { structure.change_held_creation_back(unit_id, **) }
+  end
+
   # As {OrgGraph::StructureCommandHandler#retire_unit}, which waits out a rebuild only to retire a structure.
   def retire_unit(unit_id, **)
     retire = -> { structure.retire_unit(unit_id, **) }
