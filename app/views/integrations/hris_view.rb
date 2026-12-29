@@ -21,6 +21,8 @@ class Views::Integrations::HrisView < Views::Base
   include Views::Integrations::Concerns::SettingsFields
 
   SECONDARY_BUTTON_CLASSES = Components::Kit::Button.classes(variant: :outline, size: :sm, touch: true)
+  # The People to review card names this many in each group, and counts the rest.
+  PEOPLE_TO_REVIEW_SHOWN = 50
 
   CHIP_CLASSES = "inline-flex items-center rounded-sm text-xs " \
                  "bg-neutral-subtle text-muted"
@@ -54,6 +56,7 @@ class Views::Integrations::HrisView < Views::Base
   # @param refused_fields [Array<HrisSyncIssue::RefusedRow>]
   # @param can_edit_mappings [Boolean]
   # @param hris_connected [Boolean] whether the level field picker can read the HRIS
+  # @param people_to_review [Array<Integrations::HrisPeopleToReview::Group>]
   # @param user [User, nil]
   # @param current_tenant [Tenant, nil]
   # @param tenants [Array<Tenant>]
@@ -61,7 +64,7 @@ class Views::Integrations::HrisView < Views::Base
                  form_config: nil, can_edit_connection: false, errors: [],
                  unmapped_titles: [], sync_issues: [], first_sync_stopped: nil, login_issues: [], held_leavings: [], leavings_held: nil,
                  leavings_confirmation: nil, leavings_shortfall: nil, unwritten_leavings: [], can_confirm_leavings: false, mapping_options: {},
-                 can_edit_mappings: false, refused_fields: [], hris_connected: false, people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
+                 can_edit_mappings: false, refused_fields: [], hris_connected: false, people_to_review: [], people_rebuilding: false, user: nil, current_tenant: nil, tenants: [])
     @hris_config = hris_config
     @hris_secrets_stored = hris_secrets_stored
     @form_config = form_config || hris_config
@@ -84,6 +87,7 @@ class Views::Integrations::HrisView < Views::Base
     @mapping_options = mapping_options
     @can_edit_mappings = can_edit_mappings
     @hris_connected = hris_connected
+    @people_to_review = people_to_review
     @people_rebuilding = people_rebuilding
     @user = user
     @current_tenant = current_tenant
@@ -106,6 +110,7 @@ class Views::Integrations::HrisView < Views::Base
         refused_fields_section
         login_issues_section
         held_leavings_section
+        @people_to_review.each { people_to_review_section(it) }
         unmapped_titles_section
         role_mappings_section
         people_section
@@ -377,7 +382,8 @@ class Views::Integrations::HrisView < Views::Base
     ) do
       p do
         plain "The stored credentials are removed and the sync stops. " \
-              "The provider, role mappings and level column stay, so a reconnect only needs new credentials."
+              "The provider, role mappings and level column stay, so a reconnect only needs new credentials. " \
+              "The people the HRIS supplied stay as they are, nobody is marked as left, and this page lists them for review."
       end
     end
   end
@@ -585,6 +591,54 @@ class Views::Integrations::HrisView < Views::Base
       td_cell(hide_below_sm: true) { issue.last_seen_on.strftime("%-d %b %Y") }
     end
   end
+
+  def people_to_review_section(group)
+    provider = HrisConfig.provider_label(group.provider)
+    div(id: "people-to-review-#{group.provider}") do
+      render Components::Kit::SectionHeading.new(
+        "People from #{provider} to review",
+        subtitle: "#{provider} is no longer connected, so it no longer updates these #{people_count(group.count)}, and " \
+                  "nobody was marked as left. Each leaves this list once they leave, are forgotten, or #{provider} is connected again."
+      )
+
+      render Components::Kit::Card.new do |card|
+        card.body do
+          held_facts_note(provider, group.held_facts)
+          ul(class: "mt-4 divide-y divide-default text-sm") do
+            group.people.each do |person|
+              li(class: "py-2", data: { person_to_review: person.id }) do
+                a(href: tenant_org_person_path(person.id), class: "font-medium text-link hover:text-link-hover underline") { person.name }
+              end
+            end
+          end
+          more = group.count - group.people.size
+          p(class: "mt-2 text-sm text-muted") { "And #{more} more #{more == 1 ? 'person' : 'people'}." } if more.positive?
+        end
+      end
+    end
+  end
+
+  def held_facts_note(provider, facts)
+    p(class: "text-sm text-muted") do
+      if facts.empty?
+        plain "Espalia holds their person facts now, so you can change those by hand. A team place #{provider} gave " \
+              "them stays #{provider}'s: moving someone out of that team is refused until you hand the team's level " \
+              "back to Espalia in "
+        a(href: tenant_org_graph_settings_path, class: "text-link hover:text-link-hover underline") { "Org Graph settings" }
+      else
+        refused = facts.include?("employment_status") ? "a leaving or a move out of such a team" : "a move out of such a team"
+        plain "#{provider} still supplies their #{facts.map { held_fact_label(it) }.to_sentence}, and any team place " \
+              "it gave them. A change to those by hand, #{refused} included, is refused until you hand the fact, " \
+              "or the team's level, back to Espalia in "
+        a(href: tenant_org_graph_settings_path(anchor: "org-graph-sources"), class: "text-link hover:text-link-hover underline") do
+          "Org Graph settings"
+        end
+      end
+      plain "."
+    end
+  end
+
+  def held_fact_label(fact) = Views::Tenant::OrgGraph::Settings::FactLabels::LABELS.fetch(fact).downcase
 
   def unmapped_titles_section
     return titles_rebuilding if @people_rebuilding
