@@ -118,13 +118,12 @@ class OrgGraph::ChangeBackHandler
   # as the button it sits under is refused then too.
   #
   # @param cause_id [String]
-  # @param unit_id [String, nil] only that unit's retirement; nil for every unit the cause retired
   # @return [Array<String>] person ids
-  def left_out(cause_id, unit_id: nil)
+  def left_out(cause_id)
     previewing do
       ProjectionVersion.unless_rebuilding(ACTIVITY) do
         entries = OrgUnitActivity.caused_by(cause_id).to_a
-        left_out_ends(entries, retirements(entries, unit_id)).map(&:person_id).uniq
+        left_out_ends(entries, retirements(entries)).map(&:person_id).uniq
       end
     end
   rescue ProjectionVersion::Rebuilding
@@ -1429,7 +1428,7 @@ class OrgGraph::ChangeBackHandler
     kept.size
   end
 
-  def retirements(entries, unit_id)
+  def retirements(entries, unit_id = nil)
     entries.select { it.event_type == "UnitRetired" && (unit_id.nil? || it.unit_id == unit_id) }
   end
 

@@ -332,16 +332,16 @@ class OrgGraph::ActivityFeed
     refusal = whole ? group_refusal(group.cause_id) : parts.first.refusal
     changeable = whole && refusal.nil?
     unit_id = @unit&.id || (group.parts.first.unit_id if unit_count == 1)
-    left_out = left_out(group, changeable, unit_id)
+    left_out = left_out(group, changeable)
     Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, changeable), left_out:,
              comes_back_empty: left_out.any? && unit_id.present? && @change_back.comes_back_empty?(group.cause_id, unit_id))
   end
 
-  # On a unit's page, only the members its own retirement took out.
-  def left_out(group, changeable, unit_id)
+  # Everyone the whole cause leaves out, as the button changes it all back.
+  def left_out(group, changeable)
     return [] unless changeable && !group.changed_back?
 
-    @change_back.left_out(group.cause_id, unit_id:)
+    @change_back.left_out(group.cause_id)
   end
 
   def ends_kept(group, changeable)

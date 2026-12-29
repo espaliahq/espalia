@@ -728,7 +728,10 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       payments, checkout = as_tenant do
         [ @payments, @checkout ].map { |id| OrgGraph::ActivityFeed.new(unit: OrgUnit.find(id), actor: @admin_context).items.find { it.group.cause_id == "plan-apply" } }
       end
-      assert_nil OrgGraph::ActivityFeed.left_out_note(payments)
+      payments_note = OrgGraph::ActivityFeed.left_out_note(payments)
+      assert [ @ada, @grace ].all? { payments_note.include?(it.name) }, "the button changes back Checkout too, so its page names who Checkout loses"
+      assert_not payments.comes_back_empty?
+      assert_no_match(/come back empty/, payments_note)
       assert checkout.comes_back_empty?
       assert_match(/\AThe unit will come back empty: /, OrgGraph::ActivityFeed.left_out_note(checkout))
 
