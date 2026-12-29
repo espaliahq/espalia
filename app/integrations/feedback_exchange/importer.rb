@@ -132,6 +132,11 @@ class FeedbackExchange::Importer
         "No longer shared in #{peer_label(record['origin'])} with everyone who can read it here")
     end
 
+    if author_forgotten?(item)
+      write(ledger, status: ledger.status, evidence_id: item.id, record: nil, peer_updated_at: peer_updated_at(record))
+      return result(:unchanged, evidence_id: item.id, assignment_id: assignment_id_for(item))
+    end
+
     update_content(item, record) { |refusal| return refusal }
     write(ledger, status: "updated", evidence_id: item.id, record: nil, peer_updated_at: peer_updated_at(record))
     result(:updated, evidence_id: item.id, assignment_id: assignment_id_for(item))
@@ -174,6 +179,8 @@ class FeedbackExchange::Importer
 
     @command_handler.withdraw_own_feedback(item.person_id, item.framework_id, item.id, author_id: item.author_id)
   end
+
+  def author_forgotten?(item) = Person.forgotten.exists?(id: item.author_id)
 
   # Runs a write the domain may refuse (the recipient was unassigned since,
   # say). A refusal is logged and leaves the ledger as it was; it must not

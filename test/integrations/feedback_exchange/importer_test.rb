@@ -237,11 +237,12 @@ class FeedbackExchange::ImporterTest < ActiveSupport::TestCase
       assert_not EvidenceItem.find(evidence_id).withdrawn?
     end
 
-    should "withdraw it as its forgotten author, with no reason, and refuse their edit" do
+    should "withdraw it as its forgotten author, with no reason, and drop their edit" do
       @priya.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
 
-      assert_equal :skipped, @importer.import(exchange_record(text: "Edited", updated_at: "2026-10-19T00:00:00Z")).outcome
+      assert_equal :unchanged, @importer.import(exchange_record(text: "Edited", updated_at: "2026-10-19T00:00:00Z")).outcome
       assert_equal "**Great** work on the incident call, *calm and clear*.", EvidenceItem.find(evidence_id).content
+      assert_equal Time.utc(2026, 10, 19), ledger.peer_updated_at
 
       assert_equal :withdrawn, @importer.import(exchange_record(status: "withdrawn", updated_at: "2026-10-20T00:00:00Z")).outcome
       item = EvidenceItem.find(evidence_id)
