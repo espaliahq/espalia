@@ -112,6 +112,22 @@ class PersonDevelopment::Projections::EvidenceSuggestionsTest < ActiveSupport::T
     assert_equal [ [ kept, "dismissed" ] ], rows.map { [ it.id, it.status ] }
   end
 
+  should "keep each person's dismissal when a migration merges their cells" do
+    suggest(proposal(@ownership, 3), proposal(@collaboration, 3))
+    morgans = row_at(@ownership, 3).id
+    jordans = row_at(@collaboration, 3).id
+    dismiss(morgans)
+    with_aggregate { |agg| agg.dismiss_suggestion(jordans, evidence_id: @item.id, dismissed_by_id: @jordan.id, reason: "Not here") }
+
+    migrate(@ownership, @collaboration)
+
+    assert_equal [ [ jordans, @collaboration.stable_id, "dismissed" ], [ morgans, @collaboration.stable_id, "dismissed" ] ].sort,
+                 rows.map { [ it.id, it.capability_stable_id, it.status ] }.sort
+    hub = ->(viewer) { ActsAsTenant.with_tenant(@tenant) { Evidence::OwnDismissals.for([ @item.reload ], viewer.id).values.flat_map { it[:dismissals] }.map(&:id) } }
+    assert_equal [ morgans ], hub.(@morgan)
+    assert_equal [ jordans ], hub.(@jordan)
+  end
+
   should "let a moved dismissal replace an open suggestion" do
     suggest(proposal(@ownership, 3), proposal(@collaboration, 3))
     dismissed = row_at(@ownership, 3).id

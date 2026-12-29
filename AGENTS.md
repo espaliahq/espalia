@@ -108,7 +108,7 @@ Any new user-facing read or write surface must consider MCP coverage during plan
 
 ## Architecture
 
-Six domain aggregates — four event-sourced via RES, two standard ActiveRecord:
+The main domain aggregates, event-sourced via RES or standard ActiveRecord. [event-store.md](docs/architecture/event-store.md#contexts-and-streams) lists every event-sourced context and its stream, Team Planning and the tenant-wide ones included:
 
 **Event-sourced (RailsEventStore + AggregateRoot):**
 
@@ -119,6 +119,8 @@ Six domain aggregates — four event-sourced via RES, two standard ActiveRecord:
 - **Assessment Cycles** — One RES stream per cycle (`tenant-{id}/AssessmentCycle-{cycle_id}`). Orchestrates cohort assessment: cycle defined / closed, plus per-person enrollment events that the explicit `PersonEnrollmentSync` handler translates into PD-side events on each participant's PersonDevelopment stream: `JoinedAssessmentCycle` on enroll, `LeftAssessmentCycle` on unenroll (person-scoped removal), and `AssessmentCycleConcluded` on cycle close (the participation stands as part of the cycle's historical cohort — enrollment status `concluded`, never `withdrawn`).
 
 - **Org Graph** — One RES stream per person (`tenant-{id}/Person-{person_id}`): the operational facts the HRIS (or Espalia) supplies, each with its provider and effective date. Identity by reference only; names and emails stay on the `people` row. The HRIS sync writes these streams. Projections: `org_graph/structure` (the unit tree), `org_graph/members` (who is in each unit), `org_graph/fact_ages` (when each fact Espalia holds was last confirmed), `org_graph/unit_activity` (what changed in each unit, and who changed it), `org_graph/leavers` (who has left, and when), `org_graph/upcoming_leavings` (leaving dates sent before their day) and `org_graph/history` (every fact's periods, with when each took effect and when the Org Graph learned it). See [org-graph-design.md](docs/team-planning/org-graph-design.md).
+
+- **Tenant Settings.** One RES stream per tenant (`tenant-{id}/TenantSettings`): the retention period and scheduled forgetting, projected to `tenant_retention_settings`, which is all forgetting reads.
 
 **Read-model ownership invariant:** every table in `app/read_models/` has exactly one projection writer. Overlapping data across contexts is modelled as two tables joined at read time (e.g. enrollment + progress for a cycle participant, joined via `AssessmentCycleParticipation`) — never as a shared row. See [docs/guidelines/event-sourcing.md](docs/guidelines/event-sourcing.md).
 

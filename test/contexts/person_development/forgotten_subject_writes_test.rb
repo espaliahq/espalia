@@ -11,12 +11,34 @@ class PersonDevelopment::ForgottenSubjectWritesTest < ActiveSupport::TestCase
     withdraw_own_feedback: :author_withdrawal
   }.freeze
 
+  # Commands that hold their writer before they open the stream, or that a
+  # forgotten writer may still make.
+  WRITER_EXCEPTIONS = {
+    request_evidence: "refuses its requester itself",
+    record_evidence_for_request: "holds the person answering as the person asked",
+    withdraw_own_feedback: "the author takes back their own words about a former member",
+    seed_ratings_from_prior_cycle: "carries ratings forward after join_cycle's append, naming no one"
+  }.freeze
+
+  WRITER = /\A(?:author_id|\w+_by_id|\w+_by)\z/
+
+  # Each command a person makes, with the parameter that names them.
+  def self.writers
+    PersonDevelopment::CommandHandler.public_instance_methods(false).each_with_object({}) do |command, found|
+      params = PersonDevelopment::CommandHandler.instance_method(command).parameters
+      name = params.find { |type, param| %i[key keyreq].include?(type) && WRITER.match?(param.to_s) }&.last
+      name ||= :author_id if command == :record_evidence
+      found[command] = name if name
+    end
+  end
+
   # Records how each command opens the stream, without opening it.
   class DoorSpy
-    attr_reader :opened_with
+    attr_reader :opened_with, :writers
 
-    def with_person_development(_person_id, _framework_id, forgotten: nil)
+    def with_person_development(_person_id, _framework_id, forgotten: nil, writer: nil)
       (@opened_with ||= []) << forgotten
+      (@writers ||= []) << writer
     end
 
     def load(*) = nil
@@ -50,6 +72,49 @@ class PersonDevelopment::ForgottenSubjectWritesTest < ActiveSupport::TestCase
 
     writes.each do |command|
       assert_equal [ EXCEPTIONS[command] ], opened[command], "#{command} opens the stream with the wrong exception"
+    end
+  end
+
+  should "name the person making the change as the writer in every command a person makes" do
+    self.class.writers.each_key do |command|
+      next if WRITER_EXCEPTIONS.key?(command)
+
+      spy = DoorSpy.new
+      positional, keywords = placeholder_args(command, writer: "the-writer")
+      PersonDevelopment::CommandHandler.new(repository: spy).public_send(command, *positional, **keywords)
+
+      assert_equal [ "the-writer" ], spy.writers, "#{command} doesn't name its writer"
+    end
+  end
+
+  should "seed an enrollment with no writer, so a forgotten enroller's cohort still joins" do
+    spy = DoorSpy.new
+    positional, keywords = placeholder_args(:seed_ratings_from_prior_cycle, writer: "the-writer")
+    PersonDevelopment::CommandHandler.new(repository: spy).seed_ratings_from_prior_cycle(*positional, **keywords)
+
+    assert_equal [ nil ], spy.writers
+  end
+
+  context "a forgotten person making a change about someone else" do
+    setup do
+      @writer = create(:person, tenant: @tenant)
+      forget!(@writer)
+    end
+
+    writers.each_key do |command|
+      next if WRITER_EXCEPTIONS.except(:request_evidence).key?(command)
+
+      should "be refused by #{command}, and store nothing" do
+        before = event_count
+        positional, keywords = placeholder_args(command, writer: @writer.id)
+
+        error = assert_raises(PersonDevelopment::ForgottenSubject::Forgotten) do
+          @handler.public_send(command, *positional, **keywords)
+        end
+
+        assert_equal PersonDevelopment::ForgottenSubject::WRITER_FORGOTTEN, error.message
+        assert_equal before, event_count
+      end
     end
   end
 
@@ -188,11 +253,21 @@ class PersonDevelopment::ForgottenSubjectWritesTest < ActiveSupport::TestCase
 
   private
 
-  def placeholder_args(command)
+  # The subject is @subject; with `writer:`, every writer parameter is that
+  # value, and record_evidence's author too.
+  def placeholder_args(command, writer: nil)
     params = PersonDevelopment::CommandHandler.instance_method(command).parameters
     value = ->(name) { name == :reason ? "manual" : "placeholder" }
     positional = params.filter_map { |type, name| value.(name) if type == :req }
-    keywords = params.each_with_object({}) { |(type, name), acc| acc[name] = value.(name) if type == :keyreq }
+    positional[0] = @subject.id if writer
+    keywords = params.each_with_object({}) do |(type, name), acc|
+      if writer && WRITER.match?(name.to_s) && %i[key keyreq].include?(type)
+        acc[name] = writer
+      elsif type == :keyreq
+        acc[name] = value.(name)
+      end
+    end
+    keywords[:author_id] = writer if writer && command == :record_evidence
     [ positional, keywords ]
   end
 

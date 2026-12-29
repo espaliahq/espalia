@@ -192,7 +192,7 @@ class Evidence::PlacementPrompt
 
   def dismissed_tokens
     @dismissed_tokens ||= EvidencePlacementSuggestion.for_evidence(item.id).where(status: "dismissed")
-      .pluck(:capability_stable_id, :level_ordinal).map { |cap, level| "#{cap}|#{level}" }
+      .distinct.pluck(:capability_stable_id, :level_ordinal).map { |cap, level| "#{cap}|#{level}" }
   end
 
   def cell_list(tokens)

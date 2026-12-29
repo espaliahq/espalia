@@ -33,7 +33,8 @@ class Operations::TeamPlanning::UndoChange < Operations::Base
     plan_id = plan_id!
     scenario_id = scenario_id!(:scenario_id)
     event_id = refusing_bad_plans do
-      handler.undo_change(plan_id, scenario_id:, event_id: scenario_id!(:event_id)) do |plan, restored|
+      settled = ->(plan, facet) { none_in_through_retired!(plan, scenario_id, facet) }
+      handler.undo_change(plan_id, scenario_id:, event_id: scenario_id!(:event_id), settled:) do |plan, restored|
         within_scope!(plan, restored.class, restored.data[:subject_id], restored.data) if restored
         unit_type_remains!(restored)
       end
