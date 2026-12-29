@@ -14,18 +14,28 @@ module Operations::GrantHoldersPayload
     admins, holders = accounts.partition(&:admin?)
     holdings = AccountGrants::Repository.new.load_grants.holdings(grant)
     granters = granter_names(holdings.values.filter_map(&:added_by_id))
+    accounts_granting = granting_accounts(holdings.values.filter_map(&:acting_account_id))
     {
-      key => holders.map { holder_payload(it, holdings[it.id], granters) }.sort_by { it[:name].to_s },
+      key => holders.map { holder_payload(it, holdings[it.id], granters, accounts_granting) }.sort_by { it[:name].to_s },
       admins: admins.map { account_payload(it) }.sort_by { it[:name].to_s }
     }
   end
 
-  def holder_payload(account, holding, granters)
+  def holder_payload(account, holding, granters, accounts_granting)
     account_payload(account).merge(
-      since: holding&.since&.iso8601,
-      added_by: holding&.added_by_id && (granters[holding.added_by_id] || Person::FORMER_MEMBER),
+      since: holding&.since&.iso8601, added_by: granter(holding, granters, accounts_granting),
       already_held: holding&.already_held
     )
+  end
+
+  # Names an actor with no person as HrisLeavingsConfirmation#confirmed_by
+  # does, so the tenant never sees a name or address it doesn't hold.
+  def granter(holding, granters, accounts_granting)
+    return granters[holding.added_by_id] || Person::FORMER_MEMBER if holding&.added_by_id
+    return unless holding&.added_by_user_id
+    return HrisLeavingsConfirmation::PLATFORM_ADMIN if holding.as_platform_admin
+
+    accounts_granting.fetch(holding.acting_account_id) { Person::FORMER_MEMBER }
   end
 
   def account_payload(account)
@@ -34,5 +44,12 @@ module Operations::GrantHoldersPayload
 
   def granter_names(person_ids)
     Person.where(id: person_ids.uniq).pluck(:id, :name).to_h
+  end
+
+  def granting_accounts(account_ids)
+    return {} if account_ids.empty?
+
+    TenantUser.where(id: account_ids.uniq).includes(:person)
+              .to_h { [ it.id, it.person&.name || HrisLeavingsConfirmation::AN_ADMIN ] }
   end
 end

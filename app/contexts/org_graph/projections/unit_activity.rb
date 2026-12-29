@@ -172,6 +172,8 @@ class OrgGraph::Projections::UnitActivity
       event_type: event.class.name.demodulize,
       position:,
       actor_id: data.values_at(*ACTOR_KEYS).compact.first,
+      actor_account_id: data[:acting_account_id],
+      actor_as_platform_admin: data[:as_platform_admin] == true,
       provider: data[:provider],
       effective_on: data[:effective_on],
       learned_at: event.timestamp,
