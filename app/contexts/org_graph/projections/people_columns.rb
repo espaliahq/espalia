@@ -33,11 +33,16 @@ class OrgGraph::Projections::PeopleColumns
     status == "inactive" ? "left" : "employed"
   end
 
-  # The people whose stream holds their `PersonRecorded`, in one query.
+  # The people whose stream holds their `PersonRecorded`. The HRIS sync asks on every run, so the app's store answers
+  # in one query on its tables. Any other store, as a replay from one gives, walks every tenant's `PersonRecorded`,
+  # one per person, and keeps those of the event's own tenant.
   #
   # @param tenant [Tenant]
   # @return [Array<String>] person ids
   def self.recorded_person_ids(tenant)
+    event_store = Projections::Replayer.event_store
+    return recorded_in(event_store, tenant) unless event_store.equal?(Rails.configuration.event_store)
+
     prefix = EventStreamNaming.person_stream("", tenant:)
     sql = ActiveRecord::Base.sanitize_sql_array([ <<~SQL, "#{prefix}%", OrgGraph::Events::PersonRecorded.name ])
       SELECT DISTINCT streams.stream FROM event_store_events_in_streams streams
@@ -46,6 +51,13 @@ class OrgGraph::Projections::PeopleColumns
     SQL
     ActiveRecord::Base.connection.select_values(sql).map { it.delete_prefix(prefix) }
   end
+
+  def self.recorded_in(event_store, tenant)
+    tenant_id = tenant.id.to_s
+    event_store.read.of_type([ OrgGraph::Events::PersonRecorded ]).in_batches(Projections::Replayer::BATCH_SIZE).each
+               .each_with_object(Set.new) { |event, ids| ids << event.data[:person_id] if event.metadata[:tenant_id].to_s == tenant_id }.to_a
+  end
+  private_class_method :recorded_in
 
   # @return [Array<Class>]
   def self.handled_events

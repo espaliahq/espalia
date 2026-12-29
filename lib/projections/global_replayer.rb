@@ -44,7 +44,7 @@ module Projections::GlobalReplayer
 
     ProjectionVersion.with_tenant_streams_locked(tenant) do
       # Outside the transaction: see Projections::Replayer::EXCEPTIONS.
-      own_reset.each { |klass| klass.reset!(tenant: tenant) }
+      Projections::Replayer.with_event_store(event_store) { own_reset.each { |klass| klass.reset!(tenant: tenant) } }
 
       # One transaction for the tenant, so readers see the old rows until the
       # new ones commit. A full recovery is rare enough to afford its size.
