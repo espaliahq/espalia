@@ -42,8 +42,8 @@ class AssessmentCycles::Aggregate
   # @param planned_end_at [String, Date, nil] soft target completion date
   # @raise [RuntimeError] if already defined or invalid cycle_type
   def define(cycle_id, framework_id, name, cycle_type, framework_version, defined_by: nil, planned_end_at: nil)
-    raise "Cycle already defined" unless @status == :new
-    raise "Invalid cycle type: #{cycle_type}" unless CYCLE_TYPES.include?(cycle_type)
+    raise DomainRefusal, "Cycle already defined" unless @status == :new
+    raise DomainRefusal, "Invalid cycle type: #{cycle_type}" unless CYCLE_TYPES.include?(cycle_type)
 
     apply(AssessmentCycles::Events::CycleDefined.new(data: {
       cycle_id: cycle_id,
@@ -64,7 +64,7 @@ class AssessmentCycles::Aggregate
   # @raise [RuntimeError] if cycle not open or new_name is blank
   def rename(new_name, updated_by: nil)
     ensure_open!
-    raise "Name can't be blank" if new_name.to_s.strip.empty?
+    raise DomainRefusal, "Name can't be blank" if new_name.to_s.strip.empty?
     return if @name == new_name
 
     apply(AssessmentCycles::Events::CycleRenamed.new(data: {
@@ -81,7 +81,7 @@ class AssessmentCycles::Aggregate
   # @raise [RuntimeError] if cycle not open or invalid cycle_type
   def change_type(new_cycle_type, updated_by: nil)
     ensure_open!
-    raise "Invalid cycle type: #{new_cycle_type}" unless CYCLE_TYPES.include?(new_cycle_type)
+    raise DomainRefusal, "Invalid cycle type: #{new_cycle_type}" unless CYCLE_TYPES.include?(new_cycle_type)
     return if @cycle_type == new_cycle_type
 
     apply(AssessmentCycles::Events::CycleTypeChanged.new(data: {
@@ -117,7 +117,7 @@ class AssessmentCycles::Aggregate
   # @raise [RuntimeError] if cycle not open or person already enrolled
   def enroll(person_id, enrolled_by: nil, role_id: nil, level_id: nil)
     ensure_open!
-    raise "Person already enrolled" if @enrolled_person_ids.include?(person_id)
+    raise DomainRefusal, "Person already enrolled" if @enrolled_person_ids.include?(person_id)
 
     apply(AssessmentCycles::Events::PersonEnrolled.new(data: {
       cycle_id: @cycle_id,
@@ -144,7 +144,7 @@ class AssessmentCycles::Aggregate
   # @raise [RuntimeError] if cycle not open or person not enrolled
   def update_participant_role(person_id, role_id, level_id, reason: "hris_sync")
     ensure_open!
-    raise "Person not enrolled" unless @enrolled_person_ids.include?(person_id)
+    raise DomainRefusal, "Person not enrolled" unless @enrolled_person_ids.include?(person_id)
 
     current = @enrolled_roles[person_id]
     return if current && current[:role_id] == role_id && current[:level_id] == level_id
@@ -176,7 +176,7 @@ class AssessmentCycles::Aggregate
   def unenroll(person_id, reason, unenrolled_by: nil)
     ensure_open!
     raise ArgumentError, "unknown unenroll reason #{reason.inspect}" unless UNENROLL_REASONS.include?(reason)
-    raise "Person not enrolled" unless @enrolled_person_ids.include?(person_id)
+    raise DomainRefusal, "Person not enrolled" unless @enrolled_person_ids.include?(person_id)
 
     apply(AssessmentCycles::Events::PersonUnenrolled.new(data: {
       cycle_id: @cycle_id,
@@ -232,8 +232,8 @@ class AssessmentCycles::Aggregate
   private
 
   def ensure_open!
-    raise "Cycle not defined" if @status == :new
-    raise "Cycle is closed" if @status == :closed
+    raise DomainRefusal, "Cycle not defined" if @status == :new
+    raise DomainRefusal, "Cycle is closed" if @status == :closed
   end
 
   # Coerce input to an ISO 8601 date string ("YYYY-MM-DD") for stable event
