@@ -451,9 +451,12 @@ class OrgGraph::ChangeBackHandler
     name = unit_name(unit_for(creation.unit_id))
     raise "#{name} has changed since it was created, so its creation can't be changed back" if changed_since_created?(creation, entries)
     if held_creation?(creation)
-      return if named_day.nil? || named_day.to_date == creation.effective_on.to_date
+      date = creation.effective_on.to_date
+      return if named_day.nil?
+      raise "A creation held across a withdrawal changes back on its own date, #{date.iso8601}" unless named_day.to_date == date
+      return unless entries.any? { !created_kind?(it) && it.effective_on.to_date > date }
 
-      raise "A creation held across a withdrawal changes back on its own date, #{creation.effective_on.to_date.iso8601}"
+      raise "Name no date: this request also changed things after #{date.iso8601}, and each part changes back on its own day"
     end
 
     earliest = creation_retired_on(creation, entries, apart_from:)

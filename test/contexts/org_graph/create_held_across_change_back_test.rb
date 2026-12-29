@@ -153,6 +153,22 @@ class OrgGraph::CreateHeldAcrossChangeBackTest < ActiveSupport::TestCase
     assert structure.unit(fold).never_live
   end
 
+  should "refuse a named date when the same request changed the unit later" do
+    request = OrgGraph::StructureCommandHandler.new(actor: @context, cause_id: "request-1")
+    fold = SecureRandom.uuid_v7
+    as_tenant do
+      request.create_unit(fold, "Fold", level_id: @group, parent_id: @payments, effective_on: @today + 2, withdrawn_level_id: @squad)
+      request.rename_unit(fold, "Folded", effective_on: @today + 4)
+    end
+    written = event_store.read.count
+
+    refusal = assert_raises(RuntimeError) { as_tenant { handler.change_back_group("request-1", effective_on: @today + 2) } }
+
+    assert_equal "Name no date: this request also changed things after #{(@today + 2).iso8601}, and each part changes back on its own day",
+                 refusal.message
+    assert_equal written, event_store.read.count
+  end
+
   should "refuse, in the structure, type changes or a date the creation didn't write" do
     fold = create_fold
     created, retyped = activity(fold)
