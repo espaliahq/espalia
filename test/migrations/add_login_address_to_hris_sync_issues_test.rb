@@ -6,7 +6,6 @@ require Rails.root.join("db/migrate/20261203020459_allow_no_admin_hris_sync_issu
 require Rails.root.join("db/migrate/20261221231217_allow_one_admin_hris_sync_issues")
 require Rails.root.join("db/migrate/20261222075258_allow_leaving_date_held_hris_sync_issues")
 require Rails.root.join("db/migrate/20261228064708_allow_leaving_unwritten_hris_sync_issues")
-require Rails.root.join("db/migrate/20261228175851_allow_return_held_hris_sync_issues")
 
 class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
@@ -25,9 +24,6 @@ class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
     end
     unless HrisSyncIssue.connection.index_name_exists?(:hris_sync_issues, AllowLeavingUnwrittenHrisSyncIssues::INDEX)
       ActiveRecord::Migration.suppress_messages { AllowLeavingUnwrittenHrisSyncIssues.new.migrate(:up) }
-    end
-    unless HrisSyncIssue.connection.column_exists?(:hris_sync_issues, :hris_returned_on)
-      ActiveRecord::Migration.suppress_messages { AllowReturnHeldHrisSyncIssues.new.migrate(:up) }
     end
     HrisSyncIssue.reset_column_information
     # Moving a column breaks the plans other pooled connections prepared before.
@@ -65,7 +61,6 @@ class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
       # and forward in teardown, or the tests after this one meet an old constraint.
       # So does each that indexes person_id, which dropping the column takes with it.
       if direction == :down
-        AllowReturnHeldHrisSyncIssues.new.migrate(:down)
         AllowLeavingUnwrittenHrisSyncIssues.new.migrate(:down)
         AllowLeavingDateHeldHrisSyncIssues.new.migrate(:down)
         AllowOneAdminHrisSyncIssues.new.migrate(:down)
