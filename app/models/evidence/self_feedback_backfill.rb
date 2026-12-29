@@ -34,7 +34,9 @@ class Evidence::SelfFeedbackBackfill
   #   workspace, oldest first
   def candidates
     @candidates ||= tenants.select { |tenant| eligible?(tenant) }.index_with do |tenant|
-      ActsAsTenant.with_tenant(tenant) { waiting_ids }
+      ids = ActsAsTenant.with_tenant(tenant) { scope.pluck(:id) }
+      answered = Rails.cache.read_multi(*ids.map { |id| Evidence::SuggestPlacementsJob.answered_key(id) })
+      ids.reject { |id| answered.key?(Evidence::SuggestPlacementsJob.answered_key(id)) }
     end
   end
 
@@ -70,12 +72,6 @@ class Evidence::SelfFeedbackBackfill
   end
 
   private
-
-  def waiting_ids
-    ids = scope.pluck(:id)
-    answered = Rails.cache.read_multi(*ids.map { |id| Evidence::SuggestPlacementsJob.answered_key(id) })
-    ids.reject { |id| answered.key?(Evidence::SuggestPlacementsJob.answered_key(id)) }
-  end
 
   def tenants
     @tenants ||= (@tenant_slug ? Tenant.where(slug: @tenant_slug) : Tenant.all).order(:slug).to_a

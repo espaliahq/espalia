@@ -7,10 +7,10 @@
 # never waits on the model.
 #
 # Safe to run twice: an item already placed again, already holding a
-# suggestion since the publish, or one the model has answered about since,
-# is left alone, and a run asked for inside the job's window is claimed once.
-# Runs are spread {PER_MINUTE} to a minute across every person the publish
-# migrated, by a counter per published version.
+# suggestion, or one the model has answered about is left alone, and a run
+# asked for inside the job's window is claimed once. Runs are spread
+# {PER_MINUTE} to a minute across every person the publish migrated, by a
+# counter per published version.
 #
 # NOT a projection, for the reason {PlacementSuggester} gives.
 class PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggester < ApplicationJob
@@ -27,43 +27,29 @@ class PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggester < ApplicationJ
   end
 
   # Items a publish stranded that may still get a suggestion: human-written,
-  # about someone remembered, with no pending or decided suggestion since the
-  # publish. One from before was about the retired cell, so it does not count.
+  # about someone remembered, with no pending or decided suggestion.
   #
   # @param scope [ActiveRecord::Relation<EvidenceItem>]
   # @return [ActiveRecord::Relation<EvidenceItem>] oldest first
   def self.candidates(scope)
-    since = EvidencePlacementSuggestion.where(status: Evidence::SelfFeedbackBackfill::SETTLED_STATUSES)
-      .where("evidence_placement_suggestions.evidence_id = evidence_items.id")
-      .where("evidence_placement_suggestions.generated_at >= (#{stranded_at_sql})")
     scope.stranded
-      .where.not(since.arel.exists)
+      .where.not(id: EvidencePlacementSuggestion.where(status: Evidence::SelfFeedbackBackfill::SETTLED_STATUSES).select(:evidence_id))
       .where.not(person_id: Person.forgotten.select(:id))
       .where(human_written)
       .order(:recorded_at, :id)
   end
 
-  # {candidates} the model has not answered about since the publish.
+  # {candidates} the model has not yet answered about.
   #
   # @param scope [ActiveRecord::Relation<EvidenceItem>]
   # @return [Array<String>] item ids, oldest first
   def self.waiting(scope)
-    rows = candidates(scope).pluck(:id, Arel.sql("(#{stranded_at_sql})"))
-    return [] if rows.empty?
+    ids = candidates(scope).pluck(:id)
+    return [] if ids.empty?
 
-    answered = Rails.cache.read_multi(*rows.map { Evidence::SuggestPlacementsJob.answered_key(it.first) })
-    rows.reject { |id, stranded_at|
-      at = answered[Evidence::SuggestPlacementsJob.answered_key(id)]
-      at.is_a?(Time) && at >= stranded_at
-    }.map(&:first)
+    answered = Rails.cache.read_multi(*ids.map { Evidence::SuggestPlacementsJob.answered_key(it) })
+    ids.reject { answered.key?(Evidence::SuggestPlacementsJob.answered_key(it)) }
   end
-
-  # When a publish last stranded the item in the outer query.
-  def self.stranded_at_sql
-    EvidenceLink.archived_by_publish.where("evidence_links.evidence_id = evidence_items.id")
-      .select("MAX(evidence_links.removed_at)").to_sql
-  end
-  private_class_method :stranded_at_sql
 
   # Like the job, never items an HRIS sync or a system job wrote.
   def self.human_written

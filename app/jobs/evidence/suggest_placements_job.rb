@@ -93,7 +93,7 @@ class Evidence::SuggestPlacementsJob < ApplicationJob
     proposals = model.suggest(prompt).select { |p| usable?(prompt, p) }.uniq { |p| [ p.capability_stable_id, p.level_ordinal ] }
     return unless store(item, proposals, model: model, asked_about: asked_about)
 
-    Rails.cache.write(self.class.answered_key(item.id), Time.current, expires_in: ANSWER_REMEMBERED)
+    Rails.cache.write(self.class.answered_key(item.id), true, expires_in: ANSWER_REMEMBERED)
     after_generate(item)
   end
 

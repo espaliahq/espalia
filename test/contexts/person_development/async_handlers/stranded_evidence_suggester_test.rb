@@ -52,30 +52,6 @@ class PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggesterTest < ActiveJo
     assert_no_enqueued_jobs(only: Evidence::SuggestPlacementsJob) { handle(event) }
   end
 
-  should "ask about feedback that held a suggestion and an answer from before the publish" do
-    Rails.stub(:cache, ActiveSupport::Cache::MemoryStore.new) do
-      mentoring = ActsAsTenant.with_tenant(@tenant) { bound_capability(@ownership.category, "Mentoring", "Grows others.", (2..4)) }
-      with_fake_suggestion_model(proposals: [ proposal(@collaboration) ]) { Evidence::SuggestPlacementsJob.perform_now(@item.id) }
-      before = ActsAsTenant.with_tenant(@tenant) { EvidencePlacementSuggestion.for_evidence(@item.id).sole }
-      assert Rails.cache.exist?(Evidence::SuggestPlacementsJob.answered_key(@item.id))
-
-      travel 1.minute
-      event = migrate
-      assert_enqueued_with(job: Evidence::SuggestPlacementsJob, args: [ @item.id ]) { handle(event) }
-
-      with_fake_suggestion_model(proposals: [ proposal(mentoring) ]) do
-        perform_enqueued_jobs(only: Evidence::SuggestPlacementsJob)
-      end
-      clear_enqueued_jobs
-      ActsAsTenant.with_tenant(@tenant) do
-        assert_not_equal "pending", before.reload.status, "the run replaces what was asked before the publish"
-        assert_equal [ mentoring.stable_id ], EvidencePlacementSuggestion.for_evidence(@item.id).where(status: "pending").pluck(:capability_stable_id)
-      end
-      Rails.cache.delete("evidence-suggestions:requested:#{@item.id}")
-      assert_no_enqueued_jobs(only: Evidence::SuggestPlacementsJob) { handle(event) }
-    end
-  end
-
   should "leave feedback still placed elsewhere alone" do
     ActsAsTenant.with_tenant(@tenant) do
       PersonDevelopment::CommandHandler.new.add_evidence_link(@alex.id, @framework_id, @item.id,
