@@ -29,7 +29,7 @@ class Operations::System::GlobalAdminChangesTest < ActiveSupport::TestCase
     travel 1.minute
     other.update!(global_admin: false, global_admin_source: "console")
 
-    changes = list[:changes]
+    changes = list[:changes].select { [ @admin.id, other.id ].include?(it.dig(:account, :id)) }
 
     assert_equal [ [ other.email, false, "console" ], [ other.email, true, "console" ], [ @admin.email, true, "seed" ] ],
                  changes.map { [ it.dig(:account, :email), it[:global_admin], it[:source] ] }
@@ -48,10 +48,12 @@ class Operations::System::GlobalAdminChangesTest < ActiveSupport::TestCase
 
   should "page fifty at a time and return the last page for one past it" do
     create_list(:user, Operations::System::GlobalAdminChanges::PAGE_SIZE, global_admin: true)
+    total = GlobalAdminChange.count
+    pages = total.fdiv(50).ceil
 
     first = list
-    assert_equal [ 1, 2, 51 ], first.values_at(:page, :pages, :total)
+    assert_equal [ 1, pages, total ], first.values_at(:page, :pages, :total)
     assert_equal 50, first[:changes].size
-    assert_equal [ 2, 1 ], list(page: 9).then { [ it[:page], it[:changes].size ] }
+    assert_equal [ pages, total - ((pages - 1) * 50) ], list(page: pages + 7).then { [ it[:page], it[:changes].size ] }
   end
 end

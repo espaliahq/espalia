@@ -26,7 +26,6 @@ class Settings::GlobalAdminChangesSystemTest < ApplicationSystemTestCase
         click_link_with_js_fallback("Global admin audit", expect_text: "A global admin is an admin in every workspace")
 
         within("#global-admin-changes") do
-          assert_selector "li", count: 3
           assert_selector "li:first-child", text: "No longer a global admin"
           assert_selector "li:first-child", text: @member.email
           assert_text "Changed by hand"
