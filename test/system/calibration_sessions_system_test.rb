@@ -605,6 +605,32 @@ class CalibrationSessionsSystemTest < ApplicationSystemTestCase
     resize_page_to(*DESKTOP_SIZE)
   end
 
+  test "a retired capability's drill-in offers no flag, at both viewports" do
+    seed_live_session
+    ActsAsTenant.with_tenant(@tenant) do
+      expectation = FrameworkState::BehaviouralExpectation.find_by!(capability_id: @cap_a.capability_id, level_ordinal: 3)
+      role_id = FrameworkState::CapabilityRoleBinding.find_by!(capability_id: @cap_a.capability_id).role_id
+      create(:framework_role_illustration, tenant: @tenant, expectation_id: expectation.expectation_id,
+             role_id: role_id, description: "Runs the pricing review end to end")
+      @cap_a.update!(status: "archived")
+    end
+    sign_in_as(@facilitator_user)
+
+    [ DESKTOP_SIZE, MOBILE_SIZE ].each do |size|
+      resize_page_to(*size)
+      visit calibration_session_capability_path(@live_session_id, @cap_a.stable_id)
+      assert_text "AT-LEVEL RATINGS BY LEVEL"
+      assert_text "This capability has retired from the published framework, so its expectations and examples can't be flagged."
+
+      open_dropdown(scope: "[data-level-menu='3']")
+      assert_text "Runs the pricing review end to end"
+      assert_no_selector "summary", text: "Flag expectation as unclear"
+      assert_no_selector "summary", text: "Flag example as unclear"
+    end
+  ensure
+    resize_page_to(*DESKTOP_SIZE)
+  end
+
   test "the drill-in legend filters to one rater and keeps it across pane swaps" do
     seed_live_session(with_unrated: true)
     sign_in_as(@facilitator_user)

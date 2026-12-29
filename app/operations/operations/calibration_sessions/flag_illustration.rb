@@ -14,6 +14,7 @@
 # raised on the session's authority, independent of collaborator roles.
 class Operations::CalibrationSessions::FlagIllustration < Operations::Base
   include Operations::CalibrationSessions::ScopeChecks
+  include Operations::CapabilityGuard
 
   description "Flag one example (role illustration) as unclear from a live calibration session — raises a framework clarification anchored on the example."
   category :write
@@ -35,6 +36,7 @@ class Operations::CalibrationSessions::FlagIllustration < Operations::Base
     ensure_session_started!
     require_author!
     illustration # 404s early when the id isn't in the session's framework
+    ensure_example_on_active_capability!
     ensure_example_unflagged!
 
     suggestion_id = SecureRandom.uuid_v7
@@ -87,6 +89,15 @@ class Operations::CalibrationSessions::FlagIllustration < Operations::Base
 
     raise Operations::Base::ParameterError,
           "Flagging an example requires a linked person; this account has none."
+  end
+
+  # The example stays in the published projection after its capability is
+  # retired, so the #615 rule is checked through the capability it hangs off.
+  def ensure_example_on_active_capability!
+    ensure_active_capability!(session.framework_id, capability_stable_id)
+  rescue Operations::Base::ParameterError
+    raise Operations::Base::ParameterError,
+          "illustration_id #{params[:illustration_id]} belongs to a capability that isn't active in the published framework"
   end
 
   # One flag per example per session (the aggregate re-checks serialized
