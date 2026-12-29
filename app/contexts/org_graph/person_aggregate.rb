@@ -962,7 +962,7 @@ class OrgGraph::PersonAggregate
     owned = later.empty? && own_leaving_ends.key?(unit_id)
     bounds = [ cap[:uncapped_on] ]
     bounds << [ @left_on.to_s, @leaving_ends.dig(unit_id, :last_change) ].max if owned
-    bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on] && !(owned && @left_on.to_s >= returned_on.iso8601)
+    bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on] && !(owned && left? && @left_on.to_s >= returned_on.iso8601)
     bounds << next_entry.to_s if next_entry
     bounds.min
   end
