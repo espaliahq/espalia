@@ -71,7 +71,9 @@ touches **before** writing code; do not rely on defaults.
    exact head meets it, as the maintainer ruled on 28 December 2026.
 10. **Run `/code-review` on the branch diff before opening the PR.** Verify each
     finding against the code, land the real ones as their own stacked commits,
-    and say in your final report which you skipped and why. Whether this pass
+    and say in your final report which you skipped and why. Only a finding
+    [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) lets you
+    file may be skipped. Whether this pass
     is enough to merge is set by the `/code-review` bar in
     [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself).
 11. **Update the guidelines your change falsifies** — in the same PR, not as a
@@ -124,17 +126,19 @@ ship together.
 A follow-up on the rule your PR already changes costs less in that PR than in a
 new one. The maintainer asked for these to be folded in and closed.
 
-- **Fix a finding on your PR's own rule in that PR.** When your own review, or
-  your own testing, turns up a fault in the rule the PR changes, fix it as its
-  own commit. Don't file it. A fault the PR itself introduces is always fixed
-  before it merges, whatever kind it is.
+- **Fix every fault the PR introduces before it merges,** whatever kind it is.
+  It is never filed.
+- **Fix a fault you find on your PR's own rule in that PR,** as its own commit,
+  when your own review or testing turns it up and the PR didn't introduce it.
+  The exceptions are the list below.
 - **Fold in an open follow-up on the same rule in the same place.** Claim it
   first (rule 1), and leave it alone if another branch already has it in
   progress. Then add one commit per issue, and a `Closes #n` for each in the PR
   body. The limits in
   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
   apply to a fold too.
-- **Still file these as their own issue,** when the PR didn't introduce them:
+- **File these as their own issue, even on your PR's own rule,** when the PR
+  didn't introduce them:
   - a finding on a different rule or module;
   - a security fix, or a change of behaviour in its own right, which ships alone;
   - a decision that is the maintainer's to make;
@@ -203,7 +207,9 @@ Two of them close review threads, and they are not the same thing.
      commit after that pass needs it again.
      A clean merge of main carries the pass forward (see the `approve` rule
      below).
-  3. Every finding left for later has an issue that tracks it.
+  3. Every finding left for later has an issue that tracks it, and is one
+     [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) lets you
+     file.
 
   CI must also be green, and CodeRabbit's check must not still be pending on
   the head: a review still running can post new threads after the resolve.
