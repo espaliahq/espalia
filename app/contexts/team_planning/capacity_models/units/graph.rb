@@ -39,15 +39,14 @@ class TeamPlanning::CapacityModels::Units::Graph
   # @param manager_role_ids [Array<String>]
   def initialize(map:, facts:, manager_role_ids:)
     @map = map
-    @open = facts.open_fte
-    @not_started = facts.not_started
     @role_ids_of = facts.role_ids_of
     @manager_role_ids = manager_role_ids.to_set
     @people = map.started_people.reject { map.gone_by_end?(it) }.index_by(&:id)
     @waiting = map.people.reject { @people.key?(it.id) || map.gone_by_end?(it) }.index_by(&:id)
     @units = map.units.index_by(&:id)
     @positions = map.positions.index_by(&:id)
-    @replacing = map.backfills.select { |id, ids| ids.all? { @people.key?(it) } && (@not_started.include?(id) || !@open.key?(id)) }
+    @replacing = map.backfills.select { |id, ids| ids.all? { @people.key?(it) } && (facts.not_started.include?(id) || !facts.open_fte.key?(id)) }
+    @open = facts.open_fte.merge(vacant_fte) { |_, open, vacant| open + vacant }
     @lines = Hash.new { |hash, key| hash[key] = [] }
     @unmanaged = []
     route_lines
@@ -103,14 +102,14 @@ class TeamPlanning::CapacityModels::Units::Graph
     @occupants = @map.occupants
     @people.each_value do |person|
       target = manager_for(person)
-      target ? @lines[target] << person.id : @unmanaged << person
+      target && target != person.id ? @lines[target] << person.id : @unmanaged << person
     end
   end
 
   def manager_for(person)
     return seat_of(person.manager_position_id) unless person.manager_id
     return person.manager_id if @people.key?(person.manager_id)
-    return seat_of(@waiting[person.manager_id].memberships.filter_map(&:position_id).first) if @waiting.key?(person.manager_id)
+    return seat_of(seat_for(@waiting[person.manager_id])) if @waiting.key?(person.manager_id)
 
     seat_of(@backfill_of[person.manager_id])
   end
@@ -128,11 +127,20 @@ class TeamPlanning::CapacityModels::Units::Graph
     backfills = leaving.filter_map { @backfill_of[it.id] }.uniq
     return seat_of(backfills.first, seen) if backfills.one?
 
-    position_id if leaving.empty? && (@open.key?(position_id) || waiting_in?(position_id))
+    position_id if leaving.empty? && @open.key?(position_id)
   end
 
-  # A seat held only by a hire who starts after the step is vacant for it.
-  def waiting_in?(position_id) = @occupants.fetch(position_id, []).any? { @waiting.key?(it.first.id) }
+  # A hire who starts after the step leaves their seat vacant for it, priced
+  # as an open seat of their FTE, so naming them changes nothing until they
+  # start. A backfill that isn't in the step stays out with them.
+  def vacant_fte
+    @waiting.each_value.with_object(Hash.new(0r)) do |hire, vacant|
+      position_id = seat_for(hire)
+      vacant[position_id] += hire.fte_or_one.to_r if position_id && !replacing?(position_id)
+    end
+  end
+
+  def seat_for(person) = person.memberships.map(&:position_id).find { @positions.key?(it) }
 
   # Whoever is in post by the step's last day, or has left it: a leaver
   # backfilled in their own seat among them, and a hire who hasn't started not.

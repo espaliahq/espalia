@@ -485,6 +485,44 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     assert_includes alone.span("bf").select { it.distance == "direct" }.map(&:id), "pq"
   end
 
+  should "price a seat held by a hire who starts after the step as the vacancy it was before they were named" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("x", "team").with(target_start: Date.new(2027, 7, 1))
+    @open["x"] = 1r
+    @not_started << "x"
+    empty = Units::Graph.new(map:, facts:, manager_role_ids: []).span("m").map { [ it.id, it.fte ] }
+
+    @open.delete("x")
+    @not_started.delete("x")
+    @facts = nil
+    @people << member("h", "team", manager_id: "m", position_id: "x").with(placeholder: "Engineer")
+    named = Units::Graph.new(map:, facts:, manager_role_ids: []).span("m").map { [ it.id, it.fte ] }
+
+    assert_includes empty, [ "x", 1r ]
+    assert_equal empty, named
+  end
+
+  should "send a line to an unstarted hire to the first of their seats still on the map" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("y", "squad").with(target_start: Date.new(2027, 7, 1))
+    memberships = [ Baseline::Membership.new(unit_id: "squad", allocation: 0.0, role: nil, position_id: "gone"),
+                    Baseline::Membership.new(unit_id: "squad", allocation: 1.0, role: nil, position_id: "y") ]
+    @people << member("h", "squad").with(placeholder: "Engineer", memberships:)
+    @people.map! { it.id == "d" ? member("d", "squad", manager_id: "h") : it }
+
+    assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("y").map(&:id), "d"
+  end
+
+  should "never make a leaver their own manager through the hire who will replace them" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "team").with(target_start: Date.new(2027, 7, 1))
+    @people.map! { it.id == "b" ? member("b", "team", manager_id: "p1", departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }) : it }
+    @people << member("p1", "team", position_id: "bf").with(placeholder: "Lead")
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_not graph.manager?("b")
+  end
+
   should "price a seat whose level resolves to none as nothing, with a reason" do
     figure = price("x", ordinal: nil)
 
