@@ -74,6 +74,20 @@ class RequestTraceTest < ActiveSupport::TestCase
     assert_empty RequestTrace.marks
   end
 
+  should "keep what a raising request had already done: its action, its id and its flash load" do
+    with_flash = session_cookie("flash" => { "discard" => [], "flashes" => { "notice" => "Saved." } })
+    raising = lambda do |env|
+      env["action_dispatch.request.path_parameters"] = { controller: "things", action: "show" }
+      env["action_dispatch.request_id"] = "req-boom"
+      env["action_dispatch.request.flash_hash"] = :read
+      raise NoMethodError, "boom"
+    end
+    assert_raises(NoMethodError) { RequestTrace.new(raising).call(rack_env("GET", "/things/1", cookie: with_flash)) }
+
+    assert_equal "request 1 finished (raised): GET things#show, id req-boom; flash in its cookie: yes; loaded it: yes; " \
+                 "wrote the session: no", RequestTrace.marks.map(&:last).last
+  end
+
   should "show a request that has not finished as started only" do
     marks = RequestTrace.describe([ entry(seq: 1, verb: "GET", started_at: 5) ])
     assert_equal [ [ 5, "request 1 started: GET (not routed)" ] ], marks

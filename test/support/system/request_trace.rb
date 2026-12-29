@@ -121,7 +121,7 @@ class RequestTrace
     self.class.finish(entry, **outcome(env, status, headers, flash_in), flash_in:)
     [ status, headers, body ]
   rescue Exception # rubocop:disable Lint/RescueException -- finish the entry whatever the app raised, then re-raise
-    self.class.finish(entry, status: "(raised)", flash_in:) if entry && entry.finished_at.nil?
+    self.class.finish(entry, **outcome(env, "(raised)", {}, flash_in), flash_in:) if entry && entry.finished_at.nil?
     raise
   end
 
