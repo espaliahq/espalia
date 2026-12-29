@@ -107,7 +107,45 @@ class OrgGraph::MembershipFoldTest < ActiveSupport::TestCase
     assert_equal "2026-07-20", fold.ends[@unit_id]
   end
 
+  should "lift the period a cap naming a withdrawal of a withdrawal moved, whatever period the lift names" do
+    first, chain, brought_back = periods_brought_back_on_one_day
+    entered = chain[2]
+    cap = event(OrgGraph::Events::MembershipEndMoved, "2026-07-05", was_on: "2026-07-10", period_entered_by: brought_back.event_id)
+    lift = event(OrgGraph::Events::MembershipEndMoved, "2026-07-10", was_on: "2026-07-05", period_entered_by: first.event_id,
+                                                                     changed_back_id: cap.event_id)
+    fold = OrgGraph::MembershipFold.new
+
+    Rails.configuration.event_store.stub(:read, -> { raise "the fold read the event store" }) do
+      [ *chain, cap, lift ].each { fold.apply(it) }
+    end
+
+    assert_equal [ [ first.event_id, "2026-07-10" ], [ entered.event_id, "2026-07-10" ] ],
+                 fold.periods[@unit_id].map { it.values_at(:entered_by, :last) }
+  end
+
+  should "move no period for an end move naming a withdrawal of a withdrawal once that is withdrawn" do
+    first, chain, brought_back = periods_brought_back_on_one_day
+    moved = event(OrgGraph::Events::MembershipEndMoved, "2026-07-20", was_on: "2026-07-10", period_entered_by: brought_back.event_id)
+    withdrawing = event(OrgGraph::Events::MembershipEnded, "2026-07-10", changed_back_id: brought_back.event_id)
+    fold = OrgGraph::MembershipFold.new
+
+    Rails.configuration.event_store.stub(:read, -> { raise "the fold read the event store" }) do
+      [ *chain, moved, withdrawing ].each { fold.apply(it) }
+    end
+
+    assert_equal [ [ first.event_id, "2026-07-10" ] ], fold.periods[@unit_id].map { it.values_at(:entered_by, :last) }
+  end
+
   private
+
+  def periods_brought_back_on_one_day
+    first = event(OrgGraph::Events::MembershipSet, "2026-02-01")
+    entered = event(OrgGraph::Events::MembershipSet, "2026-07-10")
+    taken = event(OrgGraph::Events::MembershipEnded, "2026-07-10", changed_back_id: entered.event_id)
+    brought_back = event(OrgGraph::Events::MembershipSet, "2026-07-10", changed_back_id: taken.event_id)
+    [ first, [ first, event(OrgGraph::Events::MembershipEnded, "2026-07-10"), entered, taken, brought_back,
+               event(OrgGraph::Events::MembershipEnded, "2026-07-10") ], brought_back ]
+  end
 
   def event(type, effective_on, **data)
     type.new(data: { person_id: @person_id, unit_id: @unit_id, provider: "espalia", effective_on: effective_on, **data })

@@ -67,15 +67,17 @@ class OrgGraph::MembershipFold
     @events = []
     @applied = {}
     @held = {}
+    @withdrawn = Set.new
   end
 
   # The ended period an end move names, by the first of these it carries:
-  # the event that began the period; the cap it changes back, as the period
-  # that cap moved; or, as end moves written before either, the day it ended.
+  # the cap it changes back, as the period that cap moved; the event that
+  # began the period; or, as end moves written before either, the day it ended.
   # A withdrawal of a withdrawal began a period of its own before the refold,
   # always the latest, and now brings back the change it restores. So an end
   # move naming one that no period carries moves the period of that change
-  # if it ends on the day the move gives, or else the latest that does. An end move naming nothing
+  # if it ends on the day the move gives, or else, unless the withdrawal it
+  # names is itself withdrawn, the latest that does. An end move naming nothing
   # moves the first ending on that day, as the fold that wrote it did.
   #
   # @param event [RubyEventStore::Event] a MembershipEndMoved
@@ -92,19 +94,20 @@ class OrgGraph::MembershipFold
       return period if period || !brought_back_by?(entered_by)
 
       restored = brought_back(entered_by)
-      return ending&.find { it[:entered_by] == restored } || ending&.last
+      return ending&.find { it[:entered_by] == restored } || (ending&.last unless @withdrawn.include?(entered_by))
     end
 
     ending&.first
   end
 
   # The id of the event that began the period an end move names, when it
-  # names one by that or by the cap it changes back.
+  # names one: the period the cap it changes back moved, as a cap and its
+  # lift move one period, or else the one it names by that id.
   #
   # @param event [RubyEventStore::Event] a MembershipEndMoved
   # @return [String, nil]
   def period_name(event)
-    event.data[:period_entered_by].presence || @moved_periods[event.data[:changed_back_id]]
+    @moved_periods[event.data[:changed_back_id]] || event.data[:period_entered_by].presence
   end
 
   # @param event [RubyEventStore::Event] a membership event
@@ -169,7 +172,7 @@ class OrgGraph::MembershipFold
   # [id, day, changed-back id].
   def refold(pending: nil)
     log = @events.map { [ it.event_id, it.data[:effective_on].to_s, it.data[:changed_back_id] ] }
-    withdrawn = OrgGraph::Withdrawal.withdrawn(pending ? log << pending : log, itself: false)
+    withdrawn = @withdrawn = OrgGraph::Withdrawal.withdrawn(pending ? log << pending : log, itself: false)
     [ @memberships, @ends, @periods, @moved_periods ].each(&:clear)
     @log = []
     @events.each do |event|
