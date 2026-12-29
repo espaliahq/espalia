@@ -317,8 +317,13 @@ An admin who makes someone an Org Graph editor or a planner writes an event to
 the tenant's `TenantAccountGrants` stream (`tenant-{id}/TenantAccountGrants`):
 `OrgGraphEditorAdded`, `OrgGraphEditorRemoved`, `PlannerAdded` or
 `PlannerRemoved`. Each names the account, its person, the date it took effect
-and who gave or took back the grant. Holders are keyed by account, so a person
-who comes back with a new account starts without the old one's grants.
+and who gave or took back the grant: their person, or, for someone with no
+person here such as a platform admin, their login in `added_by_user_id` or
+`removed_by_user_id`. Role and link events do the same. The editor and planner
+lists name such a granter as the leaving confirmations name a confirmer: "A
+platform admin", "An admin", or a former member once forgotten. Holders are
+keyed by account, so a person who comes back with a new account starts
+without the old one's grants.
 The stream used to be `AccountGrants`. Its events are linked into the new
 stream under the lock, and nothing is linked back.
 
