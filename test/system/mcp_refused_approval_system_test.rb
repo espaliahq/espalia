@@ -33,7 +33,7 @@ class McpRefusedApprovalSystemTest < ApplicationSystemTestCase
       should "say why the request was not run and offer no second approve" do
         sign_in_as @admin.user
         visit mcp_approval_path(@approval)
-        click_on "Approve"
+        click_button_with_js_fallback "Approve", expect_text: "Not run:"
 
         assert_selector "[role=alert]", text: /Not run: .*must be below 1000/
         assert_text "refused"
