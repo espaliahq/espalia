@@ -26,9 +26,7 @@ class OrgGraph::Projections::UnitActivity
 
   ACTOR_KEYS = %i[created_by_id renamed_by_id moved_by_id retired_by_id stated_by_id added_by_id removed_by_id
                   set_by_id ended_by_id handed_over_by_id kind_changed_by_id defined_by_id marked_by_id reinstated_by_id].freeze
-  # A grant's actor with no person here; PersonLeft's marked_by_user_id is not read yet.
-  ACTOR_USER_KEYS = %i[added_by_user_id removed_by_user_id].freeze
-  private_constant :ACTOR_KEYS, :ACTOR_USER_KEYS
+  private_constant :ACTOR_KEYS
 
   # @return [Array<Class>]
   def self.handled_events
@@ -174,7 +172,7 @@ class OrgGraph::Projections::UnitActivity
       event_type: event.class.name.demodulize,
       position:,
       actor_id: data.values_at(*ACTOR_KEYS).compact.first,
-      actor_user_id: data.values_at(*ACTOR_USER_KEYS).compact.first,
+      actor_account_id: data[:acting_account_id],
       actor_as_platform_admin: data[:as_platform_admin] == true,
       provider: data[:provider],
       effective_on: data[:effective_on],

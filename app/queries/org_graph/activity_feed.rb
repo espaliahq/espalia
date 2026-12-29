@@ -189,7 +189,7 @@ class OrgGraph::ActivityFeed
   #   confirmer when they had no person here, or the provider that supplied it
   def self.by(part)
     return part.actor&.name || Person::FORMER_MEMBER if part.actor_id
-    return by_account(part) if part.actor_user_id
+    return by_account(part) if part.actor_as_platform_admin || part.actor_account_id
 
     HrisConfig.provider_label(part.provider || OrgGraph::StructureAggregate::ESPALIA)
   end

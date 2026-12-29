@@ -149,16 +149,17 @@ class PersonlessMemberships
   # @param removed_by_id [String, nil] person_id of the actor
   # @param removed_by_user_id [String, nil] user_id of an actor with no person here
   # @param as_platform_admin [Boolean] true when that actor had no membership here
+  # @param acting_account_id [String, nil] the membership that actor acted through, when they had one
   # @param now [Time]
   # @return [Array<String>] the login whose membership ended
   # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or has a person
   # @raise [AccountGrants::Aggregate::LastAdmin] when it is the last admitted admin
-  def remove!(account, removed_by_id: nil, removed_by_user_id: nil, as_platform_admin: false, now: Time.current)
+  def remove!(account, removed_by_id: nil, removed_by_user_id: nil, as_platform_admin: false, acting_account_id: nil, now: Time.current)
     TenantUser.transaction do
       login = User.lock(User::CREDENTIALS_LOCK).find_by(id: account.user_id)
       raise AccountGrants::Aggregate::AccountGone, "only a live account can be removed" unless login
 
-      ActsAsTenant.with_tenant(@tenant) { AccountGrants::CommandHandler.new.remove_account(account, removed_by_id:, removed_by_user_id:, as_platform_admin:) }
+      ActsAsTenant.with_tenant(@tenant) { AccountGrants::CommandHandler.new.remove_account(account, removed_by_id:, removed_by_user_id:, as_platform_admin:, acting_account_id:) }
       retire(held { live.where(id: account.id, user_id: login.id) }, now) do
         close_login(login)
         drop_notifications_to(login)

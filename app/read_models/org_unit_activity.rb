@@ -37,9 +37,8 @@ class OrgUnitActivity < ApplicationRecord
   belongs_to :other_unit, class_name: "OrgUnit", optional: true
   belongs_to :person, optional: true
   belongs_to :actor, class_name: "Person", optional: true
-  # The membership of an actor with no person here; gone once it is forgotten.
-  belongs_to :actor_account, class_name: "TenantUser", foreign_key: :actor_user_id, primary_key: :user_id,
-                             optional: true
+  # The membership an actor with no person here acted through; gone once it is forgotten.
+  belongs_to :actor_account, class_name: "TenantUser", optional: true
 
   # Every event carries a correlation id; the event's own id stands in for one
   # recorded without.

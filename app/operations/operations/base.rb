@@ -739,11 +739,12 @@ class Operations::Base
   # membership here either.
   #
   # @param verb [Symbol] the field's verb, e.g. :added for added_by_id
-  # @return [Hash{Symbol => Object}] `{ <verb>_by_id: }`, or `{ <verb>_by_user_id:, as_platform_admin: }`
+  # @return [Hash{Symbol => Object}] `{ <verb>_by_id: }`, or `{ <verb>_by_user_id:, as_platform_admin:, acting_account_id: }`
   def acted_by(verb)
     return { "#{verb}_by_id": context.person.id } if context.person
 
-    { "#{verb}_by_user_id": context.user&.id, as_platform_admin: context.tenant_user.nil? }
+    { "#{verb}_by_user_id": context.user&.id, as_platform_admin: context.tenant_user.nil?,
+      acting_account_id: context.tenant_user&.id }
   end
 
   # Pundit policy check against the AuthorizationContext.

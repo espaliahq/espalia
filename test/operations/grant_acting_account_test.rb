@@ -88,6 +88,7 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
 
     assert_nil last_event.data[:added_by_id]
     assert_equal @admin_with_no_person.user_id, last_event.data[:added_by_user_id]
+    assert_equal @admin_with_no_person.id, last_event.data[:acting_account_id]
     assert_not last_event.data.key?(:as_platform_admin)
   end
 
@@ -145,6 +146,18 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
       @admin_with_no_person.update_columns(forgotten_at: Time.current)
 
       assert_equal [ Person::FORMER_MEMBER, HrisLeavingsConfirmation::PLATFORM_ADMIN ], editor_change_by
+    end
+
+    should "not name whoever the forgotten admin's login comes back as" do
+      call("OrgGraph::AddEditor", context: as_account(@admin_with_no_person), person_id: @member.person_id)
+      login = @admin_with_no_person.user
+      @admin_with_no_person.update_columns(user_id: nil, forgotten_at: Time.current)
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:tenant_user, tenant: @tenant, user: login, person: create(:person, tenant: @tenant, name: "Pat New"))
+      end
+
+      assert_equal [ Person::FORMER_MEMBER ], editor_change_by
+      assert_equal({ "Mo Member" => Person::FORMER_MEMBER }, added_by_names)
     end
   end
 end

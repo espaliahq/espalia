@@ -1009,7 +1009,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_053024) do
     t.string "plan_id"
     t.string "plan_change_id"
     t.string "cause_id"
-    t.uuid "actor_user_id"
+    t.uuid "actor_account_id"
     t.boolean "actor_as_platform_admin", default: false, null: false
     t.index ["tenant_id", "cause_id"], name: "index_org_unit_activities_on_tenant_id_and_cause_id"
     t.index ["tenant_id", "event_id", "unit_id"], name: "idx_on_tenant_id_event_id_unit_id_e1d30b18ce", unique: true
