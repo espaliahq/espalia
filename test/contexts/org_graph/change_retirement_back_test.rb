@@ -2376,7 +2376,24 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @admin.withdraw_structure(@payments, conversion: { crew => @squad }, effective_on: @retired_on + 1)
       end
 
-      assert_refused_whole "plan-apply", "Payments's structure was withdrawn on #{@retired_on + 1}, so date the change then or later"
+      assert_refused_whole "plan-apply", "Payments's structure was withdrawn since, so the retirement can't be changed back; change that back first"
+      assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+    end
+
+    should "name the later change, not a date, when the parent's structure stood withdrawn after the retirement (#784)" do
+      crew = SecureRandom.uuid_v7
+      as_tenant do
+        @admin.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @start)
+      end
+      retirement = retirement_cause(@checkout)
+      as_tenant do
+        @admin.withdraw_structure(@payments, conversion: { crew => @squad }, effective_on: @retired_on + 1)
+        @admin.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @today)
+      end
+
+      assert_refused_whole retirement, "Payments's structure changed since, so the retirement can't be changed back; change that back first"
       assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
     end
 

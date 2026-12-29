@@ -29,9 +29,10 @@ class OrgGraph::ChangeBackHandler
   WITHDREW_RESTORED = "This change withdrew a change to a unit that was restored on a later day, so it can't be " \
                       "changed back; make the change again instead"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
-  LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated].freeze
+  LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated TaxonomyDefined].freeze
   # A trial's reasons that name a rule or a date, not the change that stands in the way.
-  UNACTIONABLE = [ /, so date this then or later\z/, /\A.+ can't sit under .+\z/ ].freeze
+  DATED = /, so date (this|the change)\b.*\z/
+  UNACTIONABLE = [ DATED, /\A.+ can't sit under .+\z/ ].freeze
   # The rows a change back reads to choose what to invert.
   ACTIVITY = OrgGraph::Projections::UnitActivity::PROJECTION_NAME
   # Matched by exact class, so a bug that subclasses one still raises.
@@ -627,7 +628,7 @@ class OrgGraph::ChangeBackHandler
       raise reason unless reason.nil? || reason == LATER || UNACTIONABLE.any? { reason.match?(it) }
 
       raise later_shape_refusal(retirements, failing, entries) ||
-            (retyped_parent_refusal(retirements, entries) unless failing) || reason || same_change_refusal(failing)
+            (retyped_parent_refusal(retirements, entries) unless failing) || undated(reason) || same_change_refusal(failing)
     end
     # A failed statement has ended the page's snapshot; the feed retries it.
     raise if !@previewing || e.is_a?(ActiveRecord::ActiveRecordError) || e.is_a?(ProjectionVersion::Rebuilding)
@@ -652,6 +653,9 @@ class OrgGraph::ChangeBackHandler
     first = later.event_type == "UnitCreated" ? "move or retire #{unit_name(unit)} first" : "change that back first"
     "#{since(later, unit, owner, structure_id)}, so #{held} can't be changed back; #{first}"
   end
+
+  # A change back takes the original's own date, so a reason that asks for another one says only what stands in the way.
+  def undated(reason) = reason&.sub(DATED, ", so this can't be changed back")
 
   # A retirement recorded earlier but dated on or after the request's still stands in the way, and its refusal
   # says nothing of "since".
@@ -678,6 +682,7 @@ class OrgGraph::ChangeBackHandler
       structure_id && later.after&.dig("parent_id") == structure_id ? "#{name} joined #{owner} units since" : "#{name} moved since"
     when "UnitKindChanged" then "#{name}'s type changed since"
     when "UnitCreated" then owner ? "#{name} was added to #{owner} units since" : "#{name} was added since"
+    when "TaxonomyDefined" then later.after ? "#{name}'s structure changed since" : "#{name}'s structure was withdrawn since"
     else "#{name} changed since"
     end
   end
