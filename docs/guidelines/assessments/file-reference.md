@@ -171,8 +171,6 @@
 | `app/contexts/person_development/async_handlers/placement_suggester.rb` | Async handler on `EvidenceRecorded` / `EvidenceUpdated` that enqueues the job for human-authored feedback, self feedback included, when the tenant switch is on |
 | `app/views/evidence/placement_suggestions.rb` / `placement_suggestion_status.rb` | The block under an item in a conversation (rows, Accept, Dismiss…, Adjust, Suggest again) and the status line its responses write into |
 | `app/models/evidence/self_feedback_backfill.rb` / `lib/tasks/evidence_suggestions.rake` (`backfill_self`) | The manual backfill for self feedback recorded before it got suggestions: a dry run unless `CONFIRM=1`, paced `PER_MINUTE` |
-| `app/contexts/person_development/async_handlers/stranded_evidence_suggester.rb` | Async handler on `FrameworkVersionMigrated` that asks for suggestions on feedback an `archived` mapping left unplaced, twenty a minute |
-| `app/models/evidence/stranded_feedback_backfill.rb` / `lib/tasks/evidence_suggestions.rake` (`backfill_stranded`) | The manual backfill for feedback publishes stranded before the handler existed: a dry run unless `CONFIRM=1`, paced `PER_MINUTE` |
 | `app/controllers/evidence_placement_suggestions_controller.rb` | Accept / dismiss / suggest again → Turbo Stream replacing the block |
 | `app/models/evidence/placement_suggestion_rows.rb` | Loads the pending rows and their cell context for a set of hub items |
 | `lib/tasks/evidence_suggestions.rake` / `evidence_suggestions_eval.rb` | `evidence:suggestions:eval[slug]` — cell and valence match rates against `test/fixtures/files/evidence_suggestions/`, through the tenant's configured model |

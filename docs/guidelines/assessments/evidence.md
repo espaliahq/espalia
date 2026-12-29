@@ -428,17 +428,6 @@ Rules, all deliberate:
   for the next backfill. `TENANT=<slug>` narrows it. Each item is one run:
   one model call, more only when the provider rate-limits or fails and the
   job retries.
-- **A publish asks about what it stranded.** The async handler
-  `StrandedEvidenceSuggester` runs on `FrameworkVersionMigrated`, after the
-  publish commits, and asks `Evidence::SuggestPlacementsJob` about each item
-  an `archived` mapping stranded, twenty a minute across the publish. It
-  picks items as the self feedback backfill does (human-written, someone
-  not forgotten, no pending or decided suggestion, not yet answered), so
-  handling a publish twice asks once. Like `PlacementSuggester` it is never
-  a projection. `bin/rails evidence:suggestions:backfill_stranded`
-  (`Evidence::StrandedFeedbackBackfill`) covers items publishes stranded
-  before this handler existed, with the same dry run, `CONFIRM=1`, `TENANT`
-  and `PER_MINUTE`.
 - **The model can only answer with cells that exist.**
   `Evidence::PlacementPrompt` takes the recipient's role cells from
   `FrameworkCellOptions#expectation_map` at their level and one either side,

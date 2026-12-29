@@ -5,7 +5,7 @@ require_relative "../support/placement_suggestion_fixture"
 
 # Feedback a publish stranded by retiring the capability it was on, at both
 # viewports: the hub's Feedback to place row says where it was, and the
-# assessee places it again by accepting the suggestion the publish asked for.
+# assessee places it again by accepting a suggestion.
 class EvidenceStrandedSystemTest < ApplicationSystemTestCase
   include PlacementSuggestionFixture
 
