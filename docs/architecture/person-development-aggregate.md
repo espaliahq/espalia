@@ -153,7 +153,10 @@ Evidence and feedback:
       An archived mapping removes the link and leaves the item active and
       unplaced; the archived link names the retired cell, and the origin
       changes only at the next placement. The projection no longer
-      withdraws it.
+      withdraws it. An archived or split mapping also drops the retired
+      link from the aggregate, so the last-link guard counts live links
+      only, and closes the open suggestions on the retired capability in
+      both; deciding one is refused ("this suggestion was already closed").
     ← already_held marks a suggestion recorded from the table the release
       before wrote directly ([#539](https://github.com/espaliahq/espalia/issues/539)
       c3). status, decided_by_id (a person_id) and decided_at appear only

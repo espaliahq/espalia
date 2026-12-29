@@ -16,7 +16,7 @@
 # ([#590](https://github.com/espaliahq/espalia/issues/590)).
 class PersonDevelopment::Projections::EvidenceSuggestions
   PROJECTION_NAME = "person_development/evidence_suggestions"
-  CODE_VERSION = 2
+  CODE_VERSION = 3
 
   # @return [Array<Class>] event classes this projection handles
   def self.handled_events
@@ -124,19 +124,22 @@ class PersonDevelopment::Projections::EvidenceSuggestions
   # Moves suggestions on a retiring capability onto its survivor, so a
   # dismissal keeps blocking the cell it was about. Where the item already has
   # a suggestion at the survivor's cell, {PersonDevelopment::SuggestionCollision}
-  # picks what stays, as the aggregate does; two dismissals both stay. A suggestion on an archived
-  # or split capability is left as it is; accepting it is refused, as its cell
-  # is gone.
+  # picks what stays, as the aggregate does; two dismissals both stay. An open
+  # suggestion on an archived or split capability closes, as its cell is gone;
+  # a decided one stays as it is.
   def handle_framework_version_migrated(event)
     event.data[:mappings].each do |mapping|
       to_stable_id = mapping[:to_stable_id]
+      retiring = EvidencePlacementSuggestion.where(person_id: event.metadata[:person_id], framework_id: event.data[:framework_id],
+                                                   capability_stable_id: mapping[:from_stable_id])
+      if PersonDevelopment::Aggregate::RETIRING_MAPPINGS.include?(mapping[:mapping_type])
+        retiring.pending.update_all(status: "closed", updated_at: Time.current)
+        next
+      end
       next unless %w[same evolved].include?(mapping[:mapping_type])
       next if to_stable_id.nil? || to_stable_id == mapping[:from_stable_id]
 
-      EvidencePlacementSuggestion.where(person_id: event.metadata[:person_id], framework_id: event.data[:framework_id],
-                                        capability_stable_id: mapping[:from_stable_id]).find_each do |retiring|
-        rekey(retiring, to_stable_id)
-      end
+      retiring.find_each { rekey(it, to_stable_id) }
     end
   end
 

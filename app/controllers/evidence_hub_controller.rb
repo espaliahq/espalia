@@ -198,8 +198,7 @@ class EvidenceHubController < ApplicationController
       place_counts: { "mine" => about_you.size, "team" => about_you.size + placing[:counts][:team],
                       "org" => about_you.size + placing[:counts][:org] },
       scope_paths: scope_paths(conversations),
-      suggestion_counts: EvidencePlacementSuggestion.pending.where(evidence_id: (about_you + for_team).map(&:id))
-        .group(:evidence_id).count,
+      suggestion_counts: EvidencePlacementSuggestion.pending_counts((about_you + for_team).map(&:id)),
       retired: EvidenceItem.retired_capability_names(about_you + for_team)
     }
   end

@@ -27,6 +27,10 @@ class PersonDevelopment::Aggregate
 
   FREQUENCIES = %w[none some occasional consistent].freeze
   DECIDED_SUGGESTION_STATUSES = %w[accepted dismissed].freeze
+  # A suggestion that leaves the open set and never returns to it.
+  FINAL_SUGGESTION_STATUSES = (DECIDED_SUGGESTION_STATUSES + %w[closed]).freeze
+  # Mapping types that take a capability out of the framework, with its cells.
+  RETIRING_MAPPINGS = %w[archived split].freeze
   EVIDENCE_SOURCES = EvidenceItem::SOURCES
   EVIDENCE_TYPES = EvidenceItem::EVIDENCE_TYPES
   EVIDENCE_DIRECTIONS_BY_SOURCE = {
@@ -234,7 +238,7 @@ class PersonDevelopment::Aggregate
   attr_reader :current_cycle_id
 
   # @param suggestion_id [String]
-  # @return [String, nil] "pending", "accepted", "dismissed" or "superseded"; nil when none is recorded
+  # @return [String, nil] "pending", "accepted", "dismissed", "superseded" or "closed"; nil when none is recorded
   def suggestion_status(suggestion_id) = @suggestions.dig(suggestion_id.to_s, :status)
 
   # ── Placement suggestions ──
@@ -263,7 +267,7 @@ class PersonDevelopment::Aggregate
     by_cell = held.to_h { |id, s| [ s[:cell], id ] }
     storable = proposals.select do |proposal|
       id = by_cell[[ proposal[:capability_stable_id], proposal[:level_ordinal] ]]
-      id.nil? || !DECIDED_SUGGESTION_STATUSES.include?(held[id][:status])
+      id.nil? || !FINAL_SUGGESTION_STATUSES.include?(held[id][:status])
     end
     return 0 if pending.empty? && storable.empty?
 
@@ -1786,8 +1790,9 @@ class PersonDevelopment::Aggregate
     # with the survivor stable_id and fail the ever-linked / parent-cell
     # checks against the pre-migration id still held here.
     (event.data[:mappings] || []).each do |mapping|
-      if %w[archived split].include?(mapping[:mapping_type])
+      if RETIRING_MAPPINGS.include?(mapping[:mapping_type])
         drop_retired_links(mapping[:from_stable_id])
+        close_retired_suggestions(mapping[:from_stable_id])
         next
       end
       next unless %w[same evolved].include?(mapping[:mapping_type])
@@ -1821,6 +1826,10 @@ class PersonDevelopment::Aggregate
     @evidence.each_value do |evidence|
       evidence[:links] = evidence[:links].reject { |(cap, _ordinal), _valence| cap == stable_id }
     end
+  end
+
+  def close_retired_suggestions(stable_id)
+    @suggestions.each_value { it[:status] = "closed" if it[:cell].first == stable_id && it[:status] == "pending" }
   end
 
   # Mirrors CurrentAssessment#rekey_ratings cell by cell: a rated cell moves to
@@ -2116,7 +2125,7 @@ class PersonDevelopment::Aggregate
   on PersonDevelopment::Events::EvidencePlacementSuggested do |event|
     id = event.data[:suggestion_id]
     status = @suggestions.dig(id, :status)
-    next if DECIDED_SUGGESTION_STATUSES.include?(status)
+    next if FINAL_SUGGESTION_STATUSES.include?(status)
 
     recorded = event.data[:status] == "edited" ? "accepted" : event.data[:status] || "pending"
     accepted_first = @accepted_before_suggested.delete?(id)

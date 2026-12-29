@@ -155,6 +155,43 @@ class Operations::Assessments::EvidenceSuggestionOperationsTest < ActiveSupport:
     end
   end
 
+  context "a suggestion on a capability a publish retires" do
+    setup do
+      @stranded = record_peer_feedback(placed_on: @ownership)
+      ActsAsTenant.with_tenant(@tenant) do
+        @suggestion.update!(capability_stable_id: @collaboration.stable_id)
+        PersonDevelopment::Repository.new.with_person_development(@alex.id, @framework_id) do |agg|
+          agg.suggest_placements(@stranded.id, proposals: [ { capability_stable_id: @ownership.stable_id, level_ordinal: 4,
+                                                              valence: "demonstrated", confidence: "0.7", rationale: "Owned it." } ],
+                                 provider: "anthropic", model: "test-model", prompt_version: "v1", generated_at: "2026-11-24T10:00:00Z")
+        end
+        @retired = EvidencePlacementSuggestion.find_by!(evidence_id: @stranded.id)
+        PersonDevelopment::CommandHandler.new.migrate_framework_version(@alex.id, @framework_id, 1, 2,
+          [ { from_stable_id: @ownership.stable_id, to_stable_id: nil, mapping_type: "archived", requires_reassessment: false } ])
+      end
+    end
+
+    should "close, and refuse accepting or dismissing it in the words a closed suggestion uses" do
+      ActsAsTenant.with_tenant(@tenant) { assert_equal "closed", @retired.reload.status }
+      [ Operations::Assessments::AcceptEvidenceSuggestion, Operations::Assessments::DismissEvidenceSuggestion ].each do |op|
+        err = assert_raises(Operations::Base::ParameterError) { run_op(op, as: @morgan, suggestion_id: @retired.id) }
+        assert_equal "this suggestion was already closed", err.message
+      end
+      ActsAsTenant.with_tenant(@tenant) { assert_empty EvidenceLink.active.where(evidence_id: @stranded.id) }
+    end
+
+    should "leave the hub's count, the hub's rows and the list agreeing" do
+      listed = run_op(Operations::Assessments::EvidenceSuggestionsList, as: @morgan, assignment_id: @assignment.id)[:suggestions]
+      ActsAsTenant.with_tenant(@tenant) do
+        items = [ @item.reload, @stranded.reload ]
+        rows = Evidence::PlacementSuggestionRows.for(items)
+        assert_equal rows.transform_values { it[:suggestions].size }, EvidencePlacementSuggestion.pending_counts(items.map(&:id))
+        assert_equal [ @suggestion.id ], listed.map { it[:suggestion_id] }
+        assert_equal({ @item.id => 1 }, EvidencePlacementSuggestion.pending_counts(items.map(&:id)))
+      end
+    end
+  end
+
   context "EvidenceSuggestionsList" do
     should "list pending suggestions with names, confidence and provenance" do
       ActsAsTenant.with_tenant(@tenant) do
