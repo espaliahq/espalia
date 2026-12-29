@@ -90,7 +90,7 @@ class PersonDevelopment::RatingRekeyParityTest < ActiveSupport::TestCase
       migrated(mapping("retiring", "survivor")))
   end
 
-  should "keep a merged cell frozen mid-alignment where its rating stays under the retiring id (#606)" do
+  should "keep a merged cell frozen mid-alignment, and still let the alignment complete (#606)" do
     assert_parity(*start, self_rated("retiring", 3), self_rated("survivor", 3),
       event(E::AlignmentStarted, cycle_id: @cycle_id, started_by_id: "manager",
         cell_keys: [ [ @ids["retiring"], 3 ], [ @ids["survivor"], 3 ] ]),
@@ -100,6 +100,12 @@ class PersonDevelopment::RatingRekeyParityTest < ActiveSupport::TestCase
       load_aggregate.rate_self(@ids["retiring"], level_ordinal: 3, frequency: "some", cycle_id: @cycle_id)
     end
     assert_equal "Self and manager ratings are frozen during alignment", error.message
+
+    aggregate = load_aggregate
+    aggregate.align_assessment(@ids["survivor"], level_ordinal: 3, aligned_frequency: "some", cycle_id: @cycle_id, aligned_by_id: "manager")
+    assert_nothing_raised do
+      aggregate.complete_alignment(@cycle_id, completed_by_id: "manager", required_cell_keys: [ [ @ids["survivor"], 3 ] ])
+    end
   end
 
   should "let a reopened alignment agree the survivor's cell while the frozen retiring cell stays covered (#606)" do
