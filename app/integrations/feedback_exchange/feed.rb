@@ -46,18 +46,30 @@ class FeedbackExchange::Feed
 
   # @return [Page]
   def page
-    rows = eligible.order(:updated_at, :id).limit(@limit + 1).to_a
-    has_more = rows.size > @limit
-    rows = rows.first(@limit)
+    one_snapshot do
+      rows = eligible.order(:updated_at, :id).limit(@limit + 1).to_a
+      has_more = rows.size > @limit
+      rows = rows.first(@limit)
 
-    Page.new(
-      items: FeedbackExchange::Record.for(rows),
-      next_cursor: next_cursor(rows),
-      has_more: has_more
-    )
+      Page.new(
+        items: FeedbackExchange::Record.for(rows),
+        next_cursor: next_cursor(rows),
+        has_more: has_more
+      )
+    end
   end
 
   private
+
+  # A record's link comes from the item's origin and whether it is stranded,
+  # read in separate queries. A placement committing between them would pair a
+  # retired origin with a placed item. A transaction already open has its own
+  # isolation, which can't change.
+  def one_snapshot(&)
+    return yield if ActiveRecord::Base.connection.transaction_open?
+
+    ActiveRecord::Base.transaction(isolation: :repeatable_read, &)
+  end
 
   # The position after this page: the last row read, emitted or not, so rows the
   # peer will never see do not hold its cursor back. An empty page keeps the
