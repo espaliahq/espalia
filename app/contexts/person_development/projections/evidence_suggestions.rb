@@ -16,7 +16,7 @@
 # ([#590](https://github.com/espaliahq/espalia/issues/590)).
 class PersonDevelopment::Projections::EvidenceSuggestions
   PROJECTION_NAME = "person_development/evidence_suggestions"
-  CODE_VERSION = 1
+  CODE_VERSION = 2
 
   # @return [Array<Class>] event classes this projection handles
   def self.handled_events
@@ -124,7 +124,7 @@ class PersonDevelopment::Projections::EvidenceSuggestions
   # Moves suggestions on a retiring capability onto its survivor, so a
   # dismissal keeps blocking the cell it was about. Where the item already has
   # a suggestion at the survivor's cell, {PersonDevelopment::SuggestionCollision}
-  # picks the one that stays, as the aggregate does. A suggestion on an archived
+  # picks what stays, as the aggregate does; two dismissals both stay. A suggestion on an archived
   # or split capability is left as it is; accepting it is refused, as its cell
   # is gone.
   def handle_framework_version_migrated(event)
