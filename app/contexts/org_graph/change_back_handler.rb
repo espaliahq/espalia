@@ -676,7 +676,7 @@ class OrgGraph::ChangeBackHandler
     structure_id = failing&.subject == "structure" ? failing.unit_id : nil
     later = later_shapes(retirements, structure_id, entries)
     later = if structures_of
-              later.select { it.event_type == "TaxonomyDefined" && structures_of.start_with?("#{unit_name(unit_for(it.unit_id))}'s structure ") }
+              later.select { it.event_type == "TaxonomyDefined" && structures_of.start_with?("#{unit_name(unit_for(it.unit_id)).upcase_first}'s structure ") }
     else
               later.reject { it.event_type == "TaxonomyDefined" }
     end

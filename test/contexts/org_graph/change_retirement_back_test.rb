@@ -2424,6 +2424,23 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
     end
 
+    should "name the later change when the structure that stood withdrawn belongs to a unit named in lower case (#784)" do
+      crew = SecureRandom.uuid_v7
+      as_tenant do
+        @admin.rename_unit(@payments, "payments", effective_on: @start)
+        @admin.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @start)
+      end
+      retirement = retirement_cause(@checkout)
+      as_tenant do
+        @admin.withdraw_structure(@payments, conversion: { crew => @squad }, effective_on: @retired_on + 1)
+        @admin.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @today)
+      end
+
+      assert_refused_whole retirement, "payments's structure changed since, so the retirement can't be changed back; change that back first"
+    end
+
     should "change back a retirement whose request then withdrew the structure above it" do
       lab = create_unit("Lab", @tribe)
       declare_group(lab)
