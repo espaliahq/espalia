@@ -289,9 +289,23 @@ class User < ApplicationRecord
     end
   end
 
+  # The reset form's lookup. It queues the reset rather than sending it, so the
+  # request does the same work for an address with an account as without, and
+  # a failed enqueue answers as an unknown address does.
+  #
+  # @param attributes [Hash] the typed address
+  # @return [User] the account, or a new record carrying the lookup's errors
+  def self.send_reset_password_instructions(attributes = {})
+    recoverable = find_or_initialize_with_errors(reset_password_keys, attributes, :not_found)
+    Users::ResetPasswordInstructionsJob.perform_later(recoverable) if recoverable.persisted?
+    recoverable
+  rescue *ApplicationJob::ENQUEUE_ERRORS => e
+    Rails.logger.error("password reset not queued: #{e.class}")
+    recoverable
+  end
+
   # Sends nothing while the address is disputed. The reset form gives its usual
-  # answer, so it never says an account holds the address; the person learns
-  # why at sign-in, after a correct password.
+  # answer, so it never says an account holds the address.
   #
   # @return [String, nil] the raw token, nil when nothing was sent
   def send_reset_password_instructions
@@ -478,14 +492,6 @@ class User < ApplicationRecord
   private_class_method :google_email_verified?, :provision_from_person!, :link_provisioned
 
   private
-
-  # Queues Devise's mail, so a reset request for an address with an account
-  # takes about as long as one without. Inside a transaction the job waits for
-  # the commit, so it never runs ahead of the token it carries.
-  def send_devise_notification(notification, *args)
-    message = devise_mailer.send(notification, self, *args)
-    ActiveRecord.after_all_transactions_commit { message.deliver_later }
-  end
 
   def tenants_with_memberships
     Tenant.where(id: TenantUser.unscoped.where(user_id: id, forgotten_at: nil).select(:tenant_id)).to_a

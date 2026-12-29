@@ -7,7 +7,7 @@ require "test_helper"
 class AccountFormsAnswerAlikeTest < ActionDispatch::IntegrationTest
   include ActionMailer::TestHelper
 
-  setup { create(:user, email: "known@example.com", password: "right-password-1", password_confirmation: "right-password-1") }
+  setup { @known = create(:user, email: "known@example.com", password: "right-password-1", password_confirmation: "right-password-1") }
 
   context "a password reset request" do
     should "answer an address with an account and one without in the same way" do
@@ -27,32 +27,30 @@ class AccountFormsAnswerAlikeTest < ActionDispatch::IntegrationTest
       assert_equal known, request_reset("not an address")
     end
 
-    should "queue mail only for the address with an account" do
-      assert_no_enqueued_emails { request_reset("nobody@example.com") }
-      assert_enqueued_email_with Devise::Mailer, :reset_password_instructions, args: ->(args) { args.first == User.find_by(email: "known@example.com") } do
-        request_reset("known@example.com")
-      end
+    should "queue a reset only for the address with an account" do
+      assert_no_enqueued_jobs(only: Users::ResetPasswordInstructionsJob) { request_reset("nobody@example.com") }
+      assert_enqueued_with(job: Users::ResetPasswordInstructionsJob, args: [ @known ]) { request_reset("known@example.com") }
     end
 
-    should "queue mail whose link carries the token the account holds" do
+    should "make the token in the job, so none is queued, and mail a link that carries it" do
       request_reset("known@example.com")
-      perform_enqueued_jobs
 
+      assert_nil @known.reload.reset_password_token
+      assert_equal [ Users::ResetPasswordInstructionsJob ], enqueued_jobs.map { it[:job] }
+
+      perform_enqueued_jobs
       token = ActionMailer::Base.deliveries.last.body.encoded[/reset_password_token=([^"&\s]+)/, 1]
 
       assert token, "the mail carries no token"
-      assert_equal User.find_by(email: "known@example.com").reset_password_token,
-        Devise.token_generator.digest(User, :reset_password_token, token)
+      assert_equal @known.reload.reset_password_token, Devise.token_generator.digest(User, :reset_password_token, token)
     end
 
-    should "hold the mail until the transaction it was asked for in commits" do
-      User.transaction do
-        User.send_reset_password_instructions(email: "known@example.com")
-
-        assert_no_enqueued_emails
+    should "answer as for any address when the reset can't be queued" do
+      known = Users::ResetPasswordInstructionsJob.stub(:perform_later, ->(*) { raise ActiveJob::EnqueueError }) do
+        request_reset("known@example.com")
       end
 
-      assert_enqueued_emails 1
+      assert_equal request_reset("nobody@example.com"), known
     end
   end
 

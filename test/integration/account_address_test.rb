@@ -25,7 +25,7 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
     end
 
     should "send no reset for its address, and answer as for any other address" do
-      assert_no_emails { post user_password_path, params: { user: { email: "first@example.com" } } }
+      assert_no_emails { perform_enqueued_jobs { post user_password_path, params: { user: { email: "first@example.com" } } } }
 
       assert_redirected_to new_user_session_path
       assert_match(/If your email address exists/, flash[:notice])
