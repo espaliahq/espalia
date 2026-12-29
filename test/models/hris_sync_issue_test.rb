@@ -182,44 +182,6 @@ class HrisSyncIssueTest < ActiveSupport::TestCase
     end
   end
 
-  context "return_held" do
-    setup { @person = create(:person, tenant: @tenant) }
-
-    should "keep the day it was first seen while the HRIS sends a new return date, and list only the people not forgotten" do
-      other = create(:person, tenant: @tenant)
-      hold = ->(person, on, today) { HrisSyncIssue.record_return_held(person_id: person.id, provider: "hibob", hris_returned_on: on,
-                                                                      held_left_on: Date.new(2026, 11, 20), today:) }
-      hold.(@person, Date.new(2026, 11, 5), Date.new(2026, 11, 5))
-      hold.(@person, Date.new(2026, 11, 8), Date.new(2026, 11, 8))
-      hold.(other, Date.new(2026, 11, 8), Date.new(2026, 11, 8))
-      other.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
-
-      assert_equal [ [ Date.new(2026, 11, 8), Date.new(2026, 11, 20), Date.new(2026, 11, 5), Date.new(2026, 11, 8) ] ],
-        HrisSyncIssue.where(kind: "return_held", person_id: @person.id).pluck(:hris_returned_on, :held_left_on, :first_seen_on, :last_seen_on)
-      assert_equal [ @person ], HrisSyncIssue.held_return_rows.map(&:person)
-
-      HrisSyncIssue.clear_return_held(@person.id)
-      assert_equal [ other.id ], HrisSyncIssue.where(kind: "return_held").pluck(:person_id)
-    end
-
-    should "refuse a row naming no person, a unit or login, a leaving date of its own, a return no earlier than the leaving, or another kind" do
-      row = { tenant_id: @tenant.id, provider: "hibob", kind: "return_held", first_seen_on: Date.current, last_seen_on: Date.current,
-              person_id: @person.id, hris_returned_on: Date.new(2026, 11, 5), held_left_on: Date.new(2026, 11, 20) }
-      insert = ->(change) { HrisSyncIssue.transaction(requires_new: true) { HrisSyncIssue.insert!(row.merge(id: SecureRandom.uuid_v7, **change)) } }
-      changes = [ { person_id: nil }, { unit_id: SecureRandom.uuid_v7 }, { user_id: create(:user).id }, { hris_returned_on: nil },
-                  { held_left_on: nil }, { hris_left_on: Date.new(2026, 8, 15) }, { held_left_on: Date.new(2026, 11, 5) } ] +
-                %w[leaving_date_held unrecorded_person no_admin one_admin].map { { kind: it } }
-
-      changes.each do |change|
-        error = assert_raises(ActiveRecord::CheckViolation, change.inspect) { insert.(change) }
-        assert_match "hris_sync_issues_names_what_its_kind_needs", error.message
-      end
-      assert_difference -> { HrisSyncIssue.count } do
-        insert.({})
-      end
-    end
-  end
-
   context ".check_no_admin" do
     setup do
       @admin = create(:tenant_user, tenant: @tenant, role: :admin, person: create(:person, tenant: @tenant))

@@ -2,7 +2,6 @@
 
 require "test_helper"
 require Rails.root.join("db/migrate/20261222075258_allow_leaving_date_held_hris_sync_issues")
-require Rails.root.join("db/migrate/20261228175851_allow_return_held_hris_sync_issues")
 
 class AllowLeavingDateHeldHrisSyncIssuesTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
@@ -43,11 +42,8 @@ class AllowLeavingDateHeldHrisSyncIssuesTest < ActiveSupport::TestCase
 
   private
 
-  # The later migration rewrites the same constraint, so it steps back first.
   def migrate(direction)
-    steps = [ AllowLeavingDateHeldHrisSyncIssues, AllowReturnHeldHrisSyncIssues ]
-    steps.reverse! if direction == :down
-    ActiveRecord::Migration.suppress_messages { steps.each { it.new.migrate(direction) } }
+    ActiveRecord::Migration.suppress_messages { AllowLeavingDateHeldHrisSyncIssues.new.migrate(direction) }
     HrisSyncIssue.reset_column_information
   end
 end

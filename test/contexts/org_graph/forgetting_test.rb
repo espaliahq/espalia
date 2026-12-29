@@ -129,15 +129,6 @@ class OrgGraph::ForgettingTest < ActiveSupport::TestCase
       assert_empty HrisSyncIssue.unscoped.where(kind: "leaving_date_held").where(tenant: @tenant)
     end
 
-    should "leave no held return naming the person" do
-      HrisSyncIssue.record_return_held(person_id: @leaver.id, provider: "hibob", hris_returned_on: Date.new(2026, 8, 15),
-                                       held_left_on: Date.new(2026, 10, 1), today: Date.new(2026, 11, 1))
-
-      forgetting.forget_due(on: TODAY)
-
-      assert_empty HrisSyncIssue.unscoped.where(kind: "return_held").where(tenant: @tenant)
-    end
-
     should "leave no unwritten leaving naming the person" do
       HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
       HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ @leaver.id ], as_seen: HrisSyncIssue.leavings_held_seen)
