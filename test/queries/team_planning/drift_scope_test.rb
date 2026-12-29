@@ -233,6 +233,17 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
     assert_equal [ "Team-0", "Team-299" ], [ scope.name_of("team-0"), scope.name_of("team-299") ]
   end
 
+  should "keep a rename learned since the base though an older record of it is withdrawn later" do
+    @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("field", @engineering, "Field") ])
+    scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
+    renamed = change(:unit_renamed, 2, person_id: nil, unit_id: "field", before: { "name" => "Field" }, after: { "name" => "Field Ops" })
+    withdrawn = renamed.with(effective_on: Date.new(2026, 1, 3), event_id: SecureRandom.uuid, withdrawn: true)
+    out = change(:unit_moved, 5, person_id: nil, unit_id: "field", before: { "parent_id" => @engineering }, after: { "parent_id" => @sales })
+    scope.call([ renamed, withdrawn, out ], through: Date.new(2026, 1, 10))
+
+    assert_equal "Field Ops", scope.name_of("field")
+  end
+
   should "still cover a unit the plan covers today that was renamed outside before today and brought back" do
     @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("field", @engineering) ])
     scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })

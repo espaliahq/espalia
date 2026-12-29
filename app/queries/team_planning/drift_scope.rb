@@ -68,6 +68,7 @@ class TeamPlanning::DriftScope
     @names = names.merge(base.units.to_h { [ it.id, it.name ] })
     @children = @parents.each_with_object(Hash.new { |children, id| children[id] = Set.new }) { |(id, parent_id), children| children[parent_id] << id if parent_id }
     @left = {}
+    @renamed = Set.new
     @known = Set.new
     @settled = nil
   end
@@ -220,12 +221,16 @@ class TeamPlanning::DriftScope
   end
 
   def renamed(change)
-    @names[change.unit_id] = change.after&.dig("name") if change.kind == :unit_renamed
+    return unless change.kind == :unit_renamed
+
+    @renamed << change.unit_id
+    @names[change.unit_id] = change.after&.dig("name")
   end
 
-  # The base's names hold a rename the Org Graph has since withdrawn.
+  # The base's names hold a rename the Org Graph has since withdrawn; a rename
+  # walked since stands.
   def unrenamed(change)
-    return unless change.kind == :unit_renamed && @names[change.unit_id] == change.after&.dig("name")
+    return unless change.kind == :unit_renamed && !@renamed.include?(change.unit_id) && @names[change.unit_id] == change.after&.dig("name")
 
     @names[change.unit_id] = change.before&.dig("name")
   end
