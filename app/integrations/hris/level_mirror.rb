@@ -276,8 +276,20 @@ class Hris::LevelMirror
       writing_row { proposal.destroy! }
       counted
     else
-      writing_row { (proposal || HrisUnitParentProposal.new(unit_id: unit.id)).update!(parent_id: parent, first_seen_on: @today) }
+      writing_row { store_reading(unit, proposal, parent) }
     end
+  end
+
+  # A save of another account or a level's handback can delete the loaded
+  # proposal mid-run. The group holds the structure lock, so a handback is
+  # wholly before this or wholly after.
+  def store_reading(unit, proposal, parent)
+    reading = { parent_id: parent, first_seen_on: @today, updated_at: Time.current }
+    return if proposal && HrisUnitParentProposal.where(id: proposal.id).update_all(reading) == 1
+    return unless OrgTaxonomyLevel.exists?(id: unit.level_id, provider: @provider, provider_field: @plans.fetch(unit.level_id).level.provider_field)
+
+    HrisUnitParentProposal.insert({ id: SecureRandom.uuid_v7, tenant_id: ActsAsTenant.current_tenant.id, unit_id: unit.id, **reading },
+                                  unique_by: %i[tenant_id unit_id])
   end
 
   # A proposal waits for the very next sync's reading; a sync that read no
