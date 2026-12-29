@@ -591,17 +591,24 @@ It is refused:
   or by an HRIS, either of which means it can't come back; or directly;
 - while a unit the request moved would go back beneath a parent retired apart from it since, named;
 - while a unit the request moved has a type that may no longer sit beneath its old parent;
-- while the history holds anyone whose membership the request ended as not employed on any
-  day after it ended, even after a return, or whose record gives no date for their employment,
-  as bringing them back would cover those days. The
-  refusal says they aren't known to have been employed on every day since. That includes someone yet to start,
-  and someone who started later than the day after it ended. So if someone was placed in a unit ahead of their start, and it
-  was retired more than a day before their first day, the retirement can't be changed back;
+- while the history holds anyone whose membership the request ended, other than through a retirement,
+  as not employed on any day after it ended, even after a return, or whose record gives no date for their
+  employment, as bringing them back would cover those days. The refusal says they aren't known to have been
+  employed on every day since. That includes someone yet to start, and someone who started later than the day
+  after it ended;
 - while anyone is still a member of the retired unit, as a retirement that left a membership open would bring it back
   unchecked. Closing that membership, as the [stranded memberships task](../runbooks/org-graph-stranded-memberships.md)
   does, lifts the refusal. That task leaves open the membership of someone since forgotten, so a unit that held one
   can't have its retirement changed back;
 - while the history, the structure or the unit activity is rebuilt. The activity is what the change back reads to choose what to bring back, and mid-rebuild it holds only the rows replayed so far.
+
+A retirement whose member the history holds the same way, not employed on some day since, changes back
+without them ([#784](https://github.com/espaliahq/espalia/issues/784)). Their membership stays ended, and an
+admin can add them back. Before the button, the unit's activity names who will stay out, and says when the unit
+will come back empty; after it, the reinstatement says who it was brought back without. `UnitReinstated` carries
+their person ids as `left_out_ids`, and `returned_none` when no member it lost came back. A forgotten person
+reads as a former member. The page and the write read the same absences; the write reads them again under its
+locks, so someone who left after the page loaded stays out too.
 
 No part of the retirement can be changed back alone. Nor can any other change the same
 request made to the retired unit, such as renaming it before it retired. Those come back only
