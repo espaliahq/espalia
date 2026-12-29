@@ -66,6 +66,14 @@ class RequestTraceTest < ActiveSupport::TestCase
     assert_no_match(%r{/done}, lines.join)
   end
 
+  should "finish a request whose app raised, so it is not carried into the next click" do
+    raising = RequestTrace.new(->(_env) { raise NoMethodError, "boom" })
+    assert_raises(NoMethodError) { raising.call(rack_env("GET", "/broken")) }
+    RequestTrace.arm!
+
+    assert_empty RequestTrace.marks
+  end
+
   should "show a request that has not finished as started only" do
     marks = RequestTrace.describe([ entry(seq: 1, verb: "GET", started_at: 5) ])
     assert_equal [ [ 5, "request 1 started: GET (not routed)" ] ], marks
