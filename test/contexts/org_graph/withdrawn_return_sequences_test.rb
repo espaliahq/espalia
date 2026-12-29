@@ -79,33 +79,42 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     end
   end
 
-  should "let a leaving that withdrew a sync's return dated before its leaving be corrected, as that leaving binds nothing" do
-    start_sequence
-    [ [ :leave, -90 ], [ :return, -60 ] ].each { assert attempt(it), it.inspect }
-    in_tenant do
-      OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@person.id, @unit, provider: "espalia", effective_on: day(-50).iso8601, allocation: 1)
-      append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601)
+  context "with a sync's return today that cancelled a leaving ahead, while they belong to a unit" do
+    setup do
+      start_sequence
+      [ [ :leave, -90 ], [ :return, -60 ] ].each { assert attempt(it), it.inspect }
+      in_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@person.id, @unit, provider: "espalia", effective_on: day(-50).iso8601, allocation: 1)
+        append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601)
+      end
+      assert attempt([ :sync_return, 0 ])
     end
-    assert attempt([ :sync_return, 0 ])
-    assert attempt([ :retire, -5 ])
-    assert attempt([ :leave, -30 ])
 
-    assert attempt([ :leave, -25 ])
-    assert_equal day(-25), person.left_on
-  end
+    should "refuse a leaving before that return, so a change-back can't carry a unit's end to the leaving it cancelled" do
+      assert attempt([ :retire, -5 ])
 
-  should "let a correction move the end a change-back gave a leaving that withdrew a sync's return dated before its leaving" do
-    start_sequence
-    [ [ :leave, -90 ], [ :return, -60 ] ].each { assert attempt(it), it.inspect }
-    in_tenant do
-      OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@person.id, @unit, provider: "espalia", effective_on: day(-50).iso8601, allocation: 1)
-      append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601)
+      assert_refused_before_cancelling_return
+      assert_not attempt([ :return, -10 ])
+      assert attempt([ :change_back, nil ])
+      assert_not person.left?
+      assert_equal history_absences, person.times_away
     end
-    [ [ :sync_return, 0 ], [ :retire, -5 ], [ :leave, -30 ] ].each { assert attempt(it), it.inspect }
-    assert attempt([ :change_back, nil ])
 
-    assert attempt([ :leave, -25 ])
-    assert_equal [ day(-25), day(-25).iso8601 ], [ person.left_on, ends[@unit] ]
+    should "refuse a leaving before that return, so a retired unit's end can't outlast the leaving" do
+      assert attempt([ :retire, -5 ])
+
+      assert_refused_before_cancelling_return
+      assert_equal day(-5).iso8601, ends[@unit]
+    end
+
+    should "refuse a leaving before that return, so no correction brings it back with an absence nobody recorded" do
+      assert_refused_before_cancelling_return
+
+      assert attempt([ :leave, 0 ])
+      assert_equal day(0), person.left_on
+      assert_equal [ [ day(-90), day(-60) ] ], history_absences
+      assert_equal history_absences, person.times_away
+    end
   end
 
   should "hold a sync's backdated leaving to the return the sync recorded, their only one, so it withdraws nothing" do
@@ -128,8 +137,8 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
 
     assert_not attempt([ :leave, -250 ])
     assert_not person.left?
-    assert attempt([ :leave, -30 ])
-    assert_equal day(-30), person.left_on
+    assert attempt([ :leave, 0 ])
+    assert_equal day(0), person.left_on
   end
 
   context "with a leaving still ahead that a stream written before leavings waited holds" do
@@ -147,14 +156,6 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       assert_equal history_absences, person.times_away
       assert_equal day(-90), person.return_followed
       assert_not person.start_correctable?, "History still holds the absence before the return on #{day(-60)}"
-    end
-
-    should "let a leaving be marked back to the return before it, as History holds them employed since" do
-      assert attempt([ :sync_return, 0 ])
-
-      assert attempt([ :leave, -30 ])
-      assert_equal day(-30), person.left_on
-      assert_equal history_absences, person.times_away
     end
 
     should "date a sync's leaving today on the day it sends, not on the leaving it cancelled" do
@@ -406,6 +407,14 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   end
 
   # @return [Boolean] whether the command was accepted
+  def assert_refused_before_cancelling_return
+    error = assert_raises(RuntimeError) { in_tenant { handler.mark_left(@person.id, effective_on: day(-30)) } }
+
+    assert_match(/Their return on #{day(0).iso8601} cancelled the leaving recorded for #{day(20).iso8601}, so the earliest leaving date is #{day(0).iso8601}/,
+                 error.message)
+    assert_not person.left?
+  end
+
   def attempt((name, offset))
     in_tenant do
       case name

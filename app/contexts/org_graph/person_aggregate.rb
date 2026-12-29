@@ -1350,6 +1350,15 @@ class OrgGraph::PersonAggregate
     raise "A person can't leave before they start" if before_start?(left_on)
   end
 
+  # A return dated before the leaving it followed cancelled that leaving, and
+  # no leaving before it may withdraw it (#1169), so the return is the earliest leaving date.
+  def cancelled_leaving_floor
+    return unless since_return? && before_its_leaving?(@returns.last)
+
+    [ returned_on, "Their return on #{returned_on.iso8601} cancelled the leaving recorded for #{leaving_followed.iso8601}, " \
+                   "so the earliest leaving date is #{returned_on.iso8601}" ]
+  end
+
   # The start, a withdrawn return's leaving, the latest return and the
   # caller's own floors, each a date and the refusal naming it. A leaving the
   # day before a return replaces it, unless the leaving that return followed is later.
@@ -1361,7 +1370,7 @@ class OrgGraph::PersonAggregate
       [ back - 1, "They returned on #{back.iso8601}, so the earliest leaving date is #{(back - 1).iso8601}" ]
     end
     others = [ withdrawn_floor && [ withdrawn_floor, "They left on #{withdrawn_floor.iso8601} before the return this leaving replaced, the earliest leaving date" ],
-               return_floor, *floors ].compact
+               return_floor, cancelled_leaving_floor, *floors ].compact
     [ start_leaving_floor(left_on, others), restore_leaving_floor(left_on, others), *others ].compact
   end
 
