@@ -622,6 +622,20 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       end
     end
 
+    should "read a withdrawn withdrawal built through commands as History holds it, and settle it on its latest step's day" do
+      removal = owner_removal_in_request
+      change_back(removal)
+      change_back(inverse_of(removal), effective_on: "2026-03-01")
+      change_back_group(new_cause { change_back_group("request-1") })
+      unowned_from = as_tenant { OrgFactPeriod.current.where(subject_id: @payments, fact: "owner", value: nil).sole.effective_from }
+      entry = as_tenant { OrgUnitActivity.find_by!(event_id: removal.event_id) }
+
+      assert_equal Date.new(2026, 3, 2), unowned_from
+      assert_equal [ unowned_from - 1 ] * 2, as_tenant { [ entry.in_force_from, entry.in_force_again_from ] }
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-02-01") }
+      assert_history_rebuilds_as_live
+    end
+
     should "refuse a named day on an owner chain four withdrawals deep" do
       removal = owner_removal_in_request
       change_back(removal)

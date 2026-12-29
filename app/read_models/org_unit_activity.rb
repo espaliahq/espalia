@@ -169,7 +169,7 @@ class OrgUnitActivity < ApplicationRecord
   # change back on its target's own day withdraws the target and every change back traced to it, and any
   # other step puts its value on the day history dates it. Each day is given as its step's own day.
   def in_force_days
-    @in_force_days ||= [ [ self, true ], *traced_steps ].sort_by { it.first.position }.then do |steps|
+    @in_force_days ||= standing_steps.then do |steps|
       steps.each_with_object([]) do |(step, value), points|
         on = step.effective_on
         dated = DATED_NEXT_DAY.include?(step.event_type) ? on + 1 : on
@@ -183,6 +183,27 @@ class OrgUnitActivity < ApplicationRecord
     end
   end
   private :in_force_days
+
+  # History folds an owner or a membership again from the steps that stand once a withdrawal in its chain is
+  # itself withdrawn, since stepping can't bring back what the first withdrawal took.
+  def standing_steps
+    steps = [ [ self, true ], *traced_steps ].sort_by { it.first.position }
+    return steps unless REFOLDED.include?(event_type) && withdrawal_withdrawn?(steps)
+
+    withdrawn = OrgGraph::Withdrawal.withdrawn(steps.map { |(step)| [ step.event_id, step.effective_on.to_s, step.changes_back_id ] })
+    steps.reject { |(step)| withdrawn.include?(step.event_id) }
+  end
+  private :standing_steps
+
+  def withdrawal_withdrawn?(steps)
+    by_id = steps.to_h { |(step)| [ step.event_id, step ] }
+    withdraws = ->(step) { step && !step.equal?(self) && traced_dates[step.changes_back_id] == step.effective_on }
+    steps.any? { |(step)| withdraws.(step) && withdraws.(by_id[step.changes_back_id]) }
+  end
+  private :withdrawal_withdrawn?
+
+  REFOLDED = OrgGraph::Projections::History::REFOLDED.map { it.name.demodulize }.freeze
+  private_constant :REFOLDED
 
   # Whether a step is the target or a change back traced to it, however many steps on.
   def traced_from?(event_id, target_id)

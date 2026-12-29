@@ -890,8 +890,10 @@ class OrgGraph::ChangeBackHandler
     %w[UnitMoved UnitKindChanged].include?(entry.event_type) && named_day.to_date == entry.effective_on
   end
 
+  # A chain with a withdrawn withdrawal takes only its latest step's own day, which ensure_on_or_after_brought_back! holds.
   def ensure_on_or_after_restorations!(entries, effective_on)
     restored = entries.select { it.redone? && it.in_force_again_from && !withdrawn_on_own_day?(it, effective_on) }
+                      .reject { withdrawal_withdrawn_in_chain?(it) }
                       .max_by { counted_again_from(it) }
     return unless restored && effective_on.to_date < counted_again_from(restored)
 
