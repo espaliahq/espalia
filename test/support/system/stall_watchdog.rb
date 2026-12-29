@@ -10,7 +10,7 @@ class StallWatchdog
   # Above the worst a failing test can take on the suite's own timeouts (three
   # 120s browser retries in setup, then a screenshot and a reset in teardown),
   # so only a test that will not end reaches it. SYSTEM_TEST_STALL_SECONDS
-  # overrides it.
+  # overrides it; 0 or less turns the watchdog off, e.g. to sit at a breakpoint.
   LIMIT = Float(ENV.fetch("SYSTEM_TEST_STALL_SECONDS", 1200))
 
   # Stops counting while the machine sleeps; macOS's CLOCK_MONOTONIC does not.
@@ -69,7 +69,7 @@ class StallWatchdog
 
   # @return [StallWatchdog] self
   def start
-    @watcher = Thread.new { end_run if stalled? }
+    @watcher = Thread.new { end_run if stalled? } if @limit.positive?
     self
   end
 

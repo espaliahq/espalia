@@ -31,6 +31,15 @@ class StallWatchdogTest < ActiveSupport::TestCase
     assert @exits.pop(timeout: 2)
   end
 
+  should "watch nothing when the limit is zero or less" do
+    out = StringIO.new
+    [ 0, -1 ].each { watchdog("SomeSystemTest#test_debugged", limit: it, out:).start }
+    sleep 0.1
+
+    assert_empty out.string
+    assert_empty @exits
+  end
+
   should "stay silent for a test that finishes inside the limit" do
     out = StringIO.new
     watchdog("SomeSystemTest#test_fast", limit: 0.2, out:).start.stop

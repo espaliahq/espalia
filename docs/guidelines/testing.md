@@ -821,7 +821,7 @@ a layout that keeps flipping both still fail.
 - A parallel worker sends TERM to the run's parent process before it exits, since the parent would otherwise wait for it for good. That run ends with no summary: the watchdog's report is what names the test.
 - CI's whole system job takes about four minutes. A failing test can take about 10 on the suite's own browser timeouts, so the limit sits above that and only a test that will not end reaches it. Don't lower the default to catch a slow test.
 - It counts only time the machine is awake, so a laptop that sleeps mid-run doesn't end it.
-- Set `SYSTEM_TEST_STALL_SECONDS` to change the limit for one run, e.g. a lower one while you hunt a stall.
+- Set `SYSTEM_TEST_STALL_SECONDS` to change the limit for one run, e.g. a lower one while you hunt a stall. Set it to `0` to turn the watchdog off, as you must before you sit at a `debugger` breakpoint for long.
 
 ## A Test That Fails Only in the Full Run May Only Pass When Fast
 
