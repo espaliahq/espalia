@@ -46,6 +46,17 @@ class NotificationsSystemTest < ApplicationSystemTestCase
     assert_no_selector "turbo-frame#notification-bell span", text: /\d/
   end
 
+  context "a notification that arrives while a page is open" do
+    should "show on the bell without a reload at desktop width" do
+      assert_bell_updates_live
+    end
+
+    should "show on the bell without a reload at mobile width" do
+      resize_page_to(*MOBILE_SIZE)
+      assert_bell_updates_live
+    end
+  end
+
   context "a notification with no target" do
     setup do
       other = create(:tenant, name: "Elsewhere")
@@ -200,5 +211,17 @@ class NotificationsSystemTest < ApplicationSystemTestCase
     )
     assert_operator rect["left"], :>=, 0, "panel clipped off the left viewport edge"
     assert_operator rect["right"], :<=, 375, "panel clipped off the right viewport edge"
+  end
+
+  private
+
+  def assert_bell_updates_live
+    visit root_path
+    assert_selector "turbo-cable-stream-source[channel='Live::NotificationsChannel'][connected]", visible: :all
+    assert_no_selector "turbo-frame#notification-bell span", text: /\d/
+
+    notify!(title: "Peer feedback")
+
+    assert_selector "turbo-frame#notification-bell span", text: "1"
   end
 end
