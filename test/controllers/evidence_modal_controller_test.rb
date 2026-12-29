@@ -268,6 +268,18 @@ class EvidenceModalControllerTest < ActionDispatch::IntegrationTest
       assert_select "form", count: 0
     end
 
+    should "give a request about a forgotten person only the closed reason, whatever its row says" do
+      request_id = make_request!(requested_by: @author, requestee: @manager)
+      ActsAsTenant.with_tenant(@tenant) do
+        EvidenceRequest.find(request_id).update_columns(status: "declined")
+        @author.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+      end
+      sign_in @manager_user
+      get evidence_modal_path(mode: "respond", request_id: request_id, return_to: "hub")
+      assert_select "[data-testid='evidence-modal-refusal']", text: /It was closed\./
+      assert_no_match(/declined/, response.body)
+    end
+
     should "give someone other than the requestee the policy's refusal, not the request's status" do
       request_id = make_request!(requested_by: @author, requestee: @manager)
       ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.find(request_id).update_columns(status: "cancelled") }

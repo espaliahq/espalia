@@ -23,11 +23,21 @@ class Views::Evidence::ModalRefusal < Views::Base
           render Components::Kit::Button.new(variant: :ghost, icon: true, aria_label: "Close",
                                              data: { action: "modal#close" }) { "×" }
         end
-        p(class: "text-sm text-muted") { REASONS.fetch(@request.status, REASONS["closed"]) }
+        p(class: "text-sm text-muted") { reason }
         div(class: "flex justify-end pt-4") do
           render Components::Kit::Button.new(variant: :outline, touch: true, data: { action: "modal#close" }) { "Close" }
         end
       end
     end
+  end
+
+  private
+
+  # Forgetting a person closes their requests whatever each row says, so
+  # nothing more of what happened to one is told.
+  def reason
+    return REASONS["closed"] if @request.assessee&.forgotten?
+
+    REASONS.fetch(@request.status, REASONS["closed"])
   end
 end
