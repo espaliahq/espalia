@@ -106,6 +106,9 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_no_page_writes { get tenant_user_path(@member_tu) }
 
         assert_response :success
+        assert_includes response.body, "signs in with has left, so it can&#39;t sign in here"
+        assert_select "button[disabled]", text: "Promote to admin"
+        assert_includes response.body, "Link this account to a person here to make it an admin."
         assert_select "button", text: "Remove account"
         assert_not_includes response.body, "Gone Already"
         assert_nil @member_tu.reload.person_id

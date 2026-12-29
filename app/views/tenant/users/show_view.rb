@@ -127,6 +127,8 @@ class Views::Tenant::Users::ShowView < Views::Base
     waiting: TenantUser::NO_PERSON_YET,
     refused: "This account stood for someone who has left, so it can't sign in here. " \
              "Link it to someone here to let it back in.",
+    left_address: "The person whose email this account signs in with has left, so it can't sign in here. " \
+                  "Link it to someone here to let it back in.",
     ended: "This account stood for someone who was forgotten, so it can't be linked to anyone."
   }.freeze
 
@@ -200,7 +202,7 @@ class Views::Tenant::Users::ShowView < Views::Base
   end
 
   def refused?
-    %i[refused ended].include?(@no_person)
+    %i[refused left_address ended].include?(@no_person)
   end
 
   def assignment_form_section

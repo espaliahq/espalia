@@ -57,7 +57,7 @@ class LinkAccountSystemTest < ApplicationSystemTestCase
       assert @account.reload.member?
     end
 
-    should "let an admin open an account whose email names a leaver, and refuse to promote it, at #{width} width" do
+    should "let an admin open an account whose email names a leaver, and see why it can't sign in, at #{width} width" do
       other = ActsAsTenant.with_tenant(@tenant) do
         create(:person, tenant: @tenant, email: "left.us@example.com", status: "inactive")
         FactoryBot.create(:tenant_user, tenant: @tenant, person: nil, user: FactoryBot.create(:user, email: "left.us@example.com"))
@@ -67,16 +67,13 @@ class LinkAccountSystemTest < ApplicationSystemTestCase
       visit tenant_user_path(other)
 
       assert_current_path tenant_user_path(other)
-      assert_text "This account has no person here yet"
+      assert_text "The person whose email this account signs in with has left, so it can't sign in here."
+      assert_button "Promote to admin", disabled: true
+      assert_text "Link this account to a person here to make it an admin."
       assert_button "Link account"
       assert_button "Remove account"
       screenshot("link_account_leaver_address_#{width}")
-
-      click_on "Promote to admin"
-
-      assert_text "Link this account to a person here to make it an admin."
-      assert other.reload.member?
-      assert_nil other.person_id
+      assert_nil other.reload.person_id
     end
 
     should "let an admin open a mistyped invite's page and remove it, at #{width} width" do
