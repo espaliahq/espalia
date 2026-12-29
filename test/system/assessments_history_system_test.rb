@@ -3,9 +3,6 @@
 require "application_system_test_case"
 
 class AssessmentsHistorySystemTest < ApplicationSystemTestCase
-  DESKTOP_SIZE = [ 1400, 900 ].freeze
-  MOBILE_SIZE  = [ 375, 812 ].freeze
-
   setup do
     @tenant = FactoryBot.create(:tenant)
     @user = FactoryBot.create(:user, password: "password123")
@@ -62,7 +59,7 @@ class AssessmentsHistorySystemTest < ApplicationSystemTestCase
 
   [ [ "desktop", DESKTOP_SIZE ], [ "phone", MOBILE_SIZE ] ].each do |label, size|
     context "on a #{label}" do
-      setup { page.driver.browser.manage.window.resize_to(*size) }
+      setup { resize_page_to(*size) }
 
       should "add one history entry when the assessment opens, and show it again on Back from the next page" do
         open_assessment_by_link
