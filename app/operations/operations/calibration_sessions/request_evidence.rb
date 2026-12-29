@@ -82,7 +82,7 @@ class Operations::CalibrationSessions::RequestEvidence < Operations::Base
           requested_by_id: context.person.id
         )
       end
-    rescue PersonDevelopment::Aggregate::CommandError, RuntimeError => e
+    rescue PersonDevelopment::Aggregate::CommandError, DomainRefusal => e
       # Aggregate refusals (a duplicate pending ask on the cell, session
       # lifecycle changes mid-request) are client-state problems — invalid
       # params (-32602 / flash), never a 500/-32603.

@@ -58,7 +58,7 @@ class Operations::Frameworks::ArchiveCategoryTest < ActiveSupport::TestCase
 
     should "refuse to archive a category that still holds active capabilities" do
       ActsAsTenant.with_tenant(@tenant) do
-        error = assert_raises(RuntimeError) do
+        error = assert_raises(Operations::Base::ParameterError) do
           Operations::Frameworks::ArchiveCategory.call(
             context: @admin_ctx, params: { framework_id: @framework_id, category_id: @full_cat }
           )

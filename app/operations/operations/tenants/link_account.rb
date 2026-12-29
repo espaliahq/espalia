@@ -46,6 +46,8 @@ class Operations::Tenants::LinkAccount < Operations::Base
 
     account.link_to!(person, match: :admin, **acted_by(:linked))
     { account_id: account.id, person_id: person.id }
+  rescue AccountGrants::Aggregate::TieChanged => e
+    raise TemporaryError, REFUSALS.fetch(e.class)
   rescue *REFUSALS.keys => e
     raise ParameterError, REFUSALS.fetch(e.class)
   end

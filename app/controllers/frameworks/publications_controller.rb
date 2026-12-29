@@ -45,7 +45,7 @@ class Frameworks::PublicationsController < ApplicationController
     redirect_to edit_framework_path(@framework.framework_id),
                 notice: "Publishing v#{result[:draft_version]} in the background — " \
                         "you'll be notified when it's live."
-  rescue RuntimeError => e
+  rescue RuntimeError, Operations::Base::ParameterError => e
     # The operation's refusals are authored for the user; the review page is
     # where they can act on any of them.
     redirect_to new_framework_publication_path(@framework.framework_id), alert: e.message

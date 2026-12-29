@@ -29,6 +29,6 @@ module Operations::Tenants::PlanningInputWrites
   rescue TenantPlanningInputs::Refused => e
     raise Operations::Base::ParameterError, e.message
   rescue ActiveRecord::RecordNotUnique
-    raise Operations::Base::ParameterError, "Someone else set it at the same moment; try again"
+    raise Operations::Base::TemporaryError, "Someone else set it at the same moment; try again"
   end
 end
