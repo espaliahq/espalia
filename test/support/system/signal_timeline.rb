@@ -15,8 +15,12 @@ class SignalTimeline
   # @param clock [#call] returns the time in ms
   # @param watching [Boolean] whether the page watches for the signal text;
   #   it can't for a selector or a removal
-  def initialize(read_page_events, page_offset: nil, clock: SignalTimeline.method(:now), watching: true)
+  # @param read_server_events [#call] returns the app server's [ms, event]
+  #   pairs, already on Ruby's clock
+  def initialize(read_page_events, page_offset: nil, clock: SignalTimeline.method(:now), watching: true,
+                 read_server_events: -> { [] })
     @read_page_events = read_page_events
+    @read_server_events = read_server_events
     @watching = watching
     @page_offset = page_offset
     @clock = clock
@@ -42,10 +46,12 @@ class SignalTimeline
   # @return [String]
   def report
     page_events = @read_page_events.call
+    ruby_marks = @marks + server_marks
+    origin = @marks.first&.first
     lines = if @page_offset
-              ordered(@marks + page_marks(page_events))
+              ordered(ruby_marks + page_marks(page_events), origin)
     else
-              ordered(@marks) + [ "  page events, on the page's own clock:" ] + ordered(page_marks(page_events))
+              ordered(ruby_marks, origin) + [ "  page events, on the page's own clock:" ] + ordered(page_marks(page_events))
     end
     lines << "  (no page events: the page fully reloaded after the click)" if page_events.nil?
     lines << "  (no page events: the page could not be read)" if page_events == :unavailable
@@ -56,9 +62,17 @@ class SignalTimeline
   private
 
   # Ties keep the order each side recorded them in; sort_by alone is unstable.
-  def ordered(events)
-    start = events.map(&:first).min
+  # Times count from origin, the click, so a request already running shows
+  # as negative; with no origin, from the earliest event.
+  def ordered(events, origin = nil)
+    start = origin || events.map(&:first).min
     events.each_with_index.sort_by { |(at, _), i| [ at, i ] }.map { |(at, what), _| format("  %+7dms %s", at - start, what) }
+  end
+
+  def server_marks
+    Array(@read_server_events.call)
+  rescue StandardError
+    []
   end
 
   def page_marks(page_events)

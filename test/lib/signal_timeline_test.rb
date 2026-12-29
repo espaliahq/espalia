@@ -36,6 +36,21 @@ class SignalTimelineTest < ActiveSupport::TestCase
     REPORT
   end
 
+  should "count from the click, so a request already running shows before it" do
+    times = [ 1000, 1010 ]
+    server = -> { [ [ 800, "request 1 started: GET frames#show" ] ] }
+    timeline = SignalTimeline.new(-> { [] }, page_offset: 0, clock: -> { times.shift }, read_server_events: server)
+    timeline.mark("click")
+    timeline.mark("probe 1 started")
+
+    assert_equal <<~REPORT.chomp, timeline.report
+      signal timeline (page times on the test clock):
+           -200ms request 1 started: GET frames#show
+             +0ms click
+            +10ms probe 1 started
+    REPORT
+  end
+
   should "say so when it watched for no signal" do
     assert_match(/signal not watched/, SignalTimeline.new(-> { [] }, watching: false).report)
     assert_no_match(/signal not watched/, SignalTimeline.new(-> { [] }).report)
