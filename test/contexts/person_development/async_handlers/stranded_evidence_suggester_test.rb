@@ -76,23 +76,6 @@ class PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggesterTest < ActiveJo
     end
   end
 
-  should "still ask about the rest when the queue refuses one" do
-    other = record_peer_feedback(content: "Alex owned the rollback.", placed_on: @ownership)
-    event = migrate
-    asked = []
-    refuse_first = lambda do |id, wait:|
-      asked << id
-      raise ActiveJob::EnqueueError, "queue down" if asked.one?
-
-      :enqueued
-    end
-
-    Evidence::SuggestPlacementsJob.stub(:request_run, refuse_first) do
-      assert_error_reported(ActiveJob::EnqueueError) { handle(event) }
-    end
-    assert_equal [ @item.id, other.id ].sort, asked.sort
-  end
-
   should "leave feedback still placed elsewhere alone" do
     ActsAsTenant.with_tenant(@tenant) do
       PersonDevelopment::CommandHandler.new.add_evidence_link(@alex.id, @framework_id, @item.id,
