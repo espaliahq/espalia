@@ -26,6 +26,7 @@ require_relative "support/paused_run"
 require_relative "support/undated_seat"
 require_relative "support/test_database_autovacuum"
 require_relative "support/schema_step_back"
+require_relative "support/with_routing_keeps_devise"
 
 paused_run = PausedRun.new
 Minitest.after_run { paused_run.report }
