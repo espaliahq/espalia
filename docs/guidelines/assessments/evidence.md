@@ -637,7 +637,10 @@ Rules, all deliberate:
   Edit, and the withdrawal leaves every active reader, closed cycles' reports
   included. Only the
   subject counts: a forgotten author's feedback about someone here can still
-  be placed ([#609](https://github.com/espaliahq/espalia/issues/609)).
+  be placed ([#609](https://github.com/espaliahq/espalia/issues/609)). The
+  forgotten person can't place, decide or write anything more themselves:
+  every command names its writer, who is refused once forgotten
+  ([#787](https://github.com/espaliahq/espalia/issues/787)).
 - **A modal save is one transaction.** `EvidenceDiffSubmit` runs every command
   a save needs (a response or a text edit, then each link added, removed or
   reclassified, and each staged suggestion accepted or dismissed) in one

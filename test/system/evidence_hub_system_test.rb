@@ -336,6 +336,34 @@ class EvidenceHubSystemTest < ApplicationSystemTestCase
     end
   end
 
+  { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |width, size|
+    should "refuse a request cancelled after the page loaded, before anything is typed, on #{width}" do
+      resize_page_to(*size)
+      request_id = make_request!
+      sign_in_as(@peer_user)
+      visit evidence_hub_path
+      assert_text "Rep asked you for feedback"
+      ActsAsTenant.with_tenant(@tenant) do
+        PersonDevelopment::CommandHandler.new.cancel_evidence_request(@report.id, @framework_id, request_id,
+          cancelled_by_id: @report.id)
+      end
+
+      page.execute_script(
+        "document.querySelector(\"button[data-evidence-modal-mode-param='respond']\").click()"
+      )
+      assert_selector "#evidence-modal-overlay", visible: true
+      within("[data-testid='evidence-modal-refusal']") do
+        assert_text "This request can't be answered"
+        assert_text "It was cancelled."
+        assert_no_selector "textarea"
+      end
+      assert_no_selector "#evm-content"
+      assert_no_sideways_overflow
+      click_button "Close", match: :first
+      assert_no_selector "#evidence-modal-overlay", visible: true
+    end
+  end
+
   should "offer the requester Cancel but no Nudge once the person asked is forgotten" do
     request_id = make_request!
     ActsAsTenant.with_tenant(@tenant) do

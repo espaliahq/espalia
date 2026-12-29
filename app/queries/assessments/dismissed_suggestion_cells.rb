@@ -1,10 +1,8 @@
 # frozen_string_literal: true
 
 # Which cell each dismissed suggestion is about today. The dismissal event
-# names no cell, and the suggestion's row can't answer for every one: a
-# framework migration that lands two dismissals on one cell keeps only one
-# row. So the cell is read from the stream: where the suggestion was made,
-# carried through each same or evolved mapping since, as the rows are.
+# names no cell, so the cell is read from the stream: where the suggestion was
+# made, carried through each same or evolved mapping since, as the rows are.
 module Assessments::DismissedSuggestionCells
   MIGRATING = %w[same evolved].freeze
 

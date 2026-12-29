@@ -26,7 +26,7 @@ Just before `verify`, `events:projections:stamp_if_no_events` resets and stamps 
 
 Earlier, at step 2b, `events:reconcile` adopts a projection whose table a release used to write directly: once its reconciler has made the stream hold what the table holds, for every tenant, the projection is stamped without a reset. Like `stamp_if_no_events`, it stamps only a projection with no stamp at all. See [event-sourcing.md](../guidelines/event-sourcing.md#moving-a-plain-table-onto-a-tenant-stream).
 
-**A failed predeploy stops only the service that runs it.** The web service's predeploy runs the migrations and the steps above. The worker's, [bin/render-worker-predeploy](../../bin/render-worker-predeploy), only waits until no migration is pending, so a worker release never runs against a schema it predates. Render may start the two deploys in either order, so the worker checks every 15 seconds for up to 25 minutes, under Render's 30-minute pre-deploy cap. Migrations land at step 2, before any rebuild, so a long rebuild never makes the worker wait longer. On a deploy with no migrations the check passes at once.
+**A failed predeploy stops only the service that runs it.** The web service's predeploy runs the migrations and the steps above. The worker's, [bin/render-worker-predeploy](../../bin/render-worker-predeploy), only waits until no migration is pending, so a worker release never runs against a schema it predates. Render may start the two deploys in either order, so the worker checks every 15 seconds for up to 25 minutes, under Render's 30-minute pre-deploy cap. Migrations land at step 2, before any rebuild, so a long rebuild never makes the worker wait longer. On a deploy with no migrations the check passes at once. The script cuts off a check that hangs with coreutils `timeout` (`gtimeout` where Homebrew installs it), and refuses to start on a host with neither.
 
 If web's verify fails after its migrations, the worker goes live on the new commit while web stays on the old one. Each later commit retries and fails the same way until the stamp is fixed. Migrations have run by then, so the old web release must work against the new schema, which an additive migration allows.
 
@@ -152,13 +152,7 @@ Use when the rebuild fits comfortably inside the predeploy window (small to medi
 
 **The rebuild is a visible outage window.** Predeploy runs against the production database while the previous release is still serving traffic, and a rebuild starts by truncating the projection's tables. For `person_development/current_assessment` that is every rating, assignment and progress row: for the one to two minutes the replay takes, every assessment in the app reads as empty, then fills back in. Schedule a deploy that rebuilds accordingly, and never leave the variable set — it was once left for four deploys and each one blanked assessments (2026-09-15).
 
-**A name the release doesn't know stops the deploy.** `rebuild_if_stale` looks each name up in `Projections::Registry`, and a name that isn't registered raises, so step 3 exits non-zero and Render aborts the deploy before `verify`. Web keeps serving its previous release, but the worker still goes live on the new commit, as with any failed web predeploy ([a failed predeploy stops only the service that runs it](#how-the-predeploy-guard-works)). Step 3 runs the names in order, one at a time, so a stale name listed before the unknown one has already been rebuilt and stamped. To recover:
-
-1. Find why each name is unknown. Check it against `Projections::Registry::REPLAYABLE` in `lib/projections/registry.rb` at the commit being deployed: a Render shell runs the release already live, so its `events:projections:list` can't tell you. Correct a misspelled name, and drop a name a later release adds. If the commit is an older release redeployed, that is a rollback, and the worker has already gone live on it. When the newer release stamped any projection, one it added included, don't deploy the older release again. Deploy a release that holds the newer handlers instead of the next step, and once the older worker has stopped, run `bin/rails "events:projections:rebuild[<name>]"` for each of those projections. A count can't stand in here: a projection that `stamp_if_no_events` or `events:reconcile` stamped had no rebuild to count from, and the older worker never projected its events. Otherwise drop the name.
-2. Deploy again.
-3. Whatever the cause, if a stale name came before the unknown one, its stamp is now current, so later deploys won't rebuild it, but the previous web release went on projecting its events with the old handlers. Once the fixed deploy is live and the previous web release has stopped, find the first failed deploy whose log shows `rebuilding.` for that name, count the projection's events recorded since that line, as the next paragraph says, and if there are any run `bin/rails "events:projections:rebuild[<name>]"`.
-
-Set a name only for the deploy of the release that registers it. [#1156](https://github.com/espaliahq/espalia/issues/1156) asks for `rebuild_if_stale` to warn and skip an unknown name instead, with `verify` still holding the deploy.
+**A name the release doesn't register is skipped, unless the store has stamped it.** `rebuild_if_stale` warns `Skipping <name>: this release doesn't register it`, lists the registered names, and goes on to the next name, so a typo or a name set ahead of its release doesn't block the deploy. A name with a row in `projection_versions` fails the deploy instead, as a rollback. See [A name the release doesn't register](#a-name-the-release-doesnt-register).
 
 **An event the old release projects after the rebuild escapes it.** `events:projections:rebuild` stamps `projection_versions` as soon as its last tenant's replay ends, but the old release keeps serving, and keeps projecting with its old handlers, until it stops. An event recorded in that gap is projected the old way under the new stamp. Later deploys don't replay it: `events:projections:rebuild_if_stale` skips a projection whose stamp matches `CODE_VERSION`, and `verify` passes. So run the rebuild when nobody is writing the event types the change touches. Once the old release has stopped, count every event the projection handles recorded since the rebuild started. Count them all, not only the types whose handler changed: an old handler can get an unchanged type wrong too, as when it inserts a row without a column the new code fills.
 
@@ -351,7 +345,7 @@ Forgetting the variable is safe. Step 4 finds events for a projection that was n
 
 No variable. The projection is new and the only writer of `tenant_retention_settings`. Step 2b records whatever each tenant's `org_graph_config` holds for retention and scheduled forgetting as `already_held` events with no actor, then adopts the projection, so step 3 has nothing to rebuild. A tenant still at the defaults gets no events and no row, which is what a replay writes. Step 6 records any change the previous release made in between, and a command in the new release records it first too. Track C's c2b removed that reconciler and the keys it read, so a deploy from c2b on records nothing at step 2b.
 
-Forgetting with the new release asks both places until c2 stops reading the JSON: a tenant is scheduled only when both say so, by the longer period. So a change that reaches only the JSON can stop forgetting, never start it. See [org-graph-forgetting.md → Where the settings live](org-graph-forgetting.md#where-the-settings-live).
+Forgetting reads only the `tenant_retention_settings` row. While c1 served, it asked both the row and the JSON, and scheduled a tenant only when both said so, by the longer period; c2 stopped reading the JSON. See [org-graph-forgetting.md → Where the settings live](org-graph-forgetting.md#where-the-settings-live).
 
 #### Recorded: `org_graph/structure` v4 (a move or type change withdrawn on its own day, [#1019](https://github.com/espaliahq/espalia/issues/1019))
 
@@ -463,6 +457,22 @@ end
 
 Measured on the seeded dev database (7,734 handled events, one tenant): **63–83 s wall** over three runs, Rails boot included; main's v9 took 65 s on the same run, so v10 costs nothing extra.
 
+### A name the release doesn't register
+
+`REBUILD_ON_DEPLOY` lives in a shared env group and is set ahead of a deploy, so it can name a projection the deploying release doesn't register. `rebuild_if_stale` checks `projection_versions` for that name, and does one of two things.
+
+**No row: it skips the name.** The log shows `Skipping <name>: this release doesn't register it, and nothing has stamped it`, then the registered names. Step 3 goes on to the next name, and `verify` still fails the deploy if any registered projection isn't stamped at its `CODE_VERSION`, so a skip can't let a stale projection through. This is a misspelled name, or one a later release adds. Correct the spelling, or leave the name for the release that registers it; nothing needs recovering.
+
+**A row: it fails the deploy.** The log shows `<name> is stamped at version <n>, but this release doesn't register it`. A newer release registered that projection and stamped it, so the data is newer than the release and this deploy is a rollback. Step 3 exits non-zero and Render aborts web's deploy before `verify`. Web keeps serving its previous release, but the worker still goes live on the commit being deployed ([a failed predeploy stops only the service that runs it](#how-the-predeploy-guard-works)), and its jobs don't project that projection's events. Step 3 runs the names in order, so a stale name listed before this one has already been rebuilt and stamped. To recover:
+
+1. Deploy a release that registers the projection: the newer release, or a fix on top of it.
+2. Once the older worker has stopped, run `bin/rails "events:projections:rebuild[<name>]"` for each projection the newer release stamped. A count can't stand in here: a projection that `stamp_if_no_events` or `events:reconcile` stamped had no rebuild to count from, and the older worker never projected its events.
+3. If a stale name came before this one, its stamp is now current, so later deploys won't rebuild it, but the previous web release went on projecting its events with the old handlers. Once the fixed deploy is live and the previous web release has stopped, find the first failed deploy whose log shows `rebuilding.` for that name, count the projection's events recorded since that line, as [the escape note under Path A](#path-a--single-deploy-with-rebuild_on_deploy-default) says, and if there are any run `bin/rails "events:projections:rebuild[<name>]"`.
+
+**To roll back on purpose**, remove the name from `REBUILD_ON_DEPLOY` first, then deploy the older release. The guard only reads the variable, so the deploy then goes through, and while the older release serves, nothing projects that projection's events. When the newer release returns, its stamp is still current, so neither `rebuild_if_stale` nor `verify` rebuilds it: run `bin/rails "events:projections:rebuild[<name>]"` once the older worker has stopped. A rollback with the name absent from the variable passes the same way, so check every projection the newer release added before rolling back past it.
+
+The same failure follows a release that removed a projection from the registry, since its row stays in `projection_versions`: drop the name from the variable.
+
 ### Path B — two-stage deploy (large rebuilds)
 
 Use when the rebuild won't fit in predeploy's window (Render's default is generous but not unlimited; check Render docs for your plan).
@@ -555,6 +565,7 @@ If steps 3 + 4 suggest the rebuild will take longer than predeploy allows, use P
 | Symptom | Likely cause | Action |
 |---|---|---|
 | `KeyError: Unknown projection` from rake task | Projection not in `Projections::Registry::REPLAYABLE` | Add it (or check spelling) |
+| `<name> is stamped at version <n>, but this release doesn't register it` from predeploy | `REBUILD_ON_DEPLOY` names a projection a newer release stamped: the deploy is a rollback | See [A name the release doesn't register](#a-name-the-release-doesnt-register) |
 | `NoMethodError: undefined method 'reset!'` | Contract not implemented for this projection | Add `reset!` per [event-sourcing.md](../guidelines/event-sourcing.md) |
 | Round-trip test fails after `reset!` change | `reset!` not truncating a table the projection writes; or write to a new column not yet covered | Audit owned read models; fix `reset!` or `snapshot_read_models` |
 | Duplicate rows after replay | `reset!` didn't truncate everything; or two projections fighting over a shared row | Re-examine ownership; document in [event-sourcing.md](../guidelines/event-sourcing.md) |

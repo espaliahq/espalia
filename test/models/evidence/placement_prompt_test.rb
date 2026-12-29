@@ -46,6 +46,19 @@ class Evidence::PlacementPromptTest < ActiveSupport::TestCase
     assert_not prompt_for(item).open_cell?(@collaboration.stable_id, 3)
   end
 
+  should "name a cell two people dismissed once" do
+    item = record_peer_feedback
+    ActsAsTenant.with_tenant(@tenant) do
+      2.times do
+        create(:evidence_placement_suggestion, tenant: @tenant, item: item,
+          capability_stable_id: @collaboration.stable_id, level_ordinal: 3, status: "dismissed")
+      end
+    end
+
+    rejected = prompt_for(item).item_text.lines.find { it.start_with?("Someone already rejected") }
+    assert_equal 1, rejected.scan("(#{@collaboration.stable_id})").size
+  end
+
   should "keep the framework text the same for two items at the same role and level" do
     first = prompt_for(record_peer_feedback(content: "One."))
     second = prompt_for(record_peer_feedback(content: "Two.", placed_on: @collaboration))

@@ -9,10 +9,12 @@ require "rake"
 # while a stale stamp still gets the full reset-and-replay.
 class ProjectionsRebuildIfStaleTaskTest < ActiveSupport::TestCase
   PROJECTION = PersonDevelopment::Projections::CurrentAssessment
+  UNKNOWN = "frameworks/not_in_this_release"
+  TASKS = %w[events:projections:rebuild_if_stale events:projections:rebuild events:projections:verify].freeze
 
   setup do
     Rails.application.load_tasks if Rake::Task.tasks.empty?
-    %w[events:projections:rebuild_if_stale events:projections:rebuild].each { |t| Rake::Task[t].reenable }
+    TASKS.each { |t| Rake::Task[t].reenable }
 
     @tenant = create(:tenant)
     # A read-model row no event backs: a real rebuild's reset! wipes it and
@@ -20,9 +22,17 @@ class ProjectionsRebuildIfStaleTaskTest < ActiveSupport::TestCase
     @marker = ActsAsTenant.with_tenant(@tenant) { create(:person_framework_assignment, tenant: @tenant) }
   end
 
-  def run_task
-    out, = capture_io { Rake::Task["events:projections:rebuild_if_stale"].invoke(PROJECTION::PROJECTION_NAME) }
-    out
+  def run_task(name = PROJECTION::PROJECTION_NAME)
+    out, err = capture_io { Rake::Task["events:projections:rebuild_if_stale"].invoke(name) }
+    TASKS.each { |t| Rake::Task[t].reenable }
+    out + err
+  end
+
+  def stale!
+    ProjectionVersion.upsert(
+      { name: PROJECTION::PROJECTION_NAME, version: PROJECTION::CODE_VERSION - 1, applied_at: 1.day.ago },
+      unique_by: :name
+    )
   end
 
   def marker_exists?
@@ -107,6 +117,74 @@ class ProjectionsRebuildIfStaleTaskTest < ActiveSupport::TestCase
 
     assert_match(/never rebuilt/, out)
     assert_not marker_exists?
+  end
+  should "warn and skip a name this release doesn't register, rebuilding and stamping nothing" do
+    ProjectionVersion.stamp!(PROJECTION)
+    before = ProjectionVersion.order(:name).pluck(:name, :version)
+
+    out = run_task(UNKNOWN)
+
+    assert_match(/Skipping #{UNKNOWN}: this release doesn't register it/, out)
+    assert_match PROJECTION::PROJECTION_NAME, out, "the warning lists the registered names"
+    assert marker_exists?, "nothing was reset"
+    assert_equal before, ProjectionVersion.order(:name).pluck(:name, :version)
+    assert_nil ProjectionVersion.find_by(name: UNKNOWN)
+  end
+
+  should "still rebuild a stale known name listed after an unknown one" do
+    stale!
+
+    out = run_task(UNKNOWN) + run_task
+
+    assert_match(/Skipping #{UNKNOWN}/, out)
+    assert_match(/rebuilding/, out)
+    assert_not marker_exists?
+    assert_equal PROJECTION::CODE_VERSION, ProjectionVersion.find(PROJECTION::PROJECTION_NAME).version
+  end
+
+  should "leave verify failing a stale projection when an unknown name was skipped" do
+    Projections::Registry.classes.each { |klass| ProjectionVersion.stamp!(klass) }
+    run_task(UNKNOWN)
+    capture_io { Rake::Task["events:projections:verify"].invoke }
+    Rake::Task["events:projections:verify"].reenable
+
+    stale!
+    run_task(UNKNOWN)
+
+    _, err = capture_io { assert_raises(SystemExit) { Rake::Task["events:projections:verify"].invoke } }
+    assert_match(/#{PROJECTION::PROJECTION_NAME}: code=#{PROJECTION::CODE_VERSION}/, err)
+    assert_equal PROJECTION::CODE_VERSION - 1, ProjectionVersion.find(PROJECTION::PROJECTION_NAME).version
+  end
+
+  should "fail on a name this release doesn't register once the store has stamped it" do
+    ProjectionVersion.promote!(UNKNOWN, 3)
+
+    error = assert_raises(SystemExit) { run_task(UNKNOWN) }
+
+    assert_not error.success?
+    assert_equal 3, ProjectionVersion.find(UNKNOWN).version, "the stamp is left alone"
+    assert marker_exists?
+  end
+
+  should "name the stamped projection, the rollback and the runbook when it fails" do
+    ProjectionVersion.promote!(UNKNOWN, 3)
+
+    _, err = capture_io do
+      assert_raises(SystemExit) { Rake::Task["events:projections:rebuild_if_stale"].invoke(UNKNOWN) }
+    end
+
+    assert_match(/#{UNKNOWN} is stamped at version 3, but this release doesn't register it/, err)
+    assert_match(/rollback/, err)
+    assert_match(%r{projection-rebuild.md#a-name-the-release-doesnt-register}, err)
+  end
+
+  should "still skip a misspelled name beside a stamped unknown one" do
+    ProjectionVersion.promote!(UNKNOWN, 3)
+
+    out = run_task("frameworks/publishd_state")
+
+    assert_match(%r{Skipping frameworks/publishd_state}, out)
+    assert_raises(SystemExit) { run_task(UNKNOWN) }
   end
 end
 

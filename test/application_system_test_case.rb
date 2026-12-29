@@ -112,6 +112,7 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
   include StimulusHelpers
   include FetchStubHelpers
   include LayoutHelpers
+  include StallWatchdog::Hooks
 
   setup do
     with_browser_retries do

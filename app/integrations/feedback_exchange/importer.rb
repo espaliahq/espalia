@@ -132,6 +132,12 @@ class FeedbackExchange::Importer
         "No longer shared in #{peer_label(record['origin'])} with everyone who can read it here")
     end
 
+    if author_forgotten?(item)
+      write(ledger, status: ledger.status.in?(%w[imported updated]) ? ledger.status : "imported",
+                    evidence_id: item.id, record: nil, peer_updated_at: peer_updated_at(record))
+      return result(:unchanged, evidence_id: item.id, assignment_id: assignment_id_for(item))
+    end
+
     update_content(item, record) { |refusal| return refusal }
     write(ledger, status: "updated", evidence_id: item.id, record: nil, peer_updated_at: peer_updated_at(record))
     result(:updated, evidence_id: item.id, assignment_id: assignment_id_for(item))
@@ -155,16 +161,27 @@ class FeedbackExchange::Importer
 
   def withdraw_by_author(ledger, item, record, reason)
     refusal = refused(record["id"]) do
-      dispatch(record["origin"], record["id"], actor_id: item.author_id) do
-        @command_handler.withdraw_evidence(item.person_id, item.framework_id, item.id,
-          withdrawn_by_id: item.author_id, reason: reason)
-      end
+      dispatch(record["origin"], record["id"], actor_id: item.author_id) { withdraw_as_author(item, reason) }
     end
     return refusal if refusal
 
     write(ledger, status: "withdrawn", evidence_id: item.id, record: nil, peer_updated_at: peer_updated_at(record))
     result(:withdrawn, evidence_id: item.id)
   end
+
+  # A forgotten author can't edit here, but can still take their feedback
+  # back, with no reason. The refusal, not a read before it, decides, so an
+  # erase that commits while the withdrawal waits is seen.
+  def withdraw_as_author(item, reason)
+    @command_handler.withdraw_evidence(item.person_id, item.framework_id, item.id,
+      withdrawn_by_id: item.author_id, reason: reason)
+  rescue PersonDevelopment::ForgottenSubject::Forgotten => e
+    raise unless e.message == PersonDevelopment::ForgottenSubject::WRITER_FORGOTTEN
+
+    @command_handler.withdraw_own_feedback(item.person_id, item.framework_id, item.id, author_id: item.author_id)
+  end
+
+  def author_forgotten?(item) = Person.forgotten.exists?(id: item.author_id)
 
   # Runs a write the domain may refuse (the recipient was unassigned since,
   # say). A refusal is logged and leaves the ledger as it was; it must not
