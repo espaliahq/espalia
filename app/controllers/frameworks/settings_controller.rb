@@ -77,12 +77,14 @@ class Frameworks::SettingsController < ApplicationController
   # Resolves an integer param: blank string → nil (use system default), otherwise Integer.
   #
   # @param value [String, nil]
-  # @param _key [Symbol] unused, kept for clarity
+  # @param key [Symbol] the setting, named in the alert when the value isn't a whole number
   # @return [Integer, nil]
-  def resolve_int_value(value, _key)
+  # @raise [Operations::Base::ParameterError] when the value isn't a whole number
+  def resolve_int_value(value, key)
     return nil if value.blank?
 
-    value.to_i
+    Integer(value.to_s, 10, exception: false) ||
+      raise(Operations::Base::ParameterError, "#{setting_label(key)} must be a whole number.")
   end
 
   # @param key [Symbol]

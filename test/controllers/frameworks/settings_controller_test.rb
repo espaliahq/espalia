@@ -124,6 +124,23 @@ class Frameworks::SettingsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "refuse an over-performance cap that isn't a whole number rather than store 0 (#602)" do
+      sign_in @admin_user
+
+      %w[abc 2.5].each do |value|
+        patch framework_settings_path(framework_id: @framework_id),
+              params: { settings: { overperformance_cap: value } }
+
+        assert_redirected_to framework_settings_path(framework_id: @framework_id)
+        assert_equal "Over-performance Cap must be a whole number.", flash[:alert]
+      end
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal PersonDevelopment::Scoring::DEFAULT_OVERPERFORMANCE_CAP,
+                     FrameworkState::Framework.find_by!(framework_id: @framework_id).overperformance_cap
+      end
+    end
+
     should "emit a ScoringThresholdsConfigured event" do
       sign_in @admin_user
       stream = ActsAsTenant.with_tenant(@tenant) { EventStreamNaming.framework_stream(@framework_id) }
