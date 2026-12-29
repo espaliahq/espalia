@@ -16,6 +16,8 @@ import BaseController from "controllers/base_controller"
 
 export default class extends BaseController {
   static targets = ["signal"]
+  // How long a signal waits on a load that never settles before it starts a fresh one.
+  static values = { stuckAfter: { type: Number, default: 10000 } }
 
   connect() {
     super.connect()
@@ -24,6 +26,8 @@ export default class extends BaseController {
 
   disconnect() {
     this._observer?.disconnect()
+    clearTimeout(this._stuckTimer)
+    this._waiting = false
     super.disconnect()
   }
 
@@ -43,6 +47,35 @@ export default class extends BaseController {
   #reloadFrames() {
     // Reload by id rather than via a frame target so the frame's `src` and
     // attributes survive the Turbo Stream replace untouched.
-    document.getElementById("notification-bell")?.reload()
+    const frame = document.getElementById("notification-bell")
+    if (!frame) return
+
+    if (frame.hasAttribute("complete")) {
+      frame.reload()
+    } else {
+      this.#reloadOnceLoaded(frame)
+    }
+  }
+
+  // A lazy frame's reload() during its first load cancels that load and starts
+  // none, so the bell would keep its placeholder. Let the load settle, then
+  // reload once however many signals arrived meanwhile.
+  #reloadOnceLoaded(frame) {
+    if (this._waiting) return
+    this._waiting = true
+
+    const settle = (force) => {
+      if (!this._waiting) return
+      this._waiting = false
+      clearTimeout(this._stuckTimer)
+      // An eager frame loads on reload() even before its first load has finished.
+      if (force) frame.loading = "eager"
+      frame.reload()
+    }
+
+    this._stuckTimer = setTimeout(() => settle(true), this.stuckAfterValue)
+    // Turbo marks the frame loaded in its own continuation of this promise;
+    // the timeout lets that run first.
+    frame.loaded.finally(() => setTimeout(() => settle(false)))
   }
 }
