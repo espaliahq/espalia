@@ -104,9 +104,11 @@ class TeamPlanning::Drift
   end
 
   # What the baseline knew would change after its day, which the window,
-  # reading only what was learned since, never holds.
+  # reading only what was learned since, never holds. Read to the last known
+  # day, since whether a unit ends covered decides its name.
   def known_moves(baseline, changes)
-    to = [ @today, *changes.map(&:effective_on) ].max
+    periods = OrgFactPeriod.where(tenant_id: @plan.tenant_id)
+    to = [ @today, periods.maximum(:effective_from), periods.maximum(:effective_to), *changes.map(&:effective_on) ].compact.max
     OrgGraph::ChangesBetween.new(context: @context, from: @plan.base_on, to:, known_on: baseline.known_on, known_at: baseline.known_at).call.changes
   end
 

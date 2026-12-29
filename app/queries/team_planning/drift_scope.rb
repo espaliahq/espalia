@@ -96,6 +96,7 @@ class TeamPlanning::DriftScope
       facts.each { |change, index| cuts[index] = judge(change) }
     end
     settle(pending, through) if through
+    known_until(pending, pending.last.effective_on, facts: true) if pending.any?
     cuts.compact.map { backdated(it) }
   end
 
