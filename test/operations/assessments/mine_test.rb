@@ -50,6 +50,14 @@ class Operations::Assessments::MineTest < ActiveSupport::TestCase
     end
   end
 
+  def pages_ids(page) = page[:direct_reports].map { it[:id] } + page[:skip_level_reports].map { it[:id] }
+
+  def walk_from(page)
+    pages = []
+    pages << call_page(limit: 2, cursor: (pages.last || page)[:next_cursor]) while (pages.last || page)[:next_cursor] && pages.size < 10
+    pages
+  end
+
   def walk(limit:)
     pages = [ call_page(limit:) ]
     pages << call_page(limit:, cursor: pages.last[:next_cursor]) while pages.last[:next_cursor] && pages.size < 10
@@ -173,8 +181,10 @@ class Operations::Assessments::MineTest < ActiveSupport::TestCase
 
     should "refuse a cursor it did not give out" do
       [ "not-a-cursor",
-        Operations::KeysetCursor.encode("direct", [ "2026-01-01T00:00:00.000000Z", "not-a-uuid" ]),
-        Operations::KeysetCursor.encode("skip_level", [ "not-a-time", SecureRandom.uuid ]) ].each do |cursor|
+        Operations::KeysetCursor.encode("team", [ "2026-01-01T00:00:00.000000Z", "not-a-uuid" ]),
+        Operations::KeysetCursor.encode("team", [ "not-a-time", SecureRandom.uuid ]),
+        Operations::KeysetCursor.encode("team", [ "2026-01-01T00:00:00\0", SecureRandom.uuid ]),
+        Operations::KeysetCursor.encode("direct", [ "2026-01-01T00:00:00.000000Z", SecureRandom.uuid ]) ].each do |cursor|
         assert_raises(Operations::Base::ParameterError, cursor) { call_page(cursor:) }
       end
     end
@@ -184,7 +194,7 @@ class Operations::Assessments::MineTest < ActiveSupport::TestCase
         create(:person_framework_assignment, tenant: @tenant, framework_id: @framework.framework_id,
           person_id: create(:person, tenant: @tenant).id)
       end
-      forged = Operations::KeysetCursor.encode("direct", [ "1970-01-01T00:00:00.000000Z", "00000000-0000-0000-0000-000000000000" ])
+      forged = Operations::KeysetCursor.encode("team", [ "1970-01-01T00:00:00.000000Z", "00000000-0000-0000-0000-000000000000" ])
 
       result = call_page(cursor: forged)
       ids = result[:direct_reports].map { it[:id] } + result[:skip_level_reports].map { it[:id] }
@@ -201,6 +211,34 @@ class Operations::Assessments::MineTest < ActiveSupport::TestCase
 
       assert_equal [ @directs.last.id ], rest[:direct_reports].map { it[:id] }
       assert_equal [ @skips.last.id ], rest[:skip_level_reports].map { it[:id] }
+    end
+
+    should "neither drop nor repeat a row whose delegation is granted between pages" do
+      first = call_page(limit: 2)
+      ActsAsTenant.with_tenant(@tenant) do
+        create(:manager_assessment_delegation, tenant: @tenant, person_id: @skips.last.person_id,
+          framework_id: @framework.framework_id, delegate_person_id: @person.id, granted_by_id: @report.id)
+      end
+
+      rest = walk_from(first)
+      seen = (pages_ids(first) + rest.flat_map { pages_ids(it) })
+
+      assert_equal (@directs + @skips).map(&:id).sort, seen.sort
+      assert_includes rest.flat_map { |p| p[:direct_reports].map { it[:id] } }, @skips.last.id
+    end
+
+    should "neither drop nor repeat a row whose delegation is revoked between pages" do
+      delegation = ActsAsTenant.with_tenant(@tenant) do
+        create(:manager_assessment_delegation, tenant: @tenant, person_id: @skips.first.person_id,
+          framework_id: @framework.framework_id, delegate_person_id: @person.id, granted_by_id: @report.id)
+      end
+      first = call_page(limit: 3)
+      assert_includes first[:direct_reports].map { it[:id] }, @skips.first.id
+      ActsAsTenant.with_tenant(@tenant) { delegation.update!(status: "revoked") }
+
+      seen = pages_ids(first) + walk_from(first).flat_map { pages_ids(it) }
+
+      assert_equal (@directs + @skips).map(&:id).sort, seen.sort
     end
 
     should "use the default page for a limit that is not positive" do

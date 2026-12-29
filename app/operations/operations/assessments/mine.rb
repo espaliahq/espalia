@@ -29,7 +29,7 @@ class Operations::Assessments::Mine < Operations::Base
   def self.default_limit = DEFAULT_LIMIT
 
   description "List the caller's own assessment assignments plus the ones they review: their team's (direct reports and active rating delegations) and, view-only, their skip-level reports' assignments. explorations lists the open explorations of other roles on the caller's own assessments and, read only, on those of everyone below them in the line. " \
-              "direct_reports and skip_level_reports page together, direct reports first, oldest assignment first: limit rows a page (default #{DEFAULT_LIMIT}, at most #{MAX_LIMIT}). " \
+              "direct_reports and skip_level_reports page together, oldest assignment first: limit rows a page across both (default #{DEFAULT_LIMIT}, at most #{MAX_LIMIT}). " \
               "Pass next_cursor back as cursor for the next page; it is null on the last. explorations.team covers the page's rows; own and explorations.own are always whole."
   category :read
   approval :none
@@ -81,41 +81,32 @@ class Operations::Assessments::Mine < Operations::Base
 
   private
 
-  # One page of the walk through direct_reports then skip_level_reports.
-  # Each page queries the caller's line afresh; the cursor only says where
-  # to start.
+  # One page of the caller's team and skip-level assignments, walked as one
+  # list oldest first and sorted into the two lists afterwards. Each page
+  # reads the caller's line afresh; the cursor only says where to start.
   #
   # @return [Array(Array<Array(String, PersonFrameworkAssignment)>, String)] the page's rows and the next cursor
   def team_page(reviewable)
-    position = Operations::KeysetCursor.decode(params[:cursor], sections: { "direct" => 2, "skip_level" => 2 })
-    size = limit
-    rows = []
-    rows.concat(walk(reviewable.team.reorder(:created_at, :id), "direct", position&.key, size + 1)) if position.nil? || position.section == "direct"
-    if rows.size <= size
-      after = position&.key if position&.section == "skip_level"
-      rows.concat(walk(reviewable.skip_level, "skip_level", after, size + 1 - rows.size))
+    position = Operations::KeysetCursor.decode(params[:cursor], sections: { "team" => 2 })
+    scope = reviewable.reviewed
+    if position
+      at = Operations::KeysetCursor.parse_time(position.key.first)
+      scope = scope.where("(person_framework_assignments.created_at, person_framework_assignments.id) > (?, ?)", at, position.key.last)
     end
+    rows = scope.limit(limit + 1).to_a
+    team_ids = reviewable.team_ids.to_set
+    page = rows.first(limit).map { [ team_ids.include?(it.id) ? "direct" : "skip_level", it ] }
+    return [ page, nil ] unless rows.size > limit
 
-    page = rows.first(size)
-    return [ page, nil ] unless rows.size > size
-
-    section, last = page.last
-    [ page, Operations::KeysetCursor.encode(section, [ Operations::KeysetCursor.time_key(last.created_at), last.id ]) ]
-  end
-
-  def walk(scope, section, after, take)
-    return [] if take <= 0
-
-    if after
-      at = Operations::KeysetCursor.parse_time(after.first)
-      scope = scope.where("(person_framework_assignments.created_at, person_framework_assignments.id) > (?, ?)", at, after.last)
-    end
-    scope.limit(take).map { [ section, it ] }
+    last = page.last.last
+    [ page, Operations::KeysetCursor.encode("team", [ Operations::KeysetCursor.time_key(last.created_at), last.id ]) ]
   end
 
   def limit
-    requested = params[:limit].to_i
-    requested.positive? ? [ requested, MAX_LIMIT ].min : self.class.default_limit
+    @limit ||= begin
+      requested = params[:limit].to_i
+      requested.positive? ? [ requested, MAX_LIMIT ].min : self.class.default_limit
+    end
   end
 
   # @param assignments [Array<PersonFrameworkAssignment>]
