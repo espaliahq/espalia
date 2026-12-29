@@ -33,7 +33,8 @@ class OrgGraph::ChangeBackHandler
   LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated TaxonomyDefined].freeze
   # A trial's reasons that name a rule or a date, not the change that stands in the way.
   DATED = /, so date (this|the change)\b.*\z/
-  UNACTIONABLE = [ DATED, /\A.+ can't sit under .+\z/ ].freeze
+  # A reason a later shape near the unit may explain; other dated reasons are blamed only on a later structure.
+  UNACTIONABLE = [ /, so date this then or later\z/, /\A.+ can't sit under .+\z/ ].freeze
   # The rows a change back reads to choose what to invert.
   ACTIVITY = OrgGraph::Projections::UnitActivity::PROJECTION_NAME
   # Matched by exact class, so a bug that subclasses one still raises.
@@ -631,9 +632,10 @@ class OrgGraph::ChangeBackHandler
   rescue StandardError => e
     if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
       reason = failing ? kinds_refusal(failing, entries, apart_from:) : e.message
-      raise reason unless reason.nil? || reason.end_with?(REPLACED) || UNACTIONABLE.any? { reason.match?(it) }
+      shapes = reason.nil? || reason.end_with?(REPLACED) || UNACTIONABLE.any? { reason.match?(it) }
+      raise reason unless shapes || reason.match?(DATED)
 
-      raise later_shape_refusal(retirements, failing, entries) ||
+      raise later_shape_refusal(retirements, failing, entries, structures_only: !shapes) ||
             (retyped_parent_refusal(retirements, entries) unless failing) || undated(reason) || same_change_refusal(failing)
     end
     # A failed statement has ended the page's snapshot; the feed retries it.
@@ -645,9 +647,10 @@ class OrgGraph::ChangeBackHandler
 
   # Another request's standing change, made in Espalia, next to what the trial put back, which the date the change
   # back takes can't step over: to a retired unit's parent or children, or to the failing structure's own units.
-  def later_shape_refusal(retirements, failing, entries)
+  def later_shape_refusal(retirements, failing, entries, structures_only: false)
     structure_id = failing&.subject == "structure" ? failing.unit_id : nil
     later = later_shapes(retirements, structure_id, entries)
+    later = later.select { it.event_type == "TaxonomyDefined" } if structures_only
     return if later.empty?
 
     later = later.find { it.event_type == "UnitMoved" && it.cause_id == later.last.cause_id } || later.last
