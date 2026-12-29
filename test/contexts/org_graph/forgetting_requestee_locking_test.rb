@@ -134,7 +134,87 @@ class OrgGraph::ForgettingRequesteeLockingTest < ActiveSupport::TestCase
     end
   end
 
+  {
+    "a comment" => :comment_as_the_forgotten,
+    "feedback" => :feedback_as_the_forgotten,
+    "an evidence link" => :link_as_the_forgotten
+  }.each do |label, write|
+    context "a forget of the person asked and #{label} they write about the same person" do
+      should "hold the write behind the erase's lock, then refuse it, and commit the erase" do
+        eraser, writer = with_the_erase_paused_at_its_closes { send(write) }
+
+        assert eraser
+        assert_equal :refused, writer
+        assert_equal "closed", status
+      end
+
+      should "refuse the write that waits for an erase with no request to close" do
+        cancel
+        forgot, writer = in_order(forget, -> { send(write) })
+
+        assert forgot
+        assert_equal :refused, writer
+      end
+    end
+  end
+
   private
+
+  # Starts the erase and holds it after it has the forgotten person's row,
+  # before it closes their requests on the subject's stream, until `write`
+  # waits on a lock.
+  def with_the_erase_paused_at_its_closes(&write)
+    locked = Queue.new
+    go = Queue.new
+    sync = PersonDevelopment::SyncHandlers::ForgottenRequesteeSync
+    closes_after_go = sync.method(:close_requests_to)
+    pause = lambda do |person_id|
+      locked << true
+      go.pop(timeout: 30)
+      closes_after_go.call(person_id)
+    end
+
+    sync.stub(:close_requests_to, pause) do
+      eraser = Thread.new { on_another_connection { forget.call } }
+      locked.pop(timeout: 15) or flunk "the erase never reached its closes"
+      pids = Queue.new
+      writer = Thread.new { on_another_connection { |connection| pids << backend_pid(connection); write.call } }
+      wait_until_blocked(pids, writer)
+      go << true
+      return [ eraser.value, writer.value ]
+    ensure
+      go << true
+      [ eraser, writer ].compact.each { it.join(30) || it.kill }
+    end
+  end
+
+  def comment_as_the_forgotten
+    store do
+      @handler.post_comment(@assessee.id, @framework_id, SecureRandom.uuid_v7, commentable_type: PersonDevelopmentComment::ASSESSMENT_CELL,
+        body: "Nice work", author_id: @asked.id, capability_stable_id: @capability, level_ordinal: 3)
+    end
+  end
+
+  def feedback_as_the_forgotten
+    store do
+      @handler.record_evidence(@assessee.id, @framework_id, SecureRandom.uuid_v7, capability_stable_id: @capability,
+        level_ordinal: 3, source: "peer", evidence_type: "peer_feedback", content: "Shipped it", author_id: @asked.id,
+        valence: "demonstrated")
+    end
+  end
+
+  def link_as_the_forgotten
+    evidence_id = SecureRandom.uuid_v7
+    ActsAsTenant.with_tenant(@tenant) do
+      @handler.record_evidence(@assessee.id, @framework_id, evidence_id, capability_stable_id: @capability,
+        level_ordinal: 3, source: "self", evidence_type: "impact", content: "Shipped it", author_id: @assessee.id,
+        valence: "demonstrated")
+    end
+    store do
+      @handler.add_evidence_link(@assessee.id, @framework_id, evidence_id, capability_stable_id: SecureRandom.uuid_v7,
+        level_ordinal: 2, linked_by_id: @asked.id, valence: "demonstrated")
+    end
+  end
 
   def ask_as_the_forgotten
     @new_request_id = SecureRandom.uuid_v7
@@ -173,6 +253,8 @@ class OrgGraph::ForgettingRequesteeLockingTest < ActiveSupport::TestCase
     :refused
   rescue RubyEventStore::WrongExpectedEventVersion
     :conflict
+  rescue ActiveRecord::Deadlocked
+    :deadlocked
   end
 
   def forget
