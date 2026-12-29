@@ -30,8 +30,9 @@ class Operations::TeamPlanning::Drift < Operations::Base
               "structure it left and joined: null for the organisation's, or, with \"before\" or \"after\" in `outside`, for one the plan " \
               "doesn't cover. Both are null on a move written before the Org Graph recorded its structures. " \
               "A change that took effect before the base nulls `before`. `outside` lists the fields nulled or trimmed. " \
-              "People are named by id, and `names` maps every person and unit id the changes name to a name, but a scoped plan " \
-              "names only the units it covers today; a forgotten " \
+              "People are named by id, and `names` maps every person and unit id the changes name to a name. A scoped plan names a " \
+              "unit it covers once every known change is applied by its current name, and one that ends outside only if it covered " \
+              "it from the base on, by the last name it had while covered; a name in `names` says nothing of coverage. A forgotten " \
               "person reads as \"#{Person::FORMER_MEMBER}\". #{UNCHECKED} Refused, as an unknown plan, unless the caller is a member."
   category :read
   approval :none
