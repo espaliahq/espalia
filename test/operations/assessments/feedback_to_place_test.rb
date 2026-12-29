@@ -146,6 +146,22 @@ class Operations::Assessments::FeedbackToPlaceTest < ActiveSupport::TestCase
     assert_not_includes ids(call_op[:items]), @about_direct
   end
 
+  should "name the retired capability feedback a publish left behind was on, and nothing for the rest" do
+    stable_id = ActsAsTenant.with_tenant(@tenant) do
+      cat = create(:framework_capability_category, framework_id: @framework_id, name: "Thinking", ordinal: 1)
+      cap = create(:framework_capability, category_id: cat.category_id, name: "Critical Thinking", status: "archived")
+      @pd.add_evidence_link(@direct.id, @framework_id, @about_direct,
+        capability_stable_id: cap.stable_id, level_ordinal: 2, linked_by_id: @me.id, valence: "demonstrated")
+      EvidenceLink.where(evidence_id: @about_direct)
+        .update_all(link_status: "removed", removed_at: Time.current, removal_reason: "framework_migration_archived")
+      cap.stable_id
+    end
+    rows = call_op[:items].index_by { |r| r[:evidence_id] }
+
+    assert_equal({ capability_stable_id: stable_id, name: "Critical Thinking" }, rows[@about_direct][:retired_capability])
+    assert_nil rows[@about_seconded][:retired_capability]
+  end
+
   should "leave out feedback about a forgotten person, which can no longer be placed" do
     ActsAsTenant.with_tenant(@tenant) { forget!(@direct) }
     result = call_op

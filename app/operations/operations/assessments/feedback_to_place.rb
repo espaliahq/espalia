@@ -16,7 +16,7 @@ class Operations::Assessments::FeedbackToPlace < Operations::Base
               "you hold a rating delegation for; \"org\" adds everyone deeper in your org. counts gives both sizes, " \
               "so you can tell when more waits beyond your team. Each item carries its assignment_id; place one " \
               "with assessments_add_evidence_link, or read its pending suggestions with " \
-              "assessments_evidence_suggestions_list."
+              "assessments_evidence_suggestions_list. An item a publish left behind names the retired capability it was on."
   category :read
   approval :none
 
@@ -35,7 +35,9 @@ class Operations::Assessments::FeedbackToPlace < Operations::Base
   #   framework{id,name}, kind, custom_type_label, origin{system,label,url},
   #   author{id,name}, recorded_at, excerpt }`, oldest first. `origin.system`
   #   is "growthos" for feedback given here and the peer's slug ("chip") for
-  #   imported feedback, whose `url` opens the original.
+  #   imported feedback, whose `url` opens the original. `retired_capability`
+  #   is `{ capability_stable_id, name }` for an item a publish left behind,
+  #   and nil otherwise.
   def perform
     query = ::Assessments::FeedbackToPlace.new(context.person)
     team_items = query.items("team")
@@ -44,6 +46,7 @@ class Operations::Assessments::FeedbackToPlace < Operations::Base
     assignments = query.assignments(scope).merge(own_assignments)
     people = Person.where(id: in_scope.map(&:person_id).uniq).index_by(&:id)
     people[context.person.id] = context.person
+    @retired = EvidenceItem.retired_capability_names(query.about_viewer + in_scope)
 
     {
       scope: scope,
@@ -78,7 +81,8 @@ class Operations::Assessments::FeedbackToPlace < Operations::Base
       origin: origin_payload(item.external_reference),
       author: { id: item.author_id, name: item.author&.name },
       recorded_at: item.recorded_at&.iso8601,
-      excerpt: Prose.to_plain(item.content).squish.truncate(EXCERPT_LENGTH)
+      excerpt: Prose.to_plain(item.content).squish.truncate(EXCERPT_LENGTH),
+      retired_capability: @retired[item.id]
     }
   end
 
