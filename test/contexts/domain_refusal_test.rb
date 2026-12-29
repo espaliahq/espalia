@@ -9,7 +9,7 @@ class DomainRefusalTest < ActiveSupport::TestCase
   BARE_RAISE = /\b(?:raise|fail)\b\s*\(?\s*["']/
 
   # Not converted yet. org_graph waits for two changes editing its aggregate.
-  NOT_YET = %w[org_graph person_development assessment_cycles].map { %r{\Aapp/contexts/#{it}/} }.freeze
+  NOT_YET = %w[org_graph assessment_cycles].map { %r{\Aapp/contexts/#{it}/} }.freeze
 
   should "find no bare string raise in an aggregate or command handler" do
     files = Rails.root.glob("app/contexts/**/*{aggregate,command_handler}.rb")
