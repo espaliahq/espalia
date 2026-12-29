@@ -145,7 +145,8 @@ new one. The maintainer asked for these to be folded in and closed.
 - **A fault the PR didn't introduce, or an open follow-up, waits with a record
   only when one of these fits.** Take the first that fits. Anything else is
   fixed or folded in as above.
-  - a security fault: describe it in no issue, PR, commit or comment. Tell the
+  - a security fault no one has reported: describe it in no issue, PR, commit
+    or comment. Tell the
     maintainer privately, or report it as [SECURITY.md](../../SECURITY.md)
     says. On the PR, count it as one finding reported privately, answer any
     public thread on it with only that, and leave the fix to the maintainer;
