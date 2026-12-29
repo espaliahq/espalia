@@ -726,15 +726,19 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       rescue Interrupt
         connection
       end
-      armed.pop
-      thread.raise(Interrupt)
-      thread.join
+      # The reaper leases idle connections to itself and checks in those of dead threads, so either
+      # would hide or fake the release this asserts; keep it out until the assertion has run.
+      pool.reaper_lock do
+        armed.pop
+        thread.raise(Interrupt)
+        thread.join
 
-      locks = ProjectionVersion.send(:session_locks, connection)
-      assert_not connection.in_use?,
-                 "the release the hold held back was lost: owner #{connection.owner.inspect} " \
-                 "(the hold's thread #{thread.inspect}), release_waiting #{locks.release_waiting}, " \
-                 "running #{locks.running}, transaction open #{connection.transaction_open?}"
+        locks = ProjectionVersion.send(:session_locks, connection)
+        assert_not connection.in_use?,
+                   "the release the hold held back was lost: owner #{connection.owner.inspect} " \
+                   "(the hold's thread #{thread.inspect}), release_waiting #{locks.release_waiting}, " \
+                   "running #{locks.running}, transaction open #{connection.transaction_open?}"
+      end
     ensure
       ProjectionVersion.send(:session_locks, connection).mutex = Mutex.new if connection
     end
