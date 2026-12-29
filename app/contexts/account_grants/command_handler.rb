@@ -14,14 +14,17 @@ class AccountGrants::CommandHandler
   # @param grant [Symbol] one of {AccountGrants::Aggregate::GRANTS}
   # @param account [TenantUser]
   # @param added_by_id [String, nil] person_id of the actor
+  # @param added_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
+  # @param acting_account_id [String, nil] the membership that actor acted through, when they had one
   # @param already_held [Boolean] true when recording a grant held before it was an event
   # @param effective_on [Date, nil]
   # @return [AccountGrants::Aggregate]
-  def add(grant, account, added_by_id: nil, already_held: false, effective_on: nil)
+  def add(grant, account, added_by_id: nil, added_by_user_id: nil, as_platform_admin: false, acting_account_id: nil, already_held: false, effective_on: nil)
     @repository.with_grants do |grants|
       settle(grants, grant, account.id, account.person_id, effective_on)
       grants.add(grant, tenant_user_id: account.id, person_id: account.person_id,
-                 effective_on: effective_on || today, added_by_id:, already_held:)
+                 effective_on: effective_on || today, added_by_id:, added_by_user_id:, as_platform_admin:, acting_account_id:, already_held:)
     end
   end
 
@@ -31,12 +34,16 @@ class AccountGrants::CommandHandler
   # @param tenant_user_id [String]
   # @param person_id [String, nil]
   # @param removed_by_id [String, nil] person_id of the actor
+  # @param removed_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
+  # @param acting_account_id [String, nil] the membership that actor acted through, when they had one
   # @param effective_on [Date, nil]
   # @return [AccountGrants::Aggregate]
-  def remove(grant, tenant_user_id:, person_id:, removed_by_id: nil, effective_on: nil)
+  def remove(grant, tenant_user_id:, person_id:, removed_by_id: nil, removed_by_user_id: nil, as_platform_admin: false, acting_account_id: nil, effective_on: nil)
     @repository.with_grants do |grants|
       settle(grants, grant, tenant_user_id, person_id, effective_on)
-      grants.remove(grant, tenant_user_id:, person_id:, effective_on: effective_on || today, removed_by_id:)
+      grants.remove(grant, tenant_user_id:, person_id:, effective_on: effective_on || today, removed_by_id:,
+                           removed_by_user_id:, as_platform_admin:, acting_account_id:)
     end
   end
 
@@ -47,13 +54,17 @@ class AccountGrants::CommandHandler
   # @param grant [Symbol] one of {AccountGrants::Aggregate::GRANTS}
   # @param person_id [String]
   # @param removed_by_id [String, nil] person_id of the actor
+  # @param removed_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
+  # @param acting_account_id [String, nil] the membership that actor acted through, when they had one
   # @param effective_on [Date, nil]
   # @return [AccountGrants::Aggregate]
-  def remove_from_person(grant, person_id, removed_by_id: nil, effective_on: nil)
+  def remove_from_person(grant, person_id, removed_by_id: nil, removed_by_user_id: nil, as_platform_admin: false, acting_account_id: nil, effective_on: nil)
     @repository.with_grants do |grants|
       TenantUser.where(person_id:).order(:id).each do |account|
         settle(grants, grant, account.id, person_id, effective_on)
-        grants.remove(grant, tenant_user_id: account.id, person_id:, effective_on: effective_on || today, removed_by_id:)
+        grants.remove(grant, tenant_user_id: account.id, person_id:, effective_on: effective_on || today, removed_by_id:,
+                             removed_by_user_id:, as_platform_admin:, acting_account_id:)
       end
     end
   end
@@ -66,11 +77,14 @@ class AccountGrants::CommandHandler
   # @param account [TenantUser]
   # @param role [String, Symbol] one of {AccountGrants::Aggregate::ROLES}
   # @param set_by_id [String, nil] person_id of the actor
+  # @param set_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
+  # @param acting_account_id [String, nil] the membership that actor acted through, when they had one
   # @param effective_on [Date, nil]
   # @return [AccountGrants::Aggregate]
   # @raise [AccountGrants::Aggregate::LastAdmin] when it would demote the last admin
   # @raise [AccountGrants::Aggregate::RoleRefused] when promoting a membership tied to someone no longer admitted
-  def set_role(account, role, set_by_id: nil, effective_on: nil)
+  def set_role(account, role, set_by_id: nil, set_by_user_id: nil, as_platform_admin: false, acting_account_id: nil, effective_on: nil)
     grants = @repository.with_grants do |grants|
       hold_live_accounts
       raise AccountGrants::Aggregate::RoleRefused, "a refused membership can't be promoted" if
@@ -82,7 +96,8 @@ class AccountGrants::CommandHandler
       # HrisSyncIssue.check_no_admin, after this and after every sync and
       # sweep, finds a tenant left with no admitted admin from its state.
       grants.set_role(tenant_user_id: account.id, person_id: account.person_id, role:,
-                      effective_on: effective_on || today, set_by_id:, admitted: TenantUser.admitted.pluck(:id))
+                      effective_on: effective_on || today, set_by_id:, set_by_user_id:, as_platform_admin:, acting_account_id:,
+                      admitted: TenantUser.admitted.pluck(:id))
     end
     HrisSyncIssue.check_no_admin
     grants
@@ -95,10 +110,13 @@ class AccountGrants::CommandHandler
   #
   # @param account [TenantUser]
   # @param removed_by_id [String, nil] person_id of the actor
+  # @param removed_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
+  # @param acting_account_id [String, nil] the membership that actor acted through, when they had one
   # @return [AccountGrants::Aggregate]
   # @raise [AccountGrants::Aggregate::AccountGone] when the account has ended, or has a person
   # @raise [AccountGrants::Aggregate::LastAdmin] when it is the last admitted admin
-  def remove_account(account, removed_by_id: nil)
+  def remove_account(account, removed_by_id: nil, removed_by_user_id: nil, as_platform_admin: false, acting_account_id: nil)
     @repository.with_grants do |grants|
       hold_live_accounts
       release_destroyed_links(grants, account.id, nil)
@@ -109,9 +127,11 @@ class AccountGrants::CommandHandler
       grants.ensure_an_admin_outlives!([ account.id ], admitted: TenantUser.admitted.pluck(:id))
       AccountGrants::Aggregate::GRANTS.each do |grant|
         settle(grants, grant, account.id, nil, nil)
-        grants.remove(grant, tenant_user_id: account.id, person_id: nil, effective_on: today, removed_by_id:)
+        grants.remove(grant, tenant_user_id: account.id, person_id: nil, effective_on: today, removed_by_id:,
+                             removed_by_user_id:, as_platform_admin:, acting_account_id:)
       end
-      grants.remove_role(tenant_user_id: account.id, person_id: nil, effective_on: today, removed_by_id:)
+      grants.remove_role(tenant_user_id: account.id, person_id: nil, effective_on: today, removed_by_id:,
+                         removed_by_user_id:, as_platform_admin:, acting_account_id:)
     end
   end
 
@@ -140,6 +160,9 @@ class AccountGrants::CommandHandler
   # @param person [Person]
   # @param match [String, Symbol] one of {AccountGrants::Aggregate::MATCHES}
   # @param linked_by_id [String, nil] person_id of the actor
+  # @param linked_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
+  # @param acting_account_id [String, nil] the membership that actor acted through, when they had one
   # @return [AccountGrants::Aggregate]
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
@@ -150,7 +173,7 @@ class AccountGrants::CommandHandler
   # @raise [AccountGrants::Aggregate::TieChanged] when the account was tied during the link; retrying succeeds
   # @raise [AccountGrants::Aggregate::TiedElsewhere] when a link other than an admin's names someone the account isn't tied to, while they are admitted
   # @raise [AccountGrants::Aggregate::PersonTiedElsewhere] when an admin's link names someone another account with no person is tied to
-  def link_account(account, person, match:, linked_by_id: nil)
+  def link_account(account, person, match:, linked_by_id: nil, linked_by_user_id: nil, as_platform_admin: false, acting_account_id: nil)
     grants = ActiveRecord::Base.transaction do
       hold_person(person.id)
       checked = end_tied_mcp_access(account)
@@ -166,7 +189,7 @@ class AccountGrants::CommandHandler
         raise AccountGrants::Aggregate::PersonLeft, "a person who has left can't be linked" if left?(person.id)
 
         grants.link_account(tenant_user_id: account.id, person_id: person.id, effective_on: today,
-                            linked_by_id:, match: match.to_s, tie_released: tied_to_unadmitted?(grants, account),
+                            linked_by_id:, linked_by_user_id:, as_platform_admin:, acting_account_id:, match: match.to_s, tie_released: tied_to_unadmitted?(grants, account),
                             live: live_ties(grants, person.id),
                             **held_in_column(account, person.id, ties: match.to_s == "admin"))
       end

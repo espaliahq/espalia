@@ -37,6 +37,8 @@ class OrgUnitActivity < ApplicationRecord
   belongs_to :other_unit, class_name: "OrgUnit", optional: true
   belongs_to :person, optional: true
   belongs_to :actor, class_name: "Person", optional: true
+  # The membership an actor with no person here acted through; gone once it is forgotten.
+  belongs_to :actor_account, class_name: "TenantUser", optional: true
 
   # Every event carries a correlation id; the event's own id stands in for one
   # recorded without.
@@ -130,12 +132,20 @@ class OrgUnitActivity < ApplicationRecord
   # @param apart_from [String, nil] a cause whose own later changes don't count
   # @param passing_over [Array<String>] event ids whose change backs don't count either
   # @return [Boolean] true when nothing has changed the same fact since
-  def latest?(apart_from: nil, passing_over: [])
+  def latest?(apart_from: nil, passing_over: []) = !later_changes(apart_from:, passing_over:).exists?
+
+  # @param apart_from [String, nil] a cause whose own later changes don't count
+  # @param passing_over [Array<String>] event ids whose change backs don't count either
+  # @return [OrgUnitActivity, nil] the first change to the same fact since
+  def next_change(apart_from: nil, passing_over: []) = later_changes(apart_from:, passing_over:).order(:position).first
+
+  def later_changes(apart_from:, passing_over:)
     later = self.class.where(unit_id:, subject:).where(position: (position + 1)..)
     later = later.where.not(cause_id: apart_from) if apart_from
     later = later.where(changes_back_id: nil).or(later.where.not(changes_back_id: passing_over)) if passing_over.any?
-    !later.exists?
+    later
   end
+  private :later_changes
 
   # @return [Boolean]
   def changed_back? = changed_back_by_id.present?
