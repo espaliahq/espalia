@@ -340,7 +340,7 @@ class Operations::OrgGraph::StructureWritesTest < ActiveSupport::TestCase
         assert_equal [ "Withdrew its structure of Stream and Lane", "Gave it a structure of its own: Stream and Lane" ],
                      [ withdrawal, declaration ].map { it.parts.find { |part| part.entry.subject == "structure" }.description }
         assert_equal [ "withdrew its structure", "gave it a structure of its own" ], [ withdrawal, declaration ].map { it.group.summary.split(" and ").last }
-        assert_equal [ nil, "A change to Payments's type on #{Date.current} replaced this; change that back first" ], [ withdrawal, declaration ].map(&:refusal)
+        assert_equal [ nil, "A change to Payments's type on #{Date.current} replaced this since, so it can't be changed back" ], [ withdrawal, declaration ].map(&:refusal)
         assert_equal [ @admin.person.name ] * 2, [ withdrawal, declaration ].map { it.parts.find { |part| part.entry.subject == "structure" }.by }
       end
 

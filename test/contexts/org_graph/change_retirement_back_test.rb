@@ -1685,7 +1685,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @admin.rename_unit(platform, "Hub", effective_on: @retired_on + 1)
       end
 
-      assert_change_back_refused("plan-apply", "Renaming Hub on #{@retired_on + 1} replaced this; change that back first")
+      assert_change_back_refused("plan-apply", "Renaming Hub on #{@retired_on + 1} replaced this since, so it can't be changed back")
       assert_equal "Hub", as_tenant { OrgUnit.find(platform).name }
       assert as_tenant { OrgUnit.find(@checkout).retired_on }
     end

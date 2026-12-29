@@ -74,7 +74,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     ended = latest(@platform)
 
     assert_equal "MembershipEnded", ended.event_type
-    assert_raises(RuntimeError, match: "A change to someone's membership of Platform on 2026-02-01 replaced this; change that back first") { change_back(moved) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Platform on 2026-02-01 replaced this since, so it can't be changed back") { change_back(moved) }
     assert_raises(RuntimeError, match: "can't join a unit") { change_back(ended) }
     assert_nil membership(@ada, @platform)
     assert_not moved.reload.changed_back?
@@ -219,13 +219,13 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     assert_raises(RuntimeError, match: "A change to someone's membership of Payments on 2026-02-01 replaced this") { change_back(latest(@platform)) }
   end
 
-  should "name the latest later change, not one already changed back (#784)" do
+  should "name the change that replaced it, and give no advice a change back of it can't meet (#784)" do
     as_tenant { @structure.rename_unit(@platform, "Ledger", effective_on: "2026-01-10") }
     first = latest(@platform)
     as_tenant { @structure.rename_unit(@platform, "Hub", effective_on: "2026-01-20") }
     change_back(latest(@platform))
 
-    assert_raises(RuntimeError, match: /\AChanging back a change to Ledger on 2026-01-20 replaced this; change that back first\z/) do
+    assert_raises(RuntimeError, match: "Renaming Ledger on 2026-01-20 replaced this since, so it can't be changed back") do
       change_back(as_tenant { first.reload })
     end
   end

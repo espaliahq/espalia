@@ -498,7 +498,7 @@ class OrgGraph::DeclareStructureTest < ActiveSupport::TestCase
       change_back = OrgGraph::ChangeBackHandler.new(actor: admin_context)
       causes = OrgUnitActivity.where(subject: "structure").order(:created_at).pluck(:cause_id).uniq
       assert_equal 2, causes.size
-      reasons = [ "A change to Basket's type on #{@today} replaced this; change that back first",
+      reasons = [ "A change to Basket's type on #{@today} replaced this since, so it can't be changed back",
                   "This came with a change to a unit's own structure, so change the whole change back" ]
       causes.zip(reasons).each do |cause_id, reason|
         kinds = OrgUnitActivity.where(cause_id:, event_type: "UnitKindChanged").to_a
