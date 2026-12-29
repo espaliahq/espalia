@@ -606,7 +606,7 @@ class PersonDevelopment::CommandHandler
     # Load the aggregate ONCE, emit all seed + skip events inside a
     # single with_person_development block. Avoids per-event aggregate
     # replays.
-    @repository.with_person_development(person_id, framework_id, writer: seeded_by_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id) do |aggregate|
       prior_rows.each do |rating|
         stable_id = rating.capability_stable_id
         pair = [ stable_id, rating.level_ordinal ]

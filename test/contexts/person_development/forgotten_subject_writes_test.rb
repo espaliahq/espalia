@@ -13,10 +13,11 @@ class PersonDevelopment::ForgottenSubjectWritesTest < ActiveSupport::TestCase
 
   # Commands that hold their writer before they open the stream, or that a
   # forgotten writer may still make.
-  WRITER_HELD_BEFORE = {
+  WRITER_EXCEPTIONS = {
     request_evidence: "refuses its requester itself",
     record_evidence_for_request: "holds the person answering as the person asked",
-    withdraw_own_feedback: "the author takes back their own words about a former member"
+    withdraw_own_feedback: "the author takes back their own words about a former member",
+    seed_ratings_from_prior_cycle: "carries ratings forward after join_cycle's append, naming no one"
   }.freeze
 
   WRITER = /\A(?:author_id|\w+_by_id|\w+_by)\z/
@@ -76,7 +77,7 @@ class PersonDevelopment::ForgottenSubjectWritesTest < ActiveSupport::TestCase
 
   should "name the person making the change as the writer in every command a person makes" do
     self.class.writers.each_key do |command|
-      next if WRITER_HELD_BEFORE.key?(command)
+      next if WRITER_EXCEPTIONS.key?(command)
 
       spy = DoorSpy.new
       positional, keywords = placeholder_args(command, writer: "the-writer")
@@ -86,6 +87,14 @@ class PersonDevelopment::ForgottenSubjectWritesTest < ActiveSupport::TestCase
     end
   end
 
+  should "seed an enrollment with no writer, so a forgotten enroller's cohort still joins" do
+    spy = DoorSpy.new
+    positional, keywords = placeholder_args(:seed_ratings_from_prior_cycle, writer: "the-writer")
+    PersonDevelopment::CommandHandler.new(repository: spy).seed_ratings_from_prior_cycle(*positional, **keywords)
+
+    assert_equal [ nil ], spy.writers
+  end
+
   context "a forgotten person making a change about someone else" do
     setup do
       @writer = create(:person, tenant: @tenant)
@@ -93,7 +102,7 @@ class PersonDevelopment::ForgottenSubjectWritesTest < ActiveSupport::TestCase
     end
 
     writers.each_key do |command|
-      next if WRITER_HELD_BEFORE.except(:request_evidence).key?(command)
+      next if WRITER_EXCEPTIONS.except(:request_evidence).key?(command)
 
       should "be refused by #{command}, and store nothing" do
         before = event_count
