@@ -418,7 +418,7 @@ class OrgGraph::ChangeBackHandler
 
     entries.each do |entry|
       next if cap?(entry, retirements)
-      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && touches?(entry, it.unit_id) }
+      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && (touches?(entry, it.unit_id) || placed_by?(entry, it)) }
         raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT)
       end
       retired = retired_since(entry, retirements)
@@ -828,6 +828,12 @@ class OrgGraph::ChangeBackHandler
 
   # A change that can't come back while the unit stays retired.
   def touches?(entry, unit_id) = entry.unit_id == unit_id || entry.before&.dig("parent_id") == unit_id
+
+  # The place a merge gave someone in its successor when their HRIS couldn't
+  # follow is part of the retirement: alone, its change back leaves them in no team.
+  def placed_by?(entry, retirement)
+    entry.event_type == "MembershipSet" && Array(recorded(retirement).data[:successor_ids]).include?(entry.unit_id)
+  end
 
   def alongside(entries, retirements) = entries.reject { |entry| retirements.any? { retired_with?(entry, it) } }
 

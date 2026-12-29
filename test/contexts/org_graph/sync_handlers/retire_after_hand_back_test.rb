@@ -112,6 +112,19 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "refuse to change back alone the place a merge gave someone in its successor" do
+    hand_back_with_held_membership
+    as_tenant do
+      @admin.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ @billing ],
+                                                     effective_on: "2026-06-30", retire_predecessors: true)
+    end
+
+    as_tenant do
+      placed = OrgUnitActivity.where(unit_id: @billing, person_id: @ada.id, event_type: "MembershipSet").sole
+      assert_equal OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT, change_backs.refusal(placed)
+    end
+  end
+
   should "still refuse to change back an end the HRIS wrote itself" do
     grace = as_tenant { create(:person, tenant: @tenant) }
     hand_back_with_held_membership do
