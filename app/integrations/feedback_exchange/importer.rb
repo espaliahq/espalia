@@ -133,7 +133,8 @@ class FeedbackExchange::Importer
     end
 
     if author_forgotten?(item)
-      write(ledger, status: ledger.status, evidence_id: item.id, record: nil, peer_updated_at: peer_updated_at(record))
+      write(ledger, status: ledger.status.in?(%w[imported updated]) ? ledger.status : "imported",
+                    evidence_id: item.id, record: nil, peer_updated_at: peer_updated_at(record))
       return result(:unchanged, evidence_id: item.id, assignment_id: assignment_id_for(item))
     end
 

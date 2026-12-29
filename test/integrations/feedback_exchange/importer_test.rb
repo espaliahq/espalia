@@ -244,6 +244,10 @@ class FeedbackExchange::ImporterTest < ActiveSupport::TestCase
       assert_equal "**Great** work on the incident call, *calm and clear*.", EvidenceItem.find(evidence_id).content
       assert_equal Time.utc(2026, 10, 19), ledger.peer_updated_at
 
+      ledger.update!(status: "skipped", skip_reason: "invalid_record")
+      assert_equal :unchanged, @importer.import(exchange_record(text: "Again", updated_at: "2026-10-19T12:00:00Z")).outcome
+      assert_equal "imported", ledger.reload.status
+
       assert_equal :withdrawn, @importer.import(exchange_record(status: "withdrawn", updated_at: "2026-10-20T00:00:00Z")).outcome
       item = EvidenceItem.find(evidence_id)
       assert item.withdrawn?
