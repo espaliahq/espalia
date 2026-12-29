@@ -228,7 +228,8 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within(SIDEBAR) { assert_text LEFT_OUT_NOTE }
       screenshot("left_out_preview")
 
-      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"),
+                                      expect_text: "Changed back. Ada Quill stayed out, as they weren't here on every day since.")
       within(SIDEBAR) { assert_text "Brought the unit back empty without Ada Quill, who wasn't here on every day since" }
       within("#org-graph-unit") { assert_no_text "Ada Quill" }
     end

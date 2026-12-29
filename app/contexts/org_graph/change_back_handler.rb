@@ -45,7 +45,12 @@ class OrgGraph::ChangeBackHandler
   def initialize(actor:, repository: OrgGraph::Repository.new)
     @actor = actor!(actor)
     @repository = repository
+    @left_out_ids = []
   end
+
+  # @return [Array<String>] the people the last change back left out of a unit
+  #   it brought back, as they weren't here on every day since
+  attr_reader :left_out_ids
 
   # @param entry [OrgUnitActivity] the entry to change back
   # @param effective_on [Date, String, nil] when the inverse takes effect;
@@ -236,6 +241,7 @@ class OrgGraph::ChangeBackHandler
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
         left_out = left_out_ends(entries, entries.select { it.event_type == "UnitRetired" })
+        @left_out_ids = left_out.map(&:person_id).uniq
         ends_kept = @repository.one_moment { as_refusal { write_inverses(entries, effective_on:, apart_from:) } }
         entries.uniq(&:event_id).reject { cap?(it, entries) || left_out.include?(it) }.each { ensure_inverted!(it, earlier:) }
         ends_kept

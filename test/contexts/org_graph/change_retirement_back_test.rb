@@ -740,6 +740,15 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal({ @payments => false, @checkout => true }, returned_none)
     end
 
+    should "tell an MCP caller who the change back left out, by name" do
+      cause_id = retirement_cause(@checkout)
+      mark_left(@ada, on: @retired_on + 1)
+
+      result = as_tenant { Operations::OrgGraph::ChangeBackGroup.call(context: @admin_context, params: { cause_id: }) }
+
+      assert_equal [ { person_id: @ada.id, name: @ada.name } ], result[:left_out]
+    end
+
     should "tell a reader who can't change things back only how many stayed out, naming nobody as away since" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)
@@ -2964,6 +2973,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_nil change_back.group_refusal(cause_id)
       assert_equal people.map(&:id).sort, change_back.left_out(cause_id).sort
       change_back.change_back_group(cause_id)
+      assert_equal people.map(&:id).sort, change_back.left_out_ids.sort, "the write tells its caller who it left out"
     end
     assert_not as_tenant { OrgGraph::Repository.new.load_structure }.unit(unit_id).retired
     assert_empty as_tenant { OrgMembership.where(unit_id:, person_id: people.map(&:id)) }
