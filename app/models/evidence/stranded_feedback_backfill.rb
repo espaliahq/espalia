@@ -10,5 +10,5 @@
 class Evidence::StrandedFeedbackBackfill < Evidence::SelfFeedbackBackfill
   private
 
-  def scope = PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggester.candidates(EvidenceItem.all)
+  def waiting_ids = PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggester.waiting(EvidenceItem.all)
 end

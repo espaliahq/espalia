@@ -432,9 +432,10 @@ Rules, all deliberate:
   `StrandedEvidenceSuggester` runs on `FrameworkVersionMigrated`, after the
   publish commits, and asks `Evidence::SuggestPlacementsJob` about each item
   an `archived` mapping stranded, twenty a minute across the publish. It
-  picks items as the self feedback backfill does (human-written, someone
-  not forgotten, no pending or decided suggestion, not yet answered), so
-  handling a publish twice asks once. Like `PlacementSuggester` it is never
+  asks about human-written feedback about someone not forgotten, with no
+  suggestion or answer since the publish: one from before was about the
+  retired cell, and the new run supersedes a pending one. The job records
+  when it answered, so handling a publish twice asks once. Like `PlacementSuggester` it is never
   a projection. `bin/rails evidence:suggestions:backfill_stranded`
   (`Evidence::StrandedFeedbackBackfill`) covers items publishes stranded
   before this handler existed, with the same dry run, `CONFIRM=1`, `TENANT`
