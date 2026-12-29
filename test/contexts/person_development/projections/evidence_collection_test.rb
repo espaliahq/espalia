@@ -527,6 +527,27 @@ class PersonDevelopment::Projections::EvidenceCollectionTest < ActiveSupport::Te
       end
     end
 
+    should "withdraw an item a split orphans even when the publish also archives a link someone removed earlier" do
+      emit(PersonDevelopment::Events::EvidenceLinkAdded,
+        evidence_id: @ev_id, capability_stable_id: @to_stable_id, level_ordinal: 3,
+        linked_by_id: @author.id, rationale: nil)
+      emit(PersonDevelopment::Events::EvidenceLinkRemoved,
+        evidence_id: @ev_id, capability_stable_id: @from_stable_id, level_ordinal: 3,
+        removed_by_id: @author.id, reason: "Mislinked")
+
+      emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+        framework_id: @framework_id, old_version: 1, new_version: 2,
+        mappings: [ { from_stable_id: @from_stable_id, to_stable_id: nil,
+                      mapping_type: "archived", requires_reassessment: false },
+                    { from_stable_id: @to_stable_id, to_stable_id: SecureRandom.uuid_v7,
+                      mapping_type: "split", requires_reassessment: true } ])
+
+      ActsAsTenant.with_tenant(@tenant) do
+        item = EvidenceItem.find(@ev_id)
+        assert_equal [ "withdrawn", "framework_migration_orphaned" ], [ item.link_status, item.withdrawal_reason ]
+      end
+    end
+
     # Regression: `same`/`evolved` onto a survivor the item is ALREADY linked
     # to at the same level. `idx_evidence_links_natural_key` forbids re-keying
     # the retiring link, so it is closed as merged and the survivor link stays.

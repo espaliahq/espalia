@@ -115,12 +115,12 @@ class PersonDevelopment::Projections::EvidenceCollection
 
         # Only mappings that actually touch links feed the withdrawal pass,
         # so a no-op mapping never sweeps up an unrelated link-less item.
-        touched_evidence_ids.concat(link_scope.pluck(:evidence_id))
+        touched_evidence_ids.concat(link_scope.where(link_status: "active").pluck(:evidence_id))
         rekey_links(link_scope, to_stable_id, timestamp)
         item_scope.update_all(capability_stable_id: to_stable_id, updated_at: Time.current)
       when "archived", "split"
         (mapping[:mapping_type] == "archived" ? stranded_evidence_ids : touched_evidence_ids)
-          .concat(link_scope.pluck(:evidence_id))
+          .concat(link_scope.where(link_status: "active").pluck(:evidence_id))
         link_scope.where(link_status: "active").update_all(
           link_status: "removed",
           removed_at: timestamp,
