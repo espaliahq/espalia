@@ -34,6 +34,7 @@ class ApplicationController < ActionController::Base
     "settings/connected_clients" => [ %w[index destroy], "the account's own MCP tokens, found among its own" ],
     "settings/notifications" => [ %w[show update], "the account's own notification preferences" ],
     "settings/color_schemes" => [ %w[update], "the account's own display preference" ],
+    "settings/global_admin_changes" => [ %w[index], "the global admin audit belongs to no tenant, and only global admins reach it" ],
     "users/tenant_switches" => [ %w[create], "choosing a tenant among the account's memberships" ],
     "users/sessions" => [ :all, "signing in and out comes before any tenant" ],
     "users/omniauth_callbacks" => [ :all, "signing in with Google comes before any tenant" ],

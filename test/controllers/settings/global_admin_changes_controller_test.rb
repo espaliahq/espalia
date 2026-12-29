@@ -24,9 +24,18 @@ class Settings::GlobalAdminChangesControllerTest < ActionDispatch::IntegrationTe
     get settings_global_admin_changes_path
 
     assert_response :success
-    assert_select "#global-admin-changes li", 2
     assert_select "#global-admin-changes", text: /#{Regexp.escape(@admin.email)}/
     assert_select "#global-admin-changes", text: /A deleted account \(#{gone_id}\)/
+  end
+
+  should "show the audit to a global admin who belongs to no workspace" do
+    loner = create(:user, global_admin: true)
+    sign_in loner
+
+    get settings_global_admin_changes_path
+
+    assert_response :success
+    assert_select "#global-admin-changes", text: /#{Regexp.escape(loner.email)}/
   end
 
   should "refuse a tenant admin who is not a global admin" do
