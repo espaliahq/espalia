@@ -79,6 +79,21 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     end
   end
 
+  should "let a leaving that withdrew a sync's return dated before its leaving be corrected, as that leaving binds nothing" do
+    start_sequence
+    [ [ :leave, -90 ], [ :return, -60 ] ].each { assert attempt(it), it.inspect }
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@person.id, @unit, provider: "espalia", effective_on: day(-50).iso8601, allocation: 1)
+      append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601)
+    end
+    assert attempt([ :sync_return, 0 ])
+    assert attempt([ :retire, -5 ])
+    assert attempt([ :leave, -30 ])
+
+    assert attempt([ :leave, -25 ])
+    assert_equal day(-25), person.left_on
+  end
+
   context "with a leaving still ahead that a stream written before leavings waited holds" do
     setup do
       start_sequence

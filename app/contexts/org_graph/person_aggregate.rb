@@ -1020,10 +1020,11 @@ class OrgGraph::PersonAggregate
 
   # The leaving a withdrawn return followed binds a correction only while
   # one of the ends it made couldn't be restored, as that end won't move,
-  # and never once a leaving has stood before it.
+  # and never once a leaving has stood before it. A return that cancelled its
+  # leaving binds nothing.
   def withdrawn_floor
     @withdrawn.filter_map do |pair, cleared, _|
-      pair.last&.to_date if !cleared[:passed] && marked_units(cleared).intersect?(cleared[:ends].keys)
+      pair.last&.to_date if !cleared[:passed] && !before_its_leaving?(pair) && marked_units(cleared).intersect?(cleared[:ends].keys)
     end.max
   end
 
