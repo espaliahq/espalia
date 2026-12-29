@@ -31,13 +31,13 @@ class Operations::Frameworks::PublishVersion < Operations::Base
   end
 
   # @return [Hash] { framework_id:, publication_id:, draft_version:, status: "queued" }
-  # @raise [RuntimeError] when the draft cannot be published as it stands
+  # @raise [DomainRefusal] when the draft cannot be published as it stands
   def perform
-    raise "No draft in progress." unless framework.draft?
-    raise "Publishing needs a membership in this tenant." if context.tenant_user.nil?
+    raise DomainRefusal, "No draft in progress." unless framework.draft?
+    raise DomainRefusal, "Publishing needs a membership in this tenant." if context.tenant_user.nil?
 
     unmapped = Frameworks::RetiringCapabilitiesQuery.new(framework).unmapped_names
-    raise "Add a migration mapping before publishing: #{unmapped.to_sentence}." if unmapped.any?
+    raise DomainRefusal, "Add a migration mapping before publishing: #{unmapped.to_sentence}." if unmapped.any?
 
     FrameworkPublication.reap_stale!(framework.framework_id)
     publication = FrameworkPublication.create!(
@@ -55,7 +55,7 @@ class Operations::Frameworks::PublishVersion < Operations::Base
       status: "queued"
     }
   rescue ActiveRecord::RecordNotUnique
-    raise "v#{framework.draft_version} is already being published."
+    raise DomainRefusal, "v#{framework.draft_version} is already being published."
   end
 
   private

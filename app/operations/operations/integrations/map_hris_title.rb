@@ -37,7 +37,6 @@ class Operations::Integrations::MapHrisTitle < Operations::Base
   #   people the next sync will assign or move
   def perform
     title = params[:title].strip
-    validate_title!(title)
     role = find_role!
     validate_level!(role)
 
@@ -57,8 +56,8 @@ class Operations::Integrations::MapHrisTitle < Operations::Base
 
   private
 
-  def validate_title!(title)
-    return if title.length <= MAX_TITLE_LENGTH
+  def check_params!
+    return if params[:title].strip.length <= MAX_TITLE_LENGTH
 
     raise ParameterError, "title: must be #{MAX_TITLE_LENGTH} characters or fewer"
   end

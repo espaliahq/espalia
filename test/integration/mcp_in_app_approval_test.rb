@@ -153,7 +153,7 @@ class McpInAppApprovalTest < ActionDispatch::IntegrationTest
     # A row minted before the operation's input rules tightened: the arguments
     # were valid when submitted and aren't now. The blanket rescue would say
     # "Could not execute operation", leaving the user with no idea why.
-    should "surface a ParameterError's own message rather than the generic alert" do
+    should "surface a ParameterError's own message and close the request" do
       stale = as_mcp_call_by(@user, @application, tenant: @tenant) { Mcp::PendingApproval.create!(
         user: @user, tenant: @tenant, client_application: @application,
         operation_class: "Operations::Frameworks::AddCollaborator",
@@ -165,7 +165,7 @@ class McpInAppApprovalTest < ActionDispatch::IntegrationTest
 
       assert_redirected_to mcp_approval_path(stale)
       assert_match(/editor is framework-wide/, flash[:alert])
-      assert_equal "pending", stale.reload.status
+      assert_equal "refused", stale.reload.status
     end
 
     should "refuse re-approval after it has already been resolved" do

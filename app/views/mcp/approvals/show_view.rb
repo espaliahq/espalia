@@ -6,7 +6,8 @@
 class Views::Mcp::Approvals::ShowView < Views::Base
   include Phlex::Rails::Helpers::Routes
 
-  STATUS_TONES = { "pending" => :warning, "approved" => :success, "rejected" => :danger, "expired" => :neutral }.freeze
+  STATUS_TONES = { "pending" => :warning, "approved" => :success, "rejected" => :danger, "expired" => :neutral,
+                   "refused" => :danger }.freeze
 
   # @param approval [Mcp::PendingApproval]
   # @param notice [String, nil] the operation's warning for this approval
@@ -20,6 +21,7 @@ class Views::Mcp::Approvals::ShowView < Views::Base
       div(class: "w-full max-w-2xl space-y-6") do
         header
         render(Components::Kit::Alert.new(tone: :warning)) { @notice } if @notice
+        render(Components::Kit::Alert.new(tone: :danger)) { "Not run: #{@approval.refusal}" } if @approval.refused?
         details_card
         arguments_card
         result_card if @approval.executed_at

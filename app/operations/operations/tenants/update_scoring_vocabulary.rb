@@ -37,7 +37,6 @@ class Operations::Tenants::UpdateScoringVocabulary < Operations::Base
   #   now read (the shipped word where an override was cleared), so a client
   #   sees the result rather than having to re-read it
   def perform
-    validate_lengths!
     tenant = ActsAsTenant.current_tenant
     # `compact` drops the labels this call did not mention; an explicit ""
     # survives it, which is what clears an override.
@@ -51,7 +50,7 @@ class Operations::Tenants::UpdateScoringVocabulary < Operations::Base
 
   # At the boundary, so an over-long label is invalid *input* (-32602 over
   # MCP) rather than an internal error from the model's own validation.
-  def validate_lengths!
+  def check_params!
     too_long = params.slice(*Tenant::STATE_LABEL_ATTRIBUTES)
       .select { |_, value| value.is_a?(String) && value.strip.length > MAX_LENGTH }
     return if too_long.empty?
