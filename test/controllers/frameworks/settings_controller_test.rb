@@ -108,6 +108,22 @@ class Frameworks::SettingsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "redirect back with an alert naming a threshold that isn't a number (#602)" do
+      sign_in @admin_user
+
+      %w[abc 1.2.3].each do |value|
+        patch framework_settings_path(framework_id: @framework_id),
+              params: { settings: { mastery_threshold: value, overperformance_cap: "2" } }
+
+        assert_redirected_to framework_settings_path(framework_id: @framework_id)
+        assert_equal "Mastery Threshold must be a number.", flash[:alert]
+      end
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil FrameworkState::Framework.find_by!(framework_id: @framework_id).mastery_threshold
+      end
+    end
+
     should "emit a ScoringThresholdsConfigured event" do
       sign_in @admin_user
       stream = ActsAsTenant.with_tenant(@tenant) { EventStreamNaming.framework_stream(@framework_id) }

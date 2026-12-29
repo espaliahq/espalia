@@ -64,12 +64,14 @@ class Frameworks::SettingsController < ApplicationController
   # Resolves a decimal param: blank string → nil (use system default), otherwise BigDecimal.
   #
   # @param value [String, nil]
-  # @param _key [Symbol] unused, kept for clarity
+  # @param key [Symbol] the setting, named in the alert when the value isn't a number
   # @return [BigDecimal, nil]
-  def resolve_value(value, _key)
+  # @raise [Operations::Base::ParameterError] when the value isn't a number
+  def resolve_value(value, key)
     return nil if value.blank?
 
-    BigDecimal(value.to_s)
+    BigDecimal(value.to_s, exception: false) ||
+      raise(Operations::Base::ParameterError, "#{setting_label(key)} must be a number.")
   end
 
   # Resolves an integer param: blank string → nil (use system default), otherwise Integer.
@@ -81,6 +83,12 @@ class Frameworks::SettingsController < ApplicationController
     return nil if value.blank?
 
     value.to_i
+  end
+
+  # @param key [Symbol]
+  # @return [String] the setting's label on the form
+  def setting_label(key)
+    Views::Frameworks::SettingsView::SETTINGS.find { it[:key] == key }.fetch(:label)
   end
 
   # @return [Hash] system default values for scoring thresholds
