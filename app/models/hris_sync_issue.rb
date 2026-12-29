@@ -481,9 +481,10 @@ class HrisSyncIssue < ApplicationRecord
   # @param today [Date]
   # @return [void]
   def self.record_unrecorded_person(person_id:, today: ActsAsTenant.current_tenant.today)
-    issue = find_or_initialize_by(kind: "unrecorded_person", person_id:)
-    issue.first_seen_on ||= today
-    issue.update!(provider: "espalia", last_seen_on: today)
+    issue = create_or_find_by!(kind: "unrecorded_person", person_id:) do
+      it.assign_attributes(provider: "espalia", first_seen_on: today, last_seen_on: today)
+    end
+    issue.update!(provider: "espalia", last_seen_on: today) unless issue.previously_new_record?
   end
 
   # @param person_id [String] a person the Org Graph has now recorded, or one
