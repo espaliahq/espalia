@@ -74,7 +74,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     ended = latest(@platform)
 
     assert_equal "MembershipEnded", ended.event_type
-    assert_raises(RuntimeError, match: "A later change has replaced this one") { change_back(moved) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Platform on 2026-02-01 replaced this; change that back first") { change_back(moved) }
     assert_raises(RuntimeError, match: "can't join a unit") { change_back(ended) }
     assert_nil membership(@ada, @platform)
     assert_not moved.reload.changed_back?
@@ -202,7 +202,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
     set = latest(@payments)
     as_tenant { @handler.set_membership(@ada.id, @payments, **ESPALIA, allocation: 0.5) }
-    assert_raises(RuntimeError, match: "later change") { change_back(set) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Payments on 2026-02-01 replaced this") { change_back(set) }
 
     overtaking = latest(@payments)
     change_back(overtaking)
@@ -216,7 +216,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       @handler.set_membership(@ada.id, @payments, **ESPALIA)
     end
 
-    assert_raises(RuntimeError, match: "later change") { change_back(latest(@platform)) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Payments on 2026-02-01 replaced this") { change_back(latest(@platform)) }
   end
 
   should "check for a later change only once it holds the lock ordinary writes take" do
@@ -229,7 +229,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       super(**options)
     end
 
-    assert_raises(RuntimeError, match: "later change") do
+    assert_raises(RuntimeError, match: "Renaming Payments Next on 2026-02-01 replaced this") do
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM, repository:).change_back(renamed) }
     end
     assert_not renamed.reload.changed_back?
@@ -373,7 +373,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back(inverse_of(rename))
       as_tenant { @structure.rename_unit(@payments, "Ledger", effective_on: "2026-02-01") }
 
-      assert_raises(RuntimeError, match: "later change") { change_back_group("request-1") }
+      assert_raises(RuntimeError, match: "Renaming Ledger on 2026-02-01 replaced this") { change_back_group("request-1") }
       assert_equal "Ledger", unit_name(@payments)
     end
 
@@ -949,7 +949,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
         @handler.set_membership(@grace.id, @platform, **ESPALIA, allocation: 0.5)
       end
 
-      assert_raises(RuntimeError, match: "later change") { change_back_group("request-1") }
+      assert_raises(RuntimeError, match: "A change to someone's membership of Platform on 2026-02-01 replaced this") { change_back_group("request-1") }
       assert membership(@ada, @platform)
     end
 

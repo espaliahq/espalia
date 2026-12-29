@@ -520,8 +520,9 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       end
       as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "other").move_unit(@checkout, @hall, effective_on: @start + 5) }
 
-      assert_equal OrgGraph::ChangeBackHandler::LATER, as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
-      assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::LATER) do
+      reason = "Moving Checkout on #{@start + 5} replaced this; change that back first"
+      assert_equal reason, as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).group_refusal("plan-apply") }
+      assert_raises(RuntimeError, match: reason) do
         as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
       end
     end

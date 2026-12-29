@@ -25,7 +25,7 @@ class OrgGraph::ChangeBackHandler
   GRANT = "Who may edit the Org Graph changes in its settings, not here"
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
-  LATER = "A later change has replaced this one; change that back first"
+  REPLACED = " replaced this; change that back first"
   WITHDREW_RESTORED = "This change withdrew a change to a unit that was restored on a later day, so it can't be " \
                       "changed back; make the change again instead"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
@@ -427,9 +427,8 @@ class OrgGraph::ChangeBackHandler
       raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
     end
     passing_over = passed_over(entries, apart_from:)
-    unless entries.reject { cap?(it, retirements) }.all? { |entry| entry.latest?(apart_from:, passing_over:) }
-      raise LATER
-    end
+    replaced = entries.reject { cap?(it, retirements) }.lazy.filter_map { it.next_change(apart_from:, passing_over:) }.first
+    raise later_refusal(replaced) if replaced
     raise "This moved the day they joined earlier, which can't be undone yet" if entries.any? { |entry| moved_start_earlier?(entry) }
 
     trial_inverses!(entries, apart_from:) if @previewing && retirements.none?
@@ -625,7 +624,7 @@ class OrgGraph::ChangeBackHandler
   rescue StandardError => e
     if OrgGraph::StructureAggregate::REFUSALS.include?(e.class)
       reason = failing ? kinds_refusal(failing, entries, apart_from:) : e.message
-      raise reason unless reason.nil? || reason == LATER || UNACTIONABLE.any? { reason.match?(it) }
+      raise reason unless reason.nil? || reason.end_with?(REPLACED) || UNACTIONABLE.any? { reason.match?(it) }
 
       raise later_shape_refusal(retirements, failing, entries) ||
             (retyped_parent_refusal(retirements, entries) unless failing) || undated(reason) || same_change_refusal(failing)
@@ -652,6 +651,26 @@ class OrgGraph::ChangeBackHandler
     held = owner ? "#{owner} structure" : "the retirement"
     first = later.event_type == "UnitCreated" ? "move or retire #{unit_name(unit)} first" : "change that back first"
     "#{since(later, unit, owner, structure_id)}, so #{held} can't be changed back; #{first}"
+  end
+
+  # Names the change that replaced this one, so the person knows which to change back first.
+  def later_refusal(later)
+    source = " in #{HrisConfig.provider_label(later.provider)}" unless (later.provider || ESPALIA) == ESPALIA
+    "#{later_name(later)}#{source} on #{later.effective_on}#{REPLACED}"
+  end
+
+  def later_name(later)
+    unit = unit_name(unit_for(later.unit_id))
+    return "Changing back a change to #{unit}" if later.changes_back_id
+    case later.event_type
+    when "UnitRenamed" then "Renaming #{unit}"
+    when "UnitMoved" then "Moving #{unit}"
+    when "UnitRetired" then "Retiring #{unit}"
+    when "UnitOwnerAdded" then "Adding an owner to #{unit}"
+    when "UnitOwnerRemoved" then "Removing an owner from #{unit}"
+    when "MembershipSet", "MembershipEnded", "MembershipMoved" then "A change to someone's membership of #{unit}"
+    else part_name(later)
+    end
   end
 
   # A change back takes the original's own date, so a reason that asks for another one says only what stands in the way.
@@ -752,7 +771,9 @@ class OrgGraph::ChangeBackHandler
   def kinds_refusal(structure, entries, apart_from:)
     return unless structure.subject == "structure"
 
-    moved_out_refusal(structure, entries) || (LATER unless structure_kinds(structure, entries).all? { entry_latest?(it, entries, apart_from:) })
+    passing_over = passed_over(entries, apart_from:)
+    moved_out_refusal(structure, entries) ||
+      structure_kinds(structure, entries).lazy.filter_map { it.next_change(apart_from:, passing_over:) }.first&.then { later_refusal(it) }
   end
 
   # A unit the structure retyped that a later move took out from beneath it, which its type change can't follow back.

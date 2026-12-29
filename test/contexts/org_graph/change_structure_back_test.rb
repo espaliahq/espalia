@@ -94,7 +94,7 @@ class OrgGraph::ChangeStructureBackTest < ActiveSupport::TestCase
     assert_equal "A change to a structure's unit types can't be changed back yet", group_refusal(structure_cause)
     assert_equal "A change to a structure's unit types can't be changed back yet",
                  as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).refusal(latest_structure_entry) }
-    assert_equal "A later change has replaced this one; change that back first", group_refusal(declaration)
+    assert_equal "A change to Payments's structure on #{@today} replaced this; change that back first", group_refusal(declaration)
   end
 
   private
