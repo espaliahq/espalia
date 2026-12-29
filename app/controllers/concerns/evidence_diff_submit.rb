@@ -38,7 +38,7 @@ module EvidenceDiffSubmit
       else               diff_new(params_hash)
       end
     end
-  rescue RubyEventStore::WrongExpectedEventVersion, ActiveRecord::Deadlocked
+  rescue RubyEventStore::WrongExpectedEventVersion, Operations::Base::ConflictError, ActiveRecord::Deadlocked
     raise Operations::Base::ParameterError, VERSION_CONFLICT
   end
 

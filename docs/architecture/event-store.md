@@ -67,6 +67,8 @@ end
 
 Most repositories load an aggregate by replaying its whole stream, which stays cheap while a stream is one person's or one framework's. No repository uses `AggregateRoot::SnapshotRepository`.
 
+A Person Development write that another write to the same stream beat raises `PersonDevelopment::Repository::VersionConflict`, a `WrongExpectedEventVersion`, and stores nothing. Every operation refuses it as `Operations::Base::ConflictError` with a message asking the person to try again, which MCP answers as -32602 ([#651](https://github.com/espaliahq/espalia/issues/651)).
+
 The Org Graph structure stream is the exception. It holds a tenant's whole unit tree, and every structure command loads it, so each process keeps the aggregate it last loaded per tenant in `OrgGraph::StructureCache` ([#506](https://github.com/espaliahq/espalia/issues/506)). A load then reads only the events written since.
 
 - **What an entry holds.** The aggregate's Marshal bytes, the stream version they reflect, and the id of the event at that version. Nothing leaves the process, and a restart empties it.
