@@ -251,6 +251,22 @@ class OrgGraph::StructureCommandHandler
     end
   end
 
+  # A creation held across a withdrawal needed the right to change both
+  # structures, so changing it back does too.
+  #
+  # @param held [Array<String, nil>] the structures the creation held across
+  # @see OrgGraph::StructureAggregate#change_held_creation_back
+  def change_held_creation_back(unit_id, held:, **options)
+    check = lambda do
+      authorize_unit!(unit_id)
+      authorize_create_across!(*held)
+    end
+    check.call
+    with_structure_checked(OrgGraph::PlanReference.new, check, grouped: true) do |structure|
+      unless_kinds_rebuilding { structure.change_held_creation_back(unit_id, **attributed(options, :retired_by_id)) }
+    end
+  end
+
   # @see OrgGraph::StructureAggregate#change_unit_kind
   def change_unit_kind(unit_id, level_id, **options)
     plan, options = OrgGraph::PlanReference.extract(options)
