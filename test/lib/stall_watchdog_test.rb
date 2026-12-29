@@ -52,6 +52,18 @@ class StallWatchdogTest < ActiveSupport::TestCase
     assert_match "SomeSystemTest#test_next stalled after an earlier test did", out.string
   end
 
+  should "deliver a raise still on its way when the test body ends" do
+    watchdog = StallWatchdog.new("SomeSystemTest#test_edge", limit: 0.05, out: StringIO.new)
+    Thread.handle_interrupt(StallWatchdog::Stalled => :never) do
+      watchdog.start
+      sleep 0.3
+
+      assert Thread.pending_interrupt?(StallWatchdog::Stalled)
+      assert_raises(StallWatchdog::Stalled) { watchdog.leave_body }
+    end
+    watchdog.stop
+  end
+
   context "inside the Minitest hooks" do
     should "turn a stall into an error on that test" do
       result = run_stalling { sleep 5 }
