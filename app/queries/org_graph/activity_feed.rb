@@ -53,14 +53,13 @@ class OrgGraph::ActivityFeed
   # @!attribute ends_kept [Integer] the ends its retirement held back that changing it back would leave
   # @!attribute left_out [Array<String>] the person ids changing it back would leave out, as
   #   {OrgGraph::ChangeBackHandler#left_out} reads them
-  Item = Data.define(:group, :parts, :refusal, :unit_count, :ends_kept, :left_out) do
-    def initialize(left_out: [], **) = super
+  # @!attribute comes_back_empty [Boolean] whether changing it back would bring its unit back with none of
+  #   the members it lost, as {OrgGraph::ChangeBackHandler#comes_back_empty?} reads it
+  Item = Data.define(:group, :parts, :refusal, :unit_count, :ends_kept, :left_out, :comes_back_empty) do
+    def initialize(left_out: [], comes_back_empty: false, **) = super
 
-    # @return [Boolean] whether changing it back would bring its unit back with none of the members it lost
-    def comes_back_empty?
-      ended = parts.filter_map { it.entry.person_id if %w[MembershipEnded MembershipEndMoved].include?(it.entry.event_type) }
-      left_out.any? && ends_kept.zero? && (ended - left_out).empty?
-    end
+    # @return [Boolean]
+    def comes_back_empty? = comes_back_empty
 
     # @return [Boolean]
     def changeable? = refusal.nil?
@@ -332,13 +331,17 @@ class OrgGraph::ActivityFeed
     whole = Item.whole_cause?(parts, unit_count)
     refusal = whole ? group_refusal(group.cause_id) : parts.first.refusal
     changeable = whole && refusal.nil?
-    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, changeable), left_out: left_out(group, changeable))
+    unit_id = @unit&.id || (group.parts.first.unit_id if unit_count == 1)
+    left_out = left_out(group, changeable, unit_id)
+    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, changeable), left_out:,
+             comes_back_empty: left_out.any? && unit_id.present? && @change_back.comes_back_empty?(group.cause_id, unit_id))
   end
 
-  def left_out(group, changeable)
+  # On a unit's page, only the members its own retirement took out.
+  def left_out(group, changeable, unit_id)
     return [] unless changeable && !group.changed_back?
 
-    @change_back.left_out(group.cause_id)
+    @change_back.left_out(group.cause_id, unit_id:)
   end
 
   def ends_kept(group, changeable)

@@ -118,12 +118,13 @@ class OrgGraph::ChangeBackHandler
   # as the button it sits under is refused then too.
   #
   # @param cause_id [String]
+  # @param unit_id [String, nil] only that unit's retirement; nil for every unit the cause retired
   # @return [Array<String>] person ids
-  def left_out(cause_id)
+  def left_out(cause_id, unit_id: nil)
     previewing do
       ProjectionVersion.unless_rebuilding(ACTIVITY) do
         entries = OrgUnitActivity.caused_by(cause_id).to_a
-        left_out_ends(entries, entries.select { it.event_type == "UnitRetired" }).map(&:person_id).uniq
+        left_out_ends(entries, retirements(entries, unit_id)).map(&:person_id).uniq
       end
     end
   rescue ProjectionVersion::Rebuilding
@@ -131,6 +132,28 @@ class OrgGraph::ChangeBackHandler
   rescue *UNREADABLE => e
     Rails.error.report(e, handled: true)
     []
+  end
+
+  # Whether {#change_back_group} would bring the unit back with none of the
+  # members its retirement took out, as the write decides it. A fault reads
+  # as no, as the button it sits under is refused then too.
+  #
+  # @param cause_id [String]
+  # @param unit_id [String]
+  # @return [Boolean]
+  def comes_back_empty?(cause_id, unit_id)
+    previewing do
+      ProjectionVersion.unless_rebuilding(ACTIVITY) do
+        entries = OrgUnitActivity.caused_by(cause_id).to_a
+        retirement = retirements(entries, unit_id).first
+        retirement.present? && returns_none?(retirement, entries, left_out_ends(entries, [ retirement ]).map(&:person_id).uniq)
+      end
+    end
+  rescue ProjectionVersion::Rebuilding
+    false
+  rescue *UNREADABLE => e
+    Rails.error.report(e, handled: true)
+    false
   end
 
   private
@@ -1402,12 +1425,17 @@ class OrgGraph::ChangeBackHandler
     kept_cap_ids = own.map(&:event_id) & kept
     @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options,
                                       ends_kept: kept.size, kept_cap_ids:, superseded_cap_ids: superseded.map(&:event_id),
-                                      left_out_ids:, left_out_end_ids: left_out.map(&:event_id), returned_none: left_out_ids.any? && caps.empty? && all_left_out?(entry, entries, left_out_ids))
+                                      left_out_ids:, left_out_end_ids: left_out.map(&:event_id), returned_none: returns_none?(entry, entries, left_out_ids))
     kept.size
   end
 
-  def all_left_out?(retirement, entries, left_out_ids)
-    entries.none? { it.event_type == "MembershipEnded" && retired_with?(it, retirement) && left_out_ids.exclude?(it.person_id) }
+  def retirements(entries, unit_id)
+    entries.select { it.event_type == "UnitRetired" && (unit_id.nil? || it.unit_id == unit_id) }
+  end
+
+  def returns_none?(retirement, entries, left_out_ids)
+    left_out_ids.any? && caps_of([ retirement ]).empty? &&
+      entries.none? { it.event_type == "MembershipEnded" && retired_with?(it, retirement) && left_out_ids.exclude?(it.person_id) }
   end
 
   # A structure the retirement withdrew comes back over the units retired with it, as they come back too.

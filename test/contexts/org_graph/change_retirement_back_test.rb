@@ -714,6 +714,29 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal "Removed #{@ada.name}, who stayed out when the unit came back", ada_end.description
     end
 
+    should "judge on each unit's page, as the write does, whether that unit comes back empty when one request retired two" do
+      dot = as_tenant { create(:person, tenant: @tenant) }
+      as_tenant do
+        @people.record_person(dot.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "employed")
+        @people.set_membership(dot.id, @payments, provider: "espalia", effective_on: @start.iso8601, allocation: 1.0)
+        retiring = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        retiring.retire_unit(@checkout, effective_on: @retired_on)
+        retiring.retire_unit(@payments, effective_on: @retired_on)
+      end
+      [ @ada, @grace ].each { mark_left(it, on: @retired_on + 1) }
+
+      payments, checkout = as_tenant do
+        [ @payments, @checkout ].map { |id| OrgGraph::ActivityFeed.new(unit: OrgUnit.find(id), actor: @admin_context).items.find { it.group.cause_id == "plan-apply" } }
+      end
+      assert_nil OrgGraph::ActivityFeed.left_out_note(payments)
+      assert checkout.comes_back_empty?
+      assert_match(/\AThe unit will come back empty: /, OrgGraph::ActivityFeed.left_out_note(checkout))
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      returned_none = as_tenant { OrgUnitActivity.where(event_type: "UnitReinstated", unit_id: [ @payments, @checkout ]).to_h { [ it.unit_id, it.after["returned_none"].present? ] } }
+      assert_equal({ @payments => false, @checkout => true }, returned_none)
+    end
+
     should "tell a reader who can't change things back only how many stayed out, naming nobody as away since" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)
