@@ -163,15 +163,16 @@ class FeedbackExchange::Importer
     result(:withdrawn, evidence_id: item.id)
   end
 
-  # A forgotten author can't write here, but can still take their feedback
-  # back, with no reason.
+  # A forgotten author can't edit here, but can still take their feedback
+  # back, with no reason. The refusal, not a read before it, decides, so an
+  # erase that commits while the withdrawal waits is seen.
   def withdraw_as_author(item, reason)
-    if Person.find_by(id: item.author_id)&.forgotten?
-      @command_handler.withdraw_own_feedback(item.person_id, item.framework_id, item.id, author_id: item.author_id)
-    else
-      @command_handler.withdraw_evidence(item.person_id, item.framework_id, item.id,
-        withdrawn_by_id: item.author_id, reason: reason)
-    end
+    @command_handler.withdraw_evidence(item.person_id, item.framework_id, item.id,
+      withdrawn_by_id: item.author_id, reason: reason)
+  rescue PersonDevelopment::ForgottenSubject::Forgotten => e
+    raise unless e.message == PersonDevelopment::ForgottenSubject::WRITER_FORGOTTEN
+
+    @command_handler.withdraw_own_feedback(item.person_id, item.framework_id, item.id, author_id: item.author_id)
   end
 
   # Runs a write the domain may refuse (the recipient was unassigned since,
