@@ -210,10 +210,17 @@ class Evidence::Conversations
     request.requested_by_id == viewer_id ? request.requestee_person_id : request.requested_by_id
   end
 
+  # A person places their own self feedback only once a publish strands it,
+  # as Assessments::FeedbackToPlace lists it.
   def placeable?(item)
-    return false if item.author_id == viewer_id || !unplaced_ids.include?(item.id)
+    return false unless unplaced_ids.include?(item.id)
+    return item.person_id == viewer_id && stranded_ids.include?(item.id) if item.author_id == viewer_id
 
     item.person_id == viewer_id || report?(item.person_id)
+  end
+
+  def stranded_ids
+    @stranded_ids ||= EvidenceItem.stranded.where(id: unplaced_ids.to_a).pluck(:id).to_set
   end
 
   def messages(group)
