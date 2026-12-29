@@ -181,8 +181,8 @@ class OrgGraph::ChangeBackHandler
         entries = still_due(rows.call.to_a, apart_from:)
         raise "This change is still being written; try again in a moment" unless streams(entries) | capped_people(entries) <= held
         ensure_reversible!(entries, apart_from:, named_day: effective_on)
-        ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
         ensure_on_or_after_brought_back!(entries, effective_on) if effective_on
+        ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
         ends_kept = @repository.one_moment { as_refusal { write_inverses(entries, effective_on:, apart_from:) } }
@@ -890,10 +890,10 @@ class OrgGraph::ChangeBackHandler
     %w[UnitMoved UnitKindChanged].include?(entry.event_type) && named_day.to_date == entry.effective_on
   end
 
-  # A chain with a withdrawn withdrawal takes only its latest step's own day, which ensure_on_or_after_brought_back! holds.
+  # Named on its own day, a change back of a chain with a withdrawn withdrawal withdraws the whole chain.
   def ensure_on_or_after_restorations!(entries, effective_on)
     restored = entries.select { it.redone? && it.in_force_again_from && !withdrawn_on_own_day?(it, effective_on) }
-                      .reject { withdrawal_withdrawn_in_chain?(it) }
+                      .reject { it.effective_on == effective_on.to_date && withdrawal_withdrawn_in_chain?(it) }
                       .max_by { counted_again_from(it) }
     return unless restored && effective_on.to_date < counted_again_from(restored)
 

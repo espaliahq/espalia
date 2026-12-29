@@ -636,6 +636,18 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_history_rebuilds_as_live
     end
 
+    should "refuse to name a withdrawn withdrawal's latest day when History counts its restoration from the day after" do
+      removal = owner_removal_in_request
+      change_back(removal, effective_on: "2026-02-15")
+      change_back(inverse_of(removal), effective_on: "2026-03-01")
+      change_back(inverse_of(inverse_of(removal)))
+      change_back(inverse_of(inverse_of(inverse_of(removal))))
+
+      assert_raises(RuntimeError, match: "is in force again from 2026-03-02, so change this back on that day or later") do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-03-01") }
+      end
+    end
+
     should "refuse a named day on an owner chain four withdrawals deep" do
       removal = owner_removal_in_request
       change_back(removal)
