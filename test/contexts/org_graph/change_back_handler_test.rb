@@ -594,6 +594,29 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_history_rebuilds_as_live
     end
 
+    should "restore a rename or a move on a later day once a withdrawal on it was withdrawn, as dated history does" do
+      as_tenant do
+        request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.move_unit(@payments, @engineering, effective_on: "2026-02-01")
+        request.rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      [ @payments, @platform ].each do |unit|
+        entry = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: unit) }
+        change_back(entry)
+        change_back(inverse_of(entry))
+        latest = as_tenant { OrgUnitActivity.where(unit_id: unit).order(:position).last }
+
+        assert_raises(RuntimeError, match: "had a change back withdrawn and brought back") { change_back(latest, effective_on: "2026-01-15") }
+        change_back(latest, effective_on: "2026-03-05")
+      end
+
+      before, after = [ "2026-03-04", "2026-03-05" ].map { |day| as_tenant { OrgGraph::AsOf.new(context: actor_for(@lead), date: Date.parse(day)).call } }
+      assert_equal [ "Core", @engineering ], [ before.units.find { it.id == @platform }.name, before.units.find { it.id == @payments }.parent_id ]
+      assert_equal as_tenant { [ OrgUnit.find(@platform).name, OrgUnit.find(@payments).parent_id ] },
+                   [ after.units.find { it.id == @platform }.name, after.units.find { it.id == @payments }.parent_id ]
+      assert_history_rebuilds_as_live
+    end
+
     should "refuse to change back a change back that withdrew a move restored on a later day" do
       as_tenant do
         request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
