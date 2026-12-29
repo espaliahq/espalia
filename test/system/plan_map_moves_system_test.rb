@@ -107,6 +107,8 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
         wait_for_stimulus "move-form"
         within(unit("Unassigned")) { assert_text "Backfill: Software Engineer" }
         use_position_menu("Move…", expect_text: "Moving Backfill: Software Engineer in Q1 hires")
+        within("#move-position-modal") { assert_equal "", find_field("To").value }
+        assert_not page.evaluate_script("document.querySelector('#move-position-to').checkValidity()")
         within("#move-position-modal") { select "Growth", from: "To" }
         click_button_with_js_fallback("Save move", expect_text: "Position moved.")
 
