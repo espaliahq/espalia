@@ -427,7 +427,7 @@ class OrgGraph::ChangeBackHandler
       raise created_with_refusal(entry) if entry.event_type == "UnitKindChanged" && recorded(entry).data[:created_id]
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
       raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
-      raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
+      raise supplied_elsewhere(entry, retirements.any?) unless espalia?(entry)
     end
     passing_over = passed_over(entries, apart_from:)
     replaced = entries.reject { cap?(it, retirements) }.lazy.filter_map { it.next_change(apart_from:, passing_over:) }.first
@@ -1052,11 +1052,11 @@ class OrgGraph::ChangeBackHandler
       (entry.subject == "structure" && entry.event_id == withdrawal_of(retirement)&.event_id)
   end
 
-  # A member an HRIS supplies comes back only through it.
   def espalia?(entry) = (entry.provider || ESPALIA) == ESPALIA
 
-  def supplied_elsewhere(entry, retirement)
-    return "#{HrisConfig.provider_label(entry.provider)} supplies this; change it there" unless retirement && entry.person_id
+  # A member an HRIS supplies comes back only through it.
+  def supplied_elsewhere(entry, in_retirement)
+    return "#{HrisConfig.provider_label(entry.provider)} supplies this; change it there" unless in_retirement && entry.person_id
 
     "#{HrisConfig.provider_label(entry.provider)} supplies #{entry.person&.name || Person::FORMER_MEMBER}'s membership; " \
       "change it there"
