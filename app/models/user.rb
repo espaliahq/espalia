@@ -297,7 +297,7 @@ class User < ApplicationRecord
   # @return [User] the account, or a new record carrying the lookup's errors
   def self.send_reset_password_instructions(attributes = {})
     recoverable = find_or_initialize_with_errors(reset_password_keys, attributes, :not_found)
-    Users::ResetPasswordInstructionsJob.perform_later(recoverable) if recoverable.persisted?
+    Users::ResetPasswordInstructionsJob.perform_later(recoverable, recoverable.credentials_stamp) if recoverable.persisted?
     recoverable
   rescue StandardError => e
     Rails.error.report(e, handled: true, context: { user_id: recoverable&.id })
@@ -312,6 +312,30 @@ class User < ApplicationRecord
     return super unless address_disputed?
 
     nil
+  end
+
+  # Sends the reset a request queued, unless the account's address or password
+  # changed since, as a credentials replacement ends every reset link.
+  #
+  # @param stamp [String] {#credentials_stamp} when the reset was requested
+  # @return [String, nil] the raw token, nil when nothing was sent
+  def send_requested_reset_password_instructions(stamp)
+    token = transaction do
+      lock!(CREDENTIALS_LOCK)
+      next unless credentials_stamp == stamp && !address_disputed?
+
+      set_reset_password_token
+    end
+    send_reset_password_instructions_notification(token) if token
+    token
+  end
+
+  # A digest of the address and password hash, which changes whenever either
+  # does, and from which neither can be read back.
+  #
+  # @return [String]
+  def credentials_stamp
+    OpenSSL::Digest::SHA256.hexdigest("#{email}\0#{encrypted_password}")
   end
 
   # The value for `<html data-scheme>`: the explicit choice, or nil for Auto

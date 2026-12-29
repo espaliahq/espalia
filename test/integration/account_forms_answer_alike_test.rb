@@ -29,7 +29,24 @@ class AccountFormsAnswerAlikeTest < ActionDispatch::IntegrationTest
 
     should "queue a reset only for the address with an account" do
       assert_no_enqueued_jobs(only: Users::ResetPasswordInstructionsJob) { request_reset("nobody@example.com") }
-      assert_enqueued_with(job: Users::ResetPasswordInstructionsJob, args: [ @known ]) { request_reset("known@example.com") }
+      assert_enqueued_with(job: Users::ResetPasswordInstructionsJob, args: [ @known, @known.credentials_stamp ]) do
+        request_reset("known@example.com")
+      end
+    end
+
+    should "send nothing when the credentials are replaced before the job runs" do
+      request_reset("known@example.com")
+      @known.reload.replace_credentials!
+
+      assert_no_emails { perform_enqueued_jobs }
+      assert_nil @known.reload.reset_password_token
+    end
+
+    should "send nothing when the password changes before the job runs" do
+      request_reset("known@example.com")
+      @known.reload.update!(password: "another-password-2", password_confirmation: "another-password-2")
+
+      assert_no_emails { perform_enqueued_jobs }
     end
 
     should "make the token in the job, so none is queued, and mail a link that carries it" do
