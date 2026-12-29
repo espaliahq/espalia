@@ -290,8 +290,8 @@ class User < ApplicationRecord
   end
 
   # The reset form's lookup. It queues the reset rather than sending it, so the
-  # request does the same work for an address with an account as without, and
-  # a failed enqueue answers as an unknown address does.
+  # request makes no token and sends no mail, and a failed enqueue answers as
+  # an unknown address does.
   #
   # @param attributes [Hash] the typed address
   # @return [User] the account, or a new record carrying the lookup's errors
@@ -299,8 +299,8 @@ class User < ApplicationRecord
     recoverable = find_or_initialize_with_errors(reset_password_keys, attributes, :not_found)
     Users::ResetPasswordInstructionsJob.perform_later(recoverable) if recoverable.persisted?
     recoverable
-  rescue *ApplicationJob::ENQUEUE_ERRORS => e
-    Rails.logger.error("password reset not queued: #{e.class}")
+  rescue StandardError => e
+    Rails.error.report(e, handled: true, context: { user_id: recoverable&.id })
     recoverable
   end
 

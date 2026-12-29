@@ -45,12 +45,14 @@ class AccountFormsAnswerAlikeTest < ActionDispatch::IntegrationTest
       assert_equal @known.reload.reset_password_token, Devise.token_generator.digest(User, :reset_password_token, token)
     end
 
-    should "answer as for any address when the reset can't be queued" do
-      known = Users::ResetPasswordInstructionsJob.stub(:perform_later, ->(*) { raise ActiveJob::EnqueueError }) do
-        request_reset("known@example.com")
-      end
+    [ ActiveJob::EnqueueError, ActiveRecord::ConnectionNotEstablished ].each do |error|
+      should "answer as for any address when queueing the reset raises #{error.name}" do
+        known = Users::ResetPasswordInstructionsJob.stub(:perform_later, ->(*) { raise error }) do
+          request_reset("known@example.com")
+        end
 
-      assert_equal request_reset("nobody@example.com"), known
+        assert_equal request_reset("nobody@example.com"), known
+      end
     end
   end
 
