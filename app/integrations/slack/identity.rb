@@ -43,15 +43,15 @@ class Slack::Identity
       return new(tenant: tenant, tenant_user: membership, person: person_of(membership)) if membership
 
       miss_key = miss_key(tenant, team_id, slack_user_id)
-      if (miss = Rails.cache.read(miss_key))
-        return new(tenant: tenant) unless anyone_with?(miss[:email])
+      if (missed_at = Rails.cache.read(miss_key))
+        return new(tenant: tenant) unless changed_since?(tenant, missed_at)
 
         Rails.cache.delete(miss_key)
       end
 
       email = (client || Slack::Client.new(bot_token: tenant.slack_bot_token)).user_email(slack_user_id)
       if email.blank?
-        remember_miss(miss_key, email: nil)
+        remember_miss(miss_key)
         return new(tenant: tenant)
       end
 
@@ -61,7 +61,7 @@ class Slack::Identity
         new(tenant: tenant, tenant_user: membership, person: person_of(membership), email: email)
       else
         person = person_for(email)
-        remember_miss(miss_key, email: email) if person.nil?
+        remember_miss(miss_key) if person.nil?
         new(tenant: tenant, person: person, email: email)
       end
     end
@@ -88,18 +88,21 @@ class Slack::Identity
   end
   private_class_method :person_for
 
-  # A remembered email is checked against Espalia again, so someone who joins
-  # inside the window resolves on their next event. The match itself is made
-  # on a fresh `users.info`, never on the remembered address.
-  def self.anyone_with?(email)
-    email.present? && (membership_for(email).present? || person_for(email).present?)
+  # Any change since the miss that could let the Slack user resolve: a
+  # reconnect (which rewrites the tenant row), or a person, membership or
+  # account created or changed. Then they resolve on a fresh `users.info`.
+  def self.changed_since?(tenant, missed_at)
+    tenant.updated_at >= missed_at ||
+      Person.admitted.where(updated_at: missed_at..).exists? ||
+      TenantUser.admitted.where(updated_at: missed_at..).exists? ||
+      User.where(id: TenantUser.admitted.select(:user_id), updated_at: missed_at..).exists?
   end
-  private_class_method :anyone_with?
+  private_class_method :changed_since?
 
-  # The value holds a non-member's email, so it is written with an expiry the
-  # cache store enforces, and never logged.
-  def self.remember_miss(key, email:)
-    Rails.cache.write(key, { email: email }, expires_in: MISS_WINDOW)
+  # Holds only the time of the miss: the cache store does not purge an entry
+  # at its expiry, so nothing personal may sit in it.
+  def self.remember_miss(key)
+    Rails.cache.write(key, Time.current, expires_in: MISS_WINDOW)
   end
   private_class_method :remember_miss
 

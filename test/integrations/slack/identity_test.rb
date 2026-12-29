@@ -135,15 +135,37 @@ class Slack::IdentityTest < ActiveSupport::TestCase
       assert_equal 1, fake.email_lookups
     end
 
-    should "be forgotten, and their address with it, once the window has passed" do
+    should "hold only the time of the miss, never their address" do
+      freeze_time do
+        with_cache { resolve("U_GHOST", CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })) }
+
+        assert_equal Time.current, @cache.read(miss_key("U_GHOST"))
+      end
+    end
+
+    should "be forgotten once the window has passed" do
       fake = CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })
 
       with_cache do
         resolve("U_GHOST", fake)
         travel(Slack::Identity::MISS_WINDOW + 1.second) do
-          assert_nil @cache.read(Slack::Identity.send(:miss_key, @tenant, TEAM_ID, "U_GHOST"))
+          assert_nil @cache.read(miss_key("U_GHOST"))
           resolve("U_GHOST", fake)
         end
+      end
+
+      assert_equal 2, fake.email_lookups
+    end
+
+    should "ask Slack again once the workspace is reconnected" do
+      fake = CountingClient.new(emails: {})
+
+      with_cache do
+        resolve("U_SCOPED", fake)
+        travel(1.minute) { @tenant.connect_slack!(bot_token: "xoxb-new", team_id: TEAM_ID) }
+        fake.emails["U_SCOPED"] = "jordan@example.com"
+
+        travel(2.minutes) { assert resolve("U_SCOPED", fake).member? }
       end
 
       assert_equal 2, fake.email_lookups
@@ -205,6 +227,8 @@ class Slack::IdentityTest < ActiveSupport::TestCase
   private
 
   def resolve(slack_user_id, client) = Slack::Identity.resolve(team_id: TEAM_ID, slack_user_id:, client:)
+
+  def miss_key(slack_user_id) = Slack::Identity.send(:miss_key, @tenant, TEAM_ID, slack_user_id)
 
   def with_cache(&) = Rails.stub(:cache, @cache ||= ActiveSupport::Cache::MemoryStore.new, &)
 end
