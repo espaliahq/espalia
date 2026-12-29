@@ -101,6 +101,36 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
         assert_no_sideways_overflow
       end
 
+      should "move a position stranded by a retired unit into a live one, with Move…" do
+        call(Operations::TeamPlanning::RetireUnit, @planner, plan_id: @plan_id, scenario_id: @q1, unit_id: @payments)
+        visit_q1
+        wait_for_stimulus "move-form"
+        within(unit("Unassigned")) { assert_text "Backfill: Software Engineer" }
+        use_position_menu("Move…", expect_text: "Moving Backfill: Software Engineer in Q1 hires")
+        within("#move-position-modal") { select "Growth", from: "To" }
+        click_button_with_js_fallback("Save move", expect_text: "Position moved.")
+
+        within(unit("Growth")) { assert_text "Backfill: Software Engineer" }
+        assert_equal @growth, scenario_position[:unit_id]
+        assert_no_sideways_overflow
+      end
+
+      should "ask for a live unit before an edit to a stranded position saves" do
+        call(Operations::TeamPlanning::RetireUnit, @planner, plan_id: @plan_id, scenario_id: @q1, unit_id: @payments)
+        visit_q1
+        wait_for_stimulus "position-form"
+        use_position_menu("Edit…", expect_text: "Its unit is retired in this scenario. Choose a live one.")
+        unit_select = "#edit-position-modal select[name='position[unit_id]']"
+        within("#edit-position-modal") { assert_equal "", find_field("Unit").value }
+        assert_not page.evaluate_script("document.querySelector(#{unit_select.to_json}).checkValidity()")
+        assert_no_sideways_overflow
+
+        within("#edit-position-modal") { select "Growth", from: "Unit" }
+        click_button_with_js_fallback("Save position", expect_text: "Position saved.")
+
+        assert_equal @growth, scenario_position[:unit_id]
+      end
+
       should "open a position in a unit from its target start, asking for one first" do
         starts = Date.current + 30
         visit_q1
