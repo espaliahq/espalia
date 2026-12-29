@@ -1,10 +1,11 @@
 # frozen_string_literal: true
 
 # Refuses a write to the development stream of a person who has been
-# forgotten. Only the subject is refused: feedback a forgotten author wrote
-# about a live person stays writable. A request and an answer also hold the
-# person asked, and a request its requester, before the subject, as the erase
-# takes them (PersonDevelopment::CommandHandler#hold_person_asked).
+# forgotten, and a write a forgotten person makes about someone else.
+# Feedback a forgotten author wrote about a live person stays writable by
+# others. The writer is held before the subject, as the erase takes them; a
+# request and an answer also hold the person asked
+# (PersonDevelopment::CommandHandler#hold_person_asked).
 #
 # It holds the person's row FOR KEY SHARE to the commit. An erase takes that
 # row FOR UPDATE before it writes `forgotten_at`, so it either commits first

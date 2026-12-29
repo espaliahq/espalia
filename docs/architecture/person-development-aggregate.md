@@ -437,6 +437,25 @@ the author's id and no reason. Adding a reason to the list is
 a reviewed decision; `forgotten_subject_writes_test.rb` walks every command and
 fails on one that opens the stream any other way.
 
+### Writes by a forgotten person
+
+A command a person makes about someone else passes them to the door as
+`writer:`. The repository takes the writer's row `FOR KEY SHARE` through
+`ForgottenSubject.refuse_writer!` before the subject's, and refuses a
+forgotten writer with "the person making this change has been forgotten". The
+erase takes the same rows in the same order: the forgotten person's row
+`FOR UPDATE`, then the subject of each request it closes. So a write by the
+person being forgotten waits for their erase and is then refused, and a write
+that commits first is part of what the erase finds
+([#787](https://github.com/espaliahq/espalia/issues/787)).
+`SuggestionWrites.with_aggregate` takes the same `writer:` for an accept or a
+dismissal. `request_evidence` refuses its requester itself, and
+`record_evidence_for_request` holds the person answering as the person asked.
+`withdraw_own_feedback` is the one write a forgotten author still makes: it
+only takes back their own words about a former member, and its exception
+opens no lock. The same test walks every command that takes a writer and
+fails on one that doesn't pass it.
+
 ## Reads about a forgotten person
 
 The projections keep a forgotten person's rows, so the read side has to close
