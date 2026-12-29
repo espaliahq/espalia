@@ -73,7 +73,7 @@ touches **before** writing code; do not rely on defaults.
 10. **Run `/code-review` on the branch diff before opening the PR.** Verify each
     finding against the code, land the real ones as their own stacked commits,
     and say in your final report which you skipped and why. Reject a false
-    finding with its reason. A real one may be left for later only as
+    finding with its reason on the PR. A real one may be left for later only as
     [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows. Whether this pass
     is enough to merge is set by the `/code-review` bar in
     [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself).
@@ -139,17 +139,18 @@ new one. The maintainer asked for these to be folded in and closed.
   the PR body. The limits in
   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
   apply to a fold too.
-- **A fault the PR didn't introduce waits, with a record, when it is:**
-  - on a different rule or module, a change of behaviour in its own right, a
-    decision that is the maintainer's to make, or work that needs a new event
-    type or a production step: file it as its own issue;
-  - already tracked by an open issue that another branch has in progress, or
-    that is a P3 without the coordinator's agreement (see
-    [Issue priorities](#issue-priorities)): comment the finding on that issue;
+- **A fault the PR didn't introduce waits, with a record, in the first of
+  these that fits:**
   - a security fault: describe it in no issue, PR, commit or comment. Tell the
     maintainer privately, or report it as [SECURITY.md](../../SECURITY.md)
-    says. On the PR, count it as one finding reported privately, and leave the
-    fix to the maintainer.
+    says. On the PR, count it as one finding reported privately, answer any
+    public thread on it with only that, and leave the fix to the maintainer;
+  - already tracked by an open issue: comment the finding on that issue. This
+    covers one another branch has in progress, and a P3 without the
+    coordinator's agreement (see [Issue priorities](#issue-priorities));
+  - on a different rule or module, a change of behaviour in its own right, a
+    decision that is the maintainer's to make, or work that needs a new event
+    type or a production step: file it as its own issue.
 - **A fold never skips the gate.** A folded commit is a new commit, so the
   `/code-review` bar in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
@@ -200,7 +201,8 @@ CodeRabbit can also post no review at all and still show a green row. Check for 
   against the code and reports them rather than editing. The branch owner
   lands the real findings as stacked commits and says in the PR which were
   rejected and why, and which wait as
-  [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows. The pass creates no GitHub review, and main requires
+  [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows, a
+  security fault only as a count. The pass creates no GitHub review, and main requires
   none. If an
   earlier CodeRabbit review left open threads, close them with
   `@coderabbitai resolve` when the conditions in
@@ -265,7 +267,8 @@ Two of them close review threads, and they are not the same thing.
   A finding rejected with its reason stated on the PR counts as not left open.
 - **A PR is ready to merge when** it has no conflict with main, CI is green,
   no thread is unresolved, no "changes requested" stands, and it meets the
-  `/code-review` bar with no finding left open. A maintainer merges it through
+  `/code-review` bar with no finding left open, except one that waits as
+  [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows. A maintainer merges it through
   GitHub's merge queue, never its author. The queue builds the PR on main and
   the PRs queued ahead of it, and merges it only once the required checks pass
   on that build; checks that skip in a group, such as `mcp-cli-test` and
