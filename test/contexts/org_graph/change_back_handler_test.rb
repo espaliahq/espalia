@@ -538,7 +538,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_dated_every_day(through: Date.new(2026, 3, 4)) { |snapshot| assert_includes snapshot.units.find { it.id == @payments }.owner_ids, @lead.id }
     end
 
-    should "refuse to change back the change back that withdrew an owner removal restored on a later day" do
+    should "change back the change back that withdrew an owner removal restored on a later day, dated history as before" do
       as_tenant { @structure.add_unit_owner(@payments, @lead.id, effective_on: "2026-01-01") }
       as_tenant do
         request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
@@ -548,19 +548,17 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       removal = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
       change_back(removal)
       change_back(inverse_of(removal), effective_on: "2026-03-01")
-      causes = as_tenant { OrgUnitActivity.distinct.pluck(:cause_id) }
-      change_back_group("request-1")
-      inverse_cause = as_tenant { OrgUnitActivity.where.not(cause_id: causes).pick(:cause_id) }
-      withdrawal = as_tenant { OrgUnitActivity.caused_by(inverse_cause).find_by!(unit_id: @payments) }
       owned = owned_on_each_day(through: Date.new(2026, 3, 4))
-      written = as_tenant { OrgUnitActivity.count }
+      inverse_cause = new_cause { change_back_group("request-1") }
+      withdrawal = as_tenant { OrgUnitActivity.caused_by(inverse_cause).find_by!(unit_id: @payments) }
 
-      assert_equal OrgGraph::ChangeBackHandler::WITHDREW_RESTORED, group_refusal(inverse_cause)
-      assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::WITHDREW_RESTORED) { change_back_group(inverse_cause) }
-      assert_equal OrgGraph::ChangeBackHandler::WITHDREW_RESTORED, as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).refusal(withdrawal) }
-      assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::WITHDREW_RESTORED) { change_back(withdrawal) }
-      assert_equal written, as_tenant { OrgUnitActivity.count }
+      assert_nil group_refusal(inverse_cause)
+      assert_nil as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).refusal(withdrawal) }
+      change_back_group(inverse_cause)
+
       assert_equal owned, owned_on_each_day(through: Date.new(2026, 3, 4))
+      assert_not_includes as_tenant { OrgUnit.find(@payments).own_owners.ids }, @lead.id
+      assert_history_rebuilds_as_live
     end
 
     should "change back the change back of an owner removal restored on its own day, its own change back withdrawn" do
@@ -574,18 +572,193 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back_group(inverse_cause)
 
       assert_equal owned, owned_on_each_day(through: Date.new(2026, 3, 4))
+      assert_history_rebuilds_as_live
     end
 
-    should "refuse to change back the change back that withdrew an owner removal restored later, steps below it" do
+    should "refuse to restore an owner removal on a later day once a withdrawal below it was withdrawn" do
       removal = owner_removal_in_request
       change_back(removal)
       change_back(inverse_of(removal))
       change_back(as_tenant { OrgUnitActivity.where(changes_back_id: inverse_of(removal).event_id).sole })
       restored = as_tenant { OrgUnitActivity.find_by!(event_id: removal.reload.change_backs.last.event_id) }
-      change_back(restored, effective_on: "2026-03-01")
-      inverse_cause = new_cause { change_back_group("request-1") }
+
+      assert_raises(RuntimeError, match: "had a change back withdrawn and brought back, so change this back on 2026-02-01") do
+        change_back(restored, effective_on: "2026-03-01")
+      end
+    end
+
+    should "refuse to change back a change back that withdrew a move restored on a later day" do
+      as_tenant do
+        request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.move_unit(@payments, @engineering, effective_on: "2026-02-01")
+        request.rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      move = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(move)
+      change_back(inverse_of(move), effective_on: "2026-03-01")
+      inverse_cause = new_cause { as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-02-01") } }
+      withdrawal = as_tenant { OrgUnitActivity.caused_by(inverse_cause).find_by!(unit_id: @payments) }
 
       assert_equal OrgGraph::ChangeBackHandler::WITHDREW_RESTORED, group_refusal(inverse_cause)
+      assert_equal OrgGraph::ChangeBackHandler::WITHDREW_RESTORED, as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).refusal(withdrawal) }
+      assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::WITHDREW_RESTORED) { change_back_group(inverse_cause) }
+    end
+
+    should "refuse to change back a withdrawn withdrawal of an owner removal on any day but its own" do
+      removal = owner_removal_in_request
+      change_back(removal)
+      change_back(inverse_of(removal), effective_on: "2026-03-01")
+      change_back_group(new_cause { change_back_group("request-1") })
+      brought_back = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
+      refusal = "A change to Payments had a change back withdrawn and brought back, so change this back on 2026-02-01 or name no day"
+
+      [ "2026-01-15", "2026-02-15", "2026-03-01", "2026-03-02" ].each do |day|
+        assert_raises(RuntimeError, match: refusal) { change_back(brought_back, effective_on: day) }
+      end
+      [ "2026-02-15", "2026-03-01", "2026-03-02" ].each do |day|
+        assert_raises(RuntimeError, match: "had a change back withdrawn and brought back, so change this back on 2026-02-01") do
+          as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: day) }
+        end
+      end
+    end
+
+    should "refuse a named day on an owner chain four withdrawals deep" do
+      removal = owner_removal_in_request
+      change_back(removal)
+      change_back(inverse_of(removal), effective_on: "2026-03-01")
+      change_back_group(new_cause { change_back_group("request-1") })
+      2.times { change_back(as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }) }
+      latest = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
+
+      assert_raises(RuntimeError, match: "had a change back withdrawn and brought back") { change_back(latest, effective_on: "2026-02-15") }
+      assert_raises(RuntimeError, match: "had a change back withdrawn and brought back") do
+        as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-02-15") }
+      end
+    end
+
+    should "refuse to change back a withdrawn withdrawal of a membership on any day but its own" do
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
+        OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      add = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(add)
+      change_back(inverse_of(add), effective_on: "2026-03-01")
+      change_back_group(new_cause { change_back_group("request-1") })
+      brought_back = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
+
+      assert_raises(RuntimeError, match: "had a change back withdrawn and brought back") { change_back(brought_back, effective_on: "2026-02-15") }
+    end
+
+    should "on every named day, refuse or settle a chain that holds a withdrawal of a withdrawal as dated history does" do
+      chains = {
+        owner: lambda {
+          removal = owner_removal_in_request
+          change_back(removal)
+          change_back(inverse_of(removal), effective_on: "2026-03-01")
+        },
+        membership: lambda {
+          as_tenant do
+            OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
+            OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@platform, "Core", effective_on: "2026-02-01")
+          end
+          add = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+          change_back(add)
+          change_back(inverse_of(add), effective_on: "2026-03-01")
+        }
+      }
+      chains[:owner_deep] = lambda {
+        chains[:owner].call
+        change_back_group(new_cause { change_back_group("request-1") })
+        2.times { change_back(as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }) }
+      }
+      paths = {
+        single: ->(day) { change_back(as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }, effective_on: day) },
+        group: ->(day) { as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: day) } }
+      }
+
+      chains.each do |chain, build|
+        as_tenant do
+          ActiveRecord::Base.transaction(requires_new: true) do
+            build.call
+            change_back_group(new_cause { change_back_group("request-1") }) unless chain == :owner_deep
+            paths.each do |path, write|
+              (Date.new(2026, 1, 25)..Date.new(2026, 3, 6)).each do |day|
+                ActiveRecord::Base.transaction(requires_new: true) do
+                  refused = begin
+                    write.call(day.iso8601)
+                    false
+                  rescue RuntimeError
+                    true
+                  end
+                  assert_chain_settled(chain, "#{chain} #{path} #{day}") unless refused
+                  raise ActiveRecord::Rollback
+                end
+              end
+            end
+            raise ActiveRecord::Rollback
+          end
+        end
+      end
+    end
+
+    should "change back the change back that withdrew a membership add restored on a later day, dated history as before" do
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
+        OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      add = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(add)
+      change_back(inverse_of(add), effective_on: "2026-03-01")
+      member = member_on_each_day(through: Date.new(2026, 3, 4))
+      held = membership(@lead, @payments).slice(:member_since, :effective_on)
+      inverse_cause = new_cause { change_back_group("request-1") }
+
+      assert_nil group_refusal(inverse_cause)
+      change_back_group(inverse_cause)
+
+      assert_equal held, membership(@lead, @payments).slice(:member_since, :effective_on)
+      assert_equal member, member_on_each_day(through: Date.new(2026, 3, 4))
+      assert_history_rebuilds_as_live
+      as_tenant { Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::Members, tenant: @tenant) }
+      assert_equal held, membership(@lead, @payments).slice(:member_since, :effective_on)
+    end
+
+    should "fold a person freshly from their stream as event by event, through a withdrawn withdrawal and a change after it" do
+      withdraw_membership_withdrawal
+      as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@lead.id, @payments, **ESPALIA, effective_on: "2026-03-10", allocation: 0.5) }
+      events = as_tenant { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@lead.id)).of_type(OrgGraph::MembershipFold::EVENTS).to_a }
+      stepped = OrgGraph::MembershipFold.new
+
+      assert_operator events.count { OrgGraph::MembershipFold.withdraws?(it) }, :>=, 3
+      events.each do |event|
+        stepped.apply(event)
+        fresh = as_tenant { OrgGraph::MembershipFold.through(event) }
+        assert_equal [ fresh.memberships, fresh.ends, fresh.periods ], [ stepped.memberships, stepped.ends, stepped.periods ], event.event_type
+      end
+      assert_in_delta 0.5, membership(@lead, @payments).allocation
+    end
+
+    should "rebuild History and Members once a person in a withdrawn withdrawal is forgotten" do
+      withdraw_membership_withdrawal
+      forget(@lead)
+
+      assert_nothing_raised do
+        as_tenant do
+          Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::History, tenant: @tenant)
+          Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::Members, tenant: @tenant)
+        end
+      end
+    end
+
+    should "rebuild History once an owner in a withdrawn withdrawal is forgotten" do
+      removal = owner_removal_in_request
+      change_back(removal)
+      change_back(inverse_of(removal), effective_on: "2026-03-01")
+      change_back_group(new_cause { change_back_group("request-1") })
+      forget(@lead)
+
+      assert_nothing_raised { as_tenant { Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::History, tenant: @tenant) } }
     end
 
     should "change back a membership add restored on a later day with the rest of its request" do
@@ -826,6 +999,63 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     causes = as_tenant { OrgUnitActivity.distinct.pluck(:cause_id) }
     yield
     as_tenant { OrgUnitActivity.where.not(cause_id: causes).pick(:cause_id) }
+  end
+
+  def withdraw_membership_withdrawal
+    as_tenant do
+      OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
+      OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@platform, "Core", effective_on: "2026-02-01")
+    end
+    add = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+    change_back(add)
+    change_back(inverse_of(add), effective_on: "2026-03-01")
+    change_back_group(new_cause { change_back_group("request-1") })
+  end
+
+  def forget(person)
+    as_tenant do
+      @handler.leave(person.id, **ESPALIA, effective_on: "2026-03-20")
+      admin = create(:tenant_user, tenant: @tenant, role: :admin)
+      OrgGraph::Forgetting.new(@tenant, hris: nil)
+                          .forget(person.id, requested_by: AuthorizationContext.new(user: admin.user, tenant_user: admin, person: nil), before_due: true)
+    end
+    assert person.reload.forgotten?
+  end
+
+  # History rebuilt from the events writes the rows the live writes left, and the dated snapshot names the owners
+  # the Structure projection holds once every change has taken effect.
+  def assert_history_rebuilds_as_live
+    columns = OrgFactPeriod.column_names - %w[id]
+    rows = -> { as_tenant { OrgFactPeriod.order(*columns).pluck(*columns) } }
+    live = rows.call
+    as_tenant { Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::History, tenant: @tenant) }
+
+    assert_equal live, rows.call
+    settled = as_tenant { OrgGraph::AsOf.new(context: actor_for(@lead), date: Date.new(2026, 3, 4)).call }
+    assert_equal as_tenant { OrgUnit.find(@payments).own_owners.ids.sort }, settled.units.find { it.id == @payments }.owner_ids
+  end
+
+  # The Structure projection and dated history agree once every change has taken effect, and History rebuilt
+  # from the events writes the rows the live writes left.
+  def assert_chain_settled(chain, label)
+    settled = OrgGraph::AsOf.new(context: actor_for(@lead), date: Date.new(2026, 3, 31)).call
+    if chain.start_with?("owner")
+      assert_equal OrgUnit.find(@payments).own_owners.ids.include?(@lead.id), settled.units.find { it.id == @payments }.owner_ids.include?(@lead.id), label
+    else
+      assert_equal OrgMembership.exists?(person: @lead, unit_id: @payments), settled.memberships.any? { it.person_id == @lead.id && it.unit_id == @payments }, label
+    end
+    columns = OrgFactPeriod.column_names - %w[id]
+    live = OrgFactPeriod.order(*columns).pluck(*columns)
+    Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::History, tenant: @tenant)
+    assert_equal live, OrgFactPeriod.order(*columns).pluck(*columns), label
+  end
+
+  def member_on_each_day(through:)
+    reader = actor_for(@lead)
+    (Date.new(2026, 1, 30)..through).to_h do |date|
+      snapshot = as_tenant { OrgGraph::AsOf.new(context: reader, date:).call }
+      [ date, snapshot.memberships.any? { it.person_id == @lead.id && it.unit_id == @payments } ]
+    end
   end
 
   def owned_on_each_day(through:)

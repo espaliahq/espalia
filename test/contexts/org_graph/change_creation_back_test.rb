@@ -147,7 +147,7 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     assert_empty basket_changes_between(@start + 1, @start + 4)
   end
 
-  should "refuse to change back the change back that withdrew an owner add restored on a later day" do
+  should "change back the change back that withdrew an owner add restored on a later day, as the unit stood before" do
     request do |structure|
       structure.create_unit(@basket, "Basket", level_id: @squad, parent_id: @payments, effective_on: @start)
       structure.add_unit_owner(@basket, @ada.id, effective_on: @start)
@@ -158,16 +158,20 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
       handler.change_back(owned)
       handler.change_back(OrgUnitActivity.find_by!(changes_back_id: owned.event_id), effective_on: @start + 3)
     end
+    owners = basket_owners_by_day
     change_back_whole
     inverse_cause = cause_of("UnitRetired")
-    written = structure_events.to_a.size
 
-    assert_equal OrgGraph::ChangeBackHandler::WITHDREW_RESTORED, as_tenant { handler.group_refusal(inverse_cause) }
-    assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::WITHDREW_RESTORED) do
-      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(inverse_cause) }
-    end
-    assert_equal written, structure_events.to_a.size
-    assert_equal @start, unit(@basket).retired_on
+    assert_nil as_tenant { handler.group_refusal(inverse_cause) }
+    as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(inverse_cause) }
+
+    assert_nil unit(@basket).retired_on
+    assert_equal owners, basket_owners_by_day
+    columns = OrgFactPeriod.column_names - %w[id]
+    live = as_tenant { OrgFactPeriod.order(*columns).pluck(*columns) }
+    as_tenant { Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::History, tenant: @tenant) }
+    assert_equal live, as_tenant { OrgFactPeriod.order(*columns).pluck(*columns) }
+    assert_equal as_tenant { OrgUnit.find(@basket).own_owners.ids.sort }, basket_owners_by_day.fetch(@start + 5)
   end
 
   should "retire a creation changed back alone after the last change back of a part changed back more than once" do
@@ -804,6 +808,13 @@ class OrgGraph::ChangeCreationBackTest < ActiveSupport::TestCase
     end
     @core = create_unit("Core", @tribe)
     @hall = create_unit("Hall", @tribe)
+  end
+
+  def basket_owners_by_day
+    (@start - 1..@start + 5).to_h do |date|
+      snapshot = as_tenant { OrgGraph::AsOf.new(context: @admin_context, date:).call }
+      [ date, snapshot.units.find { it.id == @basket }&.owner_ids ]
+    end
   end
 
   def cause_of(event_type) = as_tenant { OrgUnitActivity.where(unit_id: @basket, event_type:).last.cause_id }
