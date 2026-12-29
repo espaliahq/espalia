@@ -2,11 +2,13 @@
 
 require "test_helper"
 require_relative "../../../support/rebuild_lock"
+require_relative "../../../support/stranded_membership"
 
 # Retiring a unit whose level was handed back while an HRIS still held some of
 # its memberships ([#1246](https://github.com/espaliahq/espalia/issues/1246)).
 class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
   include RebuildLock
+  include StrandedMembership
 
   setup do
     @tenant = create(:tenant)
@@ -139,6 +141,32 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
     as_tenant { assert_not OrgMembership.exists?(person_id: @ada.id) }
   end
 
+  context "a membership the retirement left open" do
+    should "be placed in the successor as Espalia's by the repair sweep, and counted as moved" do
+      hand_back_with_held_membership
+      strand_into_billing
+
+      assert_equal 1, OrgGraph::StrandedMemberships.new(@tenant).close!.moved
+
+      ended, set = person_events.last(2)
+      assert_equal [ @payments, "hibob", "2026-06-29" ], ended.data.values_at(:unit_id, :provider, :effective_on)
+      assert_equal [ @billing, "espalia", "2026-06-30" ], set.data.values_at(:unit_id, :provider, :effective_on)
+    end
+
+    should "be counted as ended when the sweep can't place the person in the successor" do
+      hand_back_with_held_membership do
+        @people.set_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-02-01")
+        @people.end_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-08-01")
+      end
+      strand_into_billing
+
+      outcome = OrgGraph::StrandedMemberships.new(@tenant).close!
+
+      assert_equal [ 1, 0, 0 ], [ outcome.ended, outcome.moved, outcome.failed ]
+      assert_equal [ @payments, "2026-06-30" ], person_events.last.data.values_at(:unit_id, :effective_on)
+    end
+  end
+
   should "still refuse to end a membership of a live unit as anyone but the unit's provider" do
     hand_back_with_held_membership
 
@@ -160,6 +188,15 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
       @people.set_membership(@ada.id, @payments, provider: "hibob", allocation: 0.5, role: "Tech lead", effective_on: "2026-02-01")
       before_hand_back&.call
       @admin.hand_back_level(@team, effective_on: "2026-03-01")
+    end
+  end
+
+  def strand_into_billing
+    without_the_retire_handler do
+      as_tenant do
+        @admin.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ @billing ],
+                                                       effective_on: "2026-06-30", retire_predecessors: true)
+      end
     end
   end
 
