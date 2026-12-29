@@ -801,6 +801,22 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     assert_equal [ false, true ], [ seat, covered ].map { scope.send(:brings_in?, map, { placements: [ { position_id: it.id, allocation: 1 } ] }) }
   end
 
+  should "keep someone brought in through a unit the scenario later retires, as it keeps the people already there" do
+    call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @h1, person_id: @dee.id,
+                                                  placements: [ { unit_id: @payments, allocation: 1 } ])
+    call(Operations::TeamPlanning::RetireUnit, plan_id: @plan_id, scenario_id: @h1, unit_id: @payments)
+
+    map = resolve(@plan_id, @h1)
+    assert_not_includes map.outside_ids, @dee.id
+    assert_equal [ @payments ], map.people.find { it.id == @dee.id }.memberships.map(&:unit_id)
+    flagged = call(Operations::TeamPlanning::Attention, plan_id: @plan_id, scenario_id: @h1)[:items]
+    assert_includes flagged.select { it[:subject_id] == @dee.id }.map { it[:reason] }, "Placed in a retired unit"
+
+    call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @h1, person_id: @dee.id,
+                                                  placements: [ { unit_id: @engineering, allocation: 1 } ])
+    assert_equal [ @engineering ], resolve(@plan_id, @h1).people.find { it.id == @dee.id }.memberships.map(&:unit_id)
+  end
+
   should "refuse to bring someone in through a unit the scenario retired, by unit or by seat" do
     seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id, level_id: @e5.level_id,
                                                        unit_id: @payments, fte: 1, basis: "new", target_start: "2026-03-01")[:position_id]
