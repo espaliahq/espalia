@@ -34,9 +34,6 @@ class Operations::Frameworks::ConfigureScoringThresholds < Operations::Base
   # @return [Hash] the stored configuration after the write — nil means
   #   "system default applies" for that threshold.
   def perform
-    validate_ranges!
-    validate_ordering!
-
     Frameworks::CommandHandler.new.configure_scoring_thresholds(
       framework.framework_id,
       mastery_threshold: decimal(:mastery_threshold),
@@ -68,6 +65,11 @@ class Operations::Frameworks::ConfigureScoringThresholds < Operations::Base
   end
 
   private
+
+  def check_params!
+    validate_ranges!
+    validate_ordering!
+  end
 
   # Out-of-range values must classify as invalid params — unchecked they
   # only fail at the projection's decimal(5,2) write (→ internal error).

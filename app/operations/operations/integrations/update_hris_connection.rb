@@ -54,6 +54,6 @@ class Operations::Integrations::UpdateHrisConnection < Operations::Base
   rescue Hris::Hibob::Errors::AuthenticationError
     raise ParameterError, "The HRIS refused the stored credentials, so the level field can't be checked."
   rescue Hris::Hibob::Errors::Error
-    raise ParameterError, "The HRIS's field list can't be read just now, so the level field can't be checked. Try again in a minute."
+    raise TemporaryError, "The HRIS's field list can't be read just now, so the level field can't be checked. Try again in a minute."
   end
 end

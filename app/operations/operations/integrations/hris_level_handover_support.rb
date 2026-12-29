@@ -27,7 +27,7 @@ module Operations::Integrations::HrisLevelHandoverSupport
   rescue Hris::Hibob::Errors::AuthenticationError
     raise Operations::Base::ParameterError, "The HRIS refused the stored credentials."
   rescue Hris::Hibob::Errors::RateLimitError
-    raise Operations::Base::ParameterError, "The HRIS is limiting requests just now. Try again in a minute."
+    raise Operations::Base::TemporaryError, "The HRIS is limiting requests just now. Try again in a minute."
   rescue Operations::OrgGraph::SourceSupport::Refusal => e
     raise Operations::Base::ParameterError, e.message
   end

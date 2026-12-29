@@ -842,6 +842,17 @@ controller, and the test had been hiding it.
 - **Then assert the settled state.** `assert_pane_settles "open"` waits until
   the pane is open, shown and has no fade class left.
 
+## `with_routing` Puts Back the Routes, Not Devise's Mappings
+
+**A `devise_for` drawn inside `with_routing` replaces `Devise.mappings` for the whole process.**
+Rails restores the routes when the block ends; Devise's mapping is its own global, and it kept
+Devise's default controllers. A failed Google sign-in later in the same worker then reached
+Devise's own callbacks controller, which isn't in `ApplicationController::TENANTLESS`, and was
+sent home instead of to sign-in
+([#1264](https://github.com/espaliahq/espalia/issues/1264)). `WithRoutingKeepsDevise`
+(`test/support/with_routing_keeps_devise.rb`) now saves and restores the mappings around every
+`with_routing` in an integration or controller test.
+
 ## Stimulus-Driven UI in System Tests (NON-NEGOTIABLE)
 
 **Always assert visibility after triggering Stimulus actions before interacting with the resulting DOM.** Elements toggled by Stimulus controllers (dropdowns, modals, expanded rows) exist in the DOM as hidden elements. Capybara's `find` and `within` will locate hidden elements and fail — or worse, pass locally but fail on slower CI runners due to race conditions.

@@ -127,6 +127,22 @@ class Operations::CalibrationSessions::FlagIllustrationTest < ActiveSupport::Tes
 
       assert_raises(ActiveRecord::RecordNotFound) { flag!(illustration_id: foreign_ill) }
     end
+
+    should "refuse an example whose capability a publish retired, and write nothing" do
+      handler = Frameworks::CommandHandler.new
+      handler.archive_capability(@framework_id, @cap_id, reason: "retired")
+      handler.define_migration_mapping(@framework_id, SecureRandom.uuid_v7, @cap_stable, nil, "archived")
+      handler.publish_version(@framework_id, "v2")
+      assert FrameworkState::RoleIllustration.exists?(illustration_id: @illustration_id),
+             "the retired capability's example is still in the published projection"
+
+      error = assert_no_difference -> { FrameworkState::SuggestedEdit.count } do
+        assert_raises(Operations::Base::ParameterError) { flag! }
+      end
+      assert_equal "illustration_id #{@illustration_id} belongs to a capability that isn't active " \
+                   "in the published framework", error.message
+      assert_empty CalibrationSessions::SessionOutcomes.new(session: CalibrationSession.find(@session_id)).flags
+    end
   end
 
   context "as a non-facilitator" do

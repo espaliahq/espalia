@@ -51,7 +51,7 @@ class Operations::Frameworks::PublishVersionTest < ActiveSupport::TestCase
     should "refuse while a request is already in flight" do
       ActsAsTenant.with_tenant(@tenant) do
         request_publish
-        error = assert_raises(RuntimeError) { request_publish }
+        error = assert_raises(Operations::Base::ParameterError) { request_publish }
         assert_equal "v1 is already being published.", error.message
         assert_equal 1, FrameworkPublication.where(framework_id: @framework_id).count
       end
@@ -89,7 +89,7 @@ class Operations::Frameworks::PublishVersionTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) do
         Frameworks::CommandHandler.new.publish_version(@framework_id, "seed")
 
-        error = assert_raises(RuntimeError) { request_publish }
+        error = assert_raises(Operations::Base::ParameterError) { request_publish }
         assert_match(/no draft/i, error.message)
         assert_no_enqueued_jobs(only: Frameworks::PublishVersionJob)
       end
@@ -105,7 +105,7 @@ class Operations::Frameworks::PublishVersionTest < ActiveSupport::TestCase
         handler.publish_version(@framework_id, "seed")                 # v1; cap pre-draft
         handler.archive_capability(@framework_id, cap_id, reason: "x") # auto-opens v2, no mapping
 
-        error = assert_raises(RuntimeError) { request_publish }
+        error = assert_raises(Operations::Base::ParameterError) { request_publish }
         assert_equal "Add a migration mapping before publishing: Legacy.", error.message
         assert_empty FrameworkPublication.where(framework_id: @framework_id)
       end
