@@ -98,7 +98,7 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     assert_raises(ArgumentError) { change_back(retirement_id, withdrawal, { @group => :rename }) }
   end
 
-  should "refuse either choice while a unit coming back in the same change holds the type, and say what to do instead" do
+  should "refuse either choice while a unit coming back in the same change holds the type" do
     basket = SecureRandom.uuid_v7
     retirement_id, withdrawal = retire_after_hub_held_group(also: team_level) do
       as_tenant do
@@ -108,8 +108,7 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     end
 
     %i[leave_out new_id].each do |choice|
-      assert_refused("Basket comes back in the same change and is a Group, so Checkout's structure can't come back " \
-                     "without Group. Change Basket's retirement back on its own first, or choose the other way") do
+      assert_refused("Basket comes back in the same change and is a Group, so Group can't be left out or given a new id") do
         change_back(retirement_id, withdrawal, { @group => choice }, returning: [ basket ])
       end
     end

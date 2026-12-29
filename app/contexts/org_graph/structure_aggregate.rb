@@ -1555,8 +1555,7 @@ class OrgGraph::StructureAggregate
   def ensure_none_returning_of!(level_ids, levels, unit, returning)
     holder = returning.map { @units[it] }.compact.find { level_ids.include?(it.level_id) } or return
     name = levels.find { it[:level_id] == holder.level_id }[:name]
-    raise "#{holder.name} comes back in the same change and is a #{name}, so #{unit.name}'s structure can't come back " \
-          "without #{name}. Change #{holder.name}'s retirement back on its own first, or choose the other way"
+    raise "#{holder.name} comes back in the same change and is a #{name}, so #{name} can't be left out or given a new id"
   end
 
   # A type given a new id keeps its name and rules; one left out is dropped,
