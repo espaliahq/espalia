@@ -740,6 +740,22 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal({ @payments => false, @checkout => true }, returned_none)
     end
 
+    should "not call a unit empty when the same request moved a member out that the change back moves back in" do
+      as_tenant do
+        OrgGraph::CommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+                                .move_membership(@grace.id, @checkout, @payments, effective_on: @retired_on)
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply").retire_unit(@checkout, effective_on: @retired_on)
+      end
+      mark_left(@ada, on: @retired_on + 1)
+
+      checkout = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context).items.find { it.group.cause_id == "plan-apply" } }
+      assert_not checkout.comes_back_empty?
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply") }
+      assert_equal [ @grace.id ], as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id) }
+      assert_not reinstatement.data[:returned_none]
+    end
+
     should "tell an MCP caller who the change back left out, by name" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)

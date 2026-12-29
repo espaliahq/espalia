@@ -1440,7 +1440,14 @@ class OrgGraph::ChangeBackHandler
 
   def returns_none?(retirement, entries, left_out_ids)
     left_out_ids.any? && caps_of([ retirement ]).empty? &&
-      entries.none? { it.event_type == "MembershipEnded" && retired_with?(it, retirement) && left_out_ids.exclude?(it.person_id) }
+      entries.none? { it.event_type == "MembershipEnded" && retired_with?(it, retirement) && left_out_ids.exclude?(it.person_id) } &&
+      entries.none? { moves_back_into?(it, retirement.unit_id) }
+  end
+
+  def moves_back_into?(entry, unit_id)
+    return false unless entry.event_type == "MembershipMoved"
+
+    (entry.after ? entry.other_unit_id : entry.unit_id) == unit_id
   end
 
   # A structure the retirement withdrew comes back over the units retired with it, as they come back too.
