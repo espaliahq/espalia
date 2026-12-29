@@ -129,6 +129,16 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       assert attempt([ :leave, 0 ])
       assert_equal day(0), person.left_on
     end
+
+    should "refuse to correct today's sync return back past the leaving it cancelled, leaving the start where it stands" do
+      assert attempt([ :sync_return, 0 ])
+      started = person.recorded_start
+
+      error = assert_raises(RuntimeError) { in_tenant { handler.correct_return(@person.id, effective_on: day(-10), current: day(0)) } }
+
+      assert_match(/the earliest return date/, error.message)
+      assert_equal [ day(0), started ], [ person.returned_on, person.recorded_start ]
+    end
   end
 
   should "still refuse a return dated before a leaving that has taken effect" do

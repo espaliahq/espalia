@@ -834,8 +834,14 @@ class OrgGraph::PersonAggregate
     left_on if sent < left_on || restored_too_early?(sent)
   end
 
-  # @return [Date, nil] the leaving their latest standing return followed, which a correction can't go before
+  # @return [Date, nil] the leaving their latest standing return followed, which a leaving can't go before
   def return_followed = standing_return&.last&.then { it.to_date }
+
+  # @return [Date, nil] the leaving their latest return followed, as written,
+  #   which a correction of that return can't go before. A sync's return dated
+  #   before a leaving still ahead keeps that leaving, so it can't be corrected
+  #   back past it.
+  def leaving_followed = @returns.last&.last&.then { it.to_date }
 
   # @return [Array<Array(Date, Date)>] each standing return's time away, as [leaving, return], oldest first
   def times_away = standing_returns.filter_map { |on, left| [ left.to_date, on.to_date ] if left }
@@ -1140,7 +1146,7 @@ class OrgGraph::PersonAggregate
     on, fact = stranded_fact(OrgGraph::Projections::History.employment_status(trial.status_events))
     return unless fact
 
-    latest = ", so the latest return date is #{on}" if latest_followed.nil? || on.to_date > latest_followed
+    latest = ", so the latest return date is #{on}" if leaving_followed.nil? || on.to_date > leaving_followed
     raise "Can't move the return to #{normalize_date(return_args[:effective_on], :effective_on)}: #{fact} on #{on} was recorded under the return it replaces#{latest}"
   end
 
@@ -1219,14 +1225,14 @@ class OrgGraph::PersonAggregate
     OrgGraph::Projections::History.employment_status(@status_events).none? { |from, status| status == "left" && from && from.iso8601 > on }
   end
 
-  def first_spell_start = recorded_starts.select { |on, _| on <= latest_followed.iso8601 }.last
+  def first_spell_start = recorded_starts.select { |on, _| on <= leaving_followed.iso8601 }.last
 
   # A leaving with no date has no first spell, so every start since it counts.
   # A provider's latest word wins: a start it sends again from before the
   # leaving means the spell has no start of its own.
   def spell_start
     latest = recorded_starts(@status_events.drop(absence_began.to_i + 1)).last
-    latest if latest && (latest_followed.nil? || latest.first > latest_followed.iso8601)
+    latest if latest && (leaving_followed.nil? || latest.first > leaving_followed.iso8601)
   end
 
   # A leaving corrected while the person is away keeps the starts recorded since the first one.
@@ -1268,9 +1274,8 @@ class OrgGraph::PersonAggregate
   end
 
 
-  def cancels_leaving? = latest_followed && returned_on <= latest_followed + 1
+  def cancels_leaving? = leaving_followed && returned_on <= leaving_followed + 1
 
-  def latest_followed = @returns.last&.last&.then { it.to_date }
 
   # The returns as History dates their absences. A sync's return dated before
   # the leaving it follows, a leaving yet to take effect, holds from its date

@@ -340,7 +340,7 @@ class OrgGraph::CommandHandler
       raise "They haven't returned, so there's no return to correct" unless person.recorded? && person.since_return?
       raise "Their return is now on #{person.returned_on.iso8601}; read it again before correcting it" if person.returned_on != current
 
-      followed = person.return_followed
+      followed = person.leaving_followed
       raise "They left on #{followed.iso8601}, the earliest return date" if followed && effective_on < followed
 
       effective_on = followed + 1 if effective_on == followed
