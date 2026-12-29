@@ -23,18 +23,21 @@ module PersonDevelopment::SuggestionWrites
   # @param person_id [String]
   # @param framework_id [String]
   # @param evidence_ids [Array<String>] the items to lock
+  # @param writer [String, nil] the person deciding, held and refused if
+  #   forgotten before the subject, as the repository holds a writer
   # @yieldparam aggregate [PersonDevelopment::Aggregate] its events are stored after the block
   # @return [Object] the block's value
-  def self.with_aggregate(person_id, framework_id, evidence_ids:)
+  def self.with_aggregate(person_id, framework_id, evidence_ids:, writer: nil)
     attempts = 0
     EvidencePlacementSuggestion.transaction do
+      PersonDevelopment::ForgottenSubject.refuse_writer!(writer) if writer && writer != person_id
       PersonDevelopment::ForgottenSubject.refuse!(person_id)
       lock_items(evidence_ids)
       begin
         attempts += 1
         EvidencePlacementSuggestion.transaction(requires_new: true) do
           result = nil
-          PersonDevelopment::Repository.new.with_person_development(person_id, framework_id) do |aggregate|
+          PersonDevelopment::Repository.new.with_person_development(person_id, framework_id, writer:) do |aggregate|
             result = yield aggregate
           end
           result
