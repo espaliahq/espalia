@@ -129,8 +129,8 @@ class Tenant::UsersController < ApplicationController
 
   private
 
-  # A role change links the account to its person first, so promoting one
-  # whose email can't link it is refused before it becomes an admin.
+  # A role change tries to link the account to its person first. A refused
+  # link keeps it from becoming an admin.
   def person_to_show
     [ @tenant_user.ensure_person!, nil ]
   rescue AccountGrants::Aggregate::LinkRefused => e
