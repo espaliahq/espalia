@@ -112,7 +112,7 @@ Dates for the status events and the start date:
 | Event | Records |
 |---|---|
 | `TaxonomyDefined` | The tenant's names for its levels. Redefining it is a change like any other. |
-| `UnitCreated`, `UnitRenamed`, `UnitMoved`, `UnitKindChanged`, `UnitRetired`, `UnitReinstated` | A unit's life. Retiring a unit ends each membership in it on that date, as the provider that holds it, whoever supplies the unit now ([#1246](https://github.com/espaliahq/espalia/issues/1246)), unless a succession moves its members to the unit that carries on. `UnitReinstated` changes a retirement back. |
+| `UnitCreated`, `UnitRenamed`, `UnitMoved`, `UnitKindChanged`, `UnitRetired`, `UnitReinstated` | A unit's life. Retiring a unit ends each membership in it on that date, as the provider that holds it, whoever supplies the unit now ([#1246](https://github.com/espaliahq/espalia/issues/1246)), unless a succession moves its members to the unit that carries on. Changing the retirement back restores those ends, even ones an HRIS held. `UnitReinstated` changes a retirement back. |
 | `UnitSucceeded` | That one or more units carry on from one or more others: a split, a merge, a replacement. |
 | `UnitOwnerAdded`, `UnitOwnerRemoved` | Who may edit the unit. |
 | `UnitHandedOver` | That another provider supplies the unit from now on, when its level is handed over. Its id, name, parent and members carry on. |

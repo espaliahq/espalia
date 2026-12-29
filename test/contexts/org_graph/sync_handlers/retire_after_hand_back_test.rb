@@ -12,12 +12,12 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
     @tenant = create(:tenant)
     @system = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     @people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-    admin_context = as_tenant do
+    @admin_context = as_tenant do
       tenant_user = create(:tenant_user, tenant: @tenant, role: :admin)
       AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: nil)
     end
-    @admin = OrgGraph::StructureCommandHandler.new(actor: admin_context)
-    @admin_people = OrgGraph::CommandHandler.new(actor: admin_context)
+    @admin = OrgGraph::StructureCommandHandler.new(actor: @admin_context)
+    @admin_people = OrgGraph::CommandHandler.new(actor: @admin_context)
     @department, @team = Array.new(2) { SecureRandom.uuid_v7 }
     @billing, @payments = Array.new(2) { SecureRandom.uuid_v7 }
 
@@ -77,6 +77,36 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
     end
   end
 
+  should "change the retirement back, making the person a member again as they were" do
+    hand_back_with_held_membership
+    as_tenant { @admin.retire_unit(@payments, effective_on: "2026-06-30") }
+    cause_id = as_tenant { OrgUnitActivity.find_by!(event_id: latest_retirement_id, unit_id: @payments).cause_id }
+
+    assert_nil as_tenant { change_backs.group_refusal(cause_id) }
+    as_tenant { change_backs.change_back_group(cause_id) }
+
+    as_tenant do
+      assert_not OrgUnit.find(@payments).retired?
+      membership = OrgMembership.find_by!(person_id: @ada.id, unit_id: @payments)
+      assert_equal [ "hibob", 0.5, "Tech lead", Date.new(2026, 2, 1) ],
+                   [ membership.provider, membership.allocation.to_f, membership.role, membership.member_since ]
+    end
+  end
+
+  should "still refuse to change back an end the HRIS wrote itself" do
+    grace = as_tenant { create(:person, tenant: @tenant) }
+    hand_back_with_held_membership do
+      @people.record_person(grace.id, provider: "espalia", effective_on: "2026-01-01", employment_status: "employed")
+      @people.set_membership(grace.id, @payments, provider: "hibob", effective_on: "2026-02-01")
+      @people.end_membership(grace.id, @payments, provider: "hibob", effective_on: "2026-02-15")
+    end
+
+    as_tenant do
+      ended = OrgUnitActivity.where(unit_id: @payments, person_id: grace.id, event_type: "MembershipEnded").sole
+      assert_equal "HiBob supplies this; change it there", change_backs.refusal(ended)
+    end
+  end
+
   should "still refuse to end a membership of a live unit as anyone but the unit's provider" do
     hand_back_with_held_membership
 
@@ -90,14 +120,22 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
   # Hands the level back through the structure command alone, which leaves the
   # HRIS's memberships as they were: the case the handover service's own
   # transfer doesn't reach.
-  def hand_back_with_held_membership
+  def hand_back_with_held_membership(&before_hand_back)
     as_tenant do
       @admin.set_level_provider(@team, "hibob", effective_on: "2026-02-01", field: "department")
       @system.create_unit(@payments, "Payments", level_id: @team, provider: "hibob", external_ref: "payments",
                                                  effective_on: "2026-02-01")
       @people.set_membership(@ada.id, @payments, provider: "hibob", allocation: 0.5, role: "Tech lead", effective_on: "2026-02-01")
+      before_hand_back&.call
       @admin.hand_back_level(@team, effective_on: "2026-03-01")
     end
+  end
+
+  def change_backs = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+
+  def latest_retirement_id
+    Rails.configuration.event_store.read.stream(EventStreamNaming.org_structure_stream(tenant: @tenant))
+         .of_type([ OrgGraph::Events::UnitRetired ]).last.event_id
   end
 
   def as_tenant(&block)

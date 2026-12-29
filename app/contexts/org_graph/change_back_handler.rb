@@ -423,7 +423,9 @@ class OrgGraph::ChangeBackHandler
       if entry.changed_back? && !(apart_from && entry.redone?)
         raise entry.redone? ? "This was restored after its change back; change that restoration back instead" : "This change has already been changed back"
       end
-      raise supplied_elsewhere(entry, retirements.any?) unless (entry.provider || ESPALIA) == ESPALIA
+      unless (entry.provider || ESPALIA) == ESPALIA || retirement_end_espalia_restores?(entry, retirements)
+        raise supplied_elsewhere(entry, retirements.any?)
+      end
     end
     passing_over = passed_over(entries, apart_from:)
     unless entries.reject { cap?(it, retirements) }.all? { |entry| entry.latest?(apart_from:, passing_over:) }
@@ -1048,6 +1050,16 @@ class OrgGraph::ChangeBackHandler
   end
 
   # A member an HRIS supplies comes back only through it.
+  # A retirement ends each membership as its holder, whoever supplies the unit
+  # ([#1246](https://github.com/espaliahq/espalia/issues/1246)). Once Espalia
+  # supplies it the HRIS can't place them again, so Espalia restores the ends
+  # the retirement itself wrote; any other end stays the HRIS's to change.
+  def retirement_end_espalia_restores?(entry, retirements)
+    entry.event_type == "MembershipEnded" &&
+      retirements.any? { recorded(entry).metadata[:causation_id] == it.event_id } &&
+      unit_for(entry.unit_id)&.provider == ESPALIA
+  end
+
   def supplied_elsewhere(entry, retirement)
     return "#{HrisConfig.provider_label(entry.provider)} supplies this; change it there" unless retirement && entry.person_id
 
