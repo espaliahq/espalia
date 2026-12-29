@@ -19,6 +19,11 @@ on:
 permissions:
   contents: read
 
+# A push cancels its PR's earlier run. Every other event gets a group of its own, so none is cancelled.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   scan_ruby:
     runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}

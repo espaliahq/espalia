@@ -237,6 +237,13 @@ class CiWorkflowTest < ActiveSupport::TestCase
   end
 
   context "a merge queue" do
+    should "never have a group's run, or main's, cancelled by a later one" do
+      concurrency = YAML.load_file(Rails.root.join(".github/workflows/ci.yml")).fetch("concurrency")
+
+      assert_equal "ci-${{ github.event.pull_request.number || github.run_id }}", concurrency["group"],
+        "only a PR's runs may share a group; a run id is unique"
+    end
+
     should "start the workflows whose checks a queued group must report" do
       %w[ci.yml contract.yml].each { |file| assert_includes triggers(file), "merge_group", file }
     end
