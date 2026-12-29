@@ -150,9 +150,9 @@ new one. The maintainer asked for these to be folded in and closed.
     [SECURITY.md](../../SECURITY.md) says. On the PR, count it as one finding
     reported privately, answer any public thread on it with only that, and
     leave the fix to the maintainer;
-  - a security fault already reported: its fix ships alone once the
-    maintainer schedules it, as
-    [Grouping](#grouping-related-issues-into-one-pr) says;
+  - a security fault already reported: count it on the PR as one finding
+    already reported, and leave the fix to ship alone once the maintainer
+    schedules it, as [Grouping](#grouping-related-issues-into-one-pr) says;
   - tracked by an open issue that another branch has in progress, or that is a
     P3 without the coordinator's agreement (see
     [Issue priorities](#issue-priorities)): leave the issue to wait, with a
@@ -166,7 +166,7 @@ new one. The maintainer asked for these to be folded in and closed.
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
   applies again at the head after it.
 
-A real finding is left for later only in one of those three ways.
+A real finding is left for later only in one of those ways.
 
 ## Issue priorities
 
