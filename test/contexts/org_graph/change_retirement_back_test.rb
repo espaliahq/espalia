@@ -1395,7 +1395,8 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @system.create_unit(lab, "Lab", level_id: @department, provider: "hibob", external_ref: "dept-9", effective_on: @start)
       end
       declare_group(lab)
-      unlinked { as_tenant { @system.retire_unit(lab, provider: "hibob", effective_on: @retired_on) } }
+      sync = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: SecureRandom.uuid_v7)
+      unlinked { as_tenant { sync.retire_unit(lab, provider: "hibob", effective_on: @retired_on) } }
 
       assert_change_back_refused(latest_cause(lab), "#{HrisConfig.provider_label('hibob')} supplies this; change it there")
     end

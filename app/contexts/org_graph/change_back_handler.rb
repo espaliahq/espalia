@@ -1109,7 +1109,7 @@ class OrgGraph::ChangeBackHandler
     return false unless entry.unit_id == retirement.unit_id
 
     entry.event_type == "MembershipEnded" || (entry.event_type == "MembershipEndMoved" && capped_by(entry) == retirement.event_id) ||
-      (entry.subject == "structure" && entry.event_id == withdrawal_of(retirement)&.event_id)
+      (entry.subject == "structure" && espalia?(retirement) && entry.event_id == withdrawal_of(retirement)&.event_id)
   end
 
   def espalia?(entry) = (entry.provider || ESPALIA) == ESPALIA
