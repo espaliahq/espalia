@@ -297,7 +297,11 @@ class User < ApplicationRecord
   # @return [User] the account, or a new record carrying the lookup's errors
   def self.send_reset_password_instructions(attributes = {})
     recoverable = find_or_initialize_with_errors(reset_password_keys, attributes, :not_found)
-    Users::ResetPasswordInstructionsJob.perform_later(recoverable, recoverable.credentials_stamp) if recoverable.persisted?
+    if recoverable.persisted?
+      Users::ResetPasswordInstructionsJob.perform_later(recoverable, recoverable.credentials_stamp) do |job|
+        raise job.enqueue_error if job.enqueue_error
+      end
+    end
     recoverable
   rescue StandardError => e
     Rails.error.report(e, handled: true, context: { user_id: recoverable&.id })
