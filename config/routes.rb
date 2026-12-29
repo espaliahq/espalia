@@ -177,12 +177,14 @@ Rails.application.routes.draw do
     # `index.csv` the download.
     resources :feedback_exports, only: [ :index, :new ]
 
-    resources :users, only: [ :index, :show, :update ] do
+    resources :users, only: [ :index, :show, :update, :destroy ] do
       resources :collaborators,
                 only: [ :create, :destroy ],
                 controller: "users/collaborators"
       member do
         get :collaborator_scope_picker
+        get :link_candidates
+        post :link
       end
     end
 

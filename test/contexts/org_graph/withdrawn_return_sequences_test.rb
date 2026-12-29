@@ -161,6 +161,59 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal day(-35).iso8601, ends[@unit]
   end
 
+  should "hand the leaving a unit's end once a retirement capping both periods, recorded before the return, is changed back" do
+    start_sequence
+    [ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :retire, -80 ], [ :return, -20 ], [ :change_back ], [ :leave, -21 ],
+      [ :leave, -35 ] ].each { assert attempt(it), it.inspect }
+
+    assert_equal day(-35).iso8601, ends[@unit]
+  end
+
+  should "take a marked return's mark away once the retirement capping an earlier period is changed back" do
+    run_steps([ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :return, -20 ], [ :retire, -80 ] ])
+    marked = person.instance_variable_get(:@return_ends).sole
+
+    assert_equal [ @unit ], marked[:capped].values.uniq
+    assert attempt([ :change_back ])
+    cleared = person.instance_variable_get(:@return_ends).sole
+
+    assert_empty cleared[:capped]
+    assert_not_includes cleared[:touched], @unit
+  end
+
+  context "a stream folded before a return the cap never marked was left as it was" do
+    setup { fold_as_before }
+
+    teardown { UnmarkedLiftAsBefore.on = false }
+
+    should "keep the unit's end where that fold left it, and move it with the next correction" do
+      UnmarkedLiftAsBefore.on = true
+      run_steps([ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :retire, -80 ], [ :return, -20 ], [ :change_back ], [ :leave, -21 ], [ :leave, -25 ] ])
+      UnmarkedLiftAsBefore.on = false
+
+      assert_equal day(-31).iso8601, ends[@unit]
+      assert_includes person.instance_variable_get(:@leaving_ends).keys, @unit
+      assert attempt([ :leave, -35 ])
+      assert_equal day(-35).iso8601, ends[@unit]
+    end
+
+    should "be counted apart, left now or returned since, and not once the next correction moved the end" do
+      steps = [ [ :move, -75 ], [ :move, -45 ], [ :leave, -31 ], [ :retire, -80 ], [ :return, -20 ], [ :change_back ], [ :leave, -21 ], [ :leave, -25 ] ]
+      UnmarkedLiftAsBefore.on = true
+      run_steps([ *steps, [ :return, -10 ] ])
+      run_steps(steps)
+      UnmarkedLiftAsBefore.on = false
+
+      assert_equal({ left: 1, returned: 1 }, ChangedBackLiftCount.counts(@tenant, noted: :changed_back_unmarked))
+      assert_equal({ left: 0, returned: 0 }, ChangedBackLiftCount.counts(@tenant))
+
+      assert attempt([ :leave, -35 ])
+      run_steps(steps)
+
+      assert_equal({ left: 0, returned: 1 }, ChangedBackLiftCount.counts(@tenant, noted: :changed_back_unmarked))
+    end
+  end
+
   should "move a unit's later end with the leaving's correction after a retirement before both periods is changed back" do
     start_sequence
     [ [ :move, -75 ], [ :move, -45 ], [ :leave, -40 ], [ :return, -20 ], [ :retire, -97 ], [ :change_back ], [ :leave, -21 ],
@@ -194,10 +247,7 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       assert_equal({ left: 0, returned: 1 }, ChangedBackLiftCount.counts(@tenant))
     end
 
-    setup do
-      require Rails.root.join("script/org_graph/changed_back_lift_count").to_s
-      OrgGraph::PersonAggregate.prepend(EarlierLiftAsBefore) unless OrgGraph::PersonAggregate <= EarlierLiftAsBefore
-    end
+    setup { fold_as_before }
 
     teardown { EarlierLiftAsBefore.on = false }
 
@@ -334,6 +384,38 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     private
 
     def lift_capped(unit_id, cap_id, lifted_on, lifted) = super(unit_id, cap_id, lifted_on, (lifted unless EarlierLiftAsBefore.on))
+  end
+
+  # Folds a retirement cap's change back as the aggregate did before a return
+  # the cap never marked was left as it was, so a test can hold streams written then.
+  module UnmarkedLiftAsBefore
+    mattr_accessor :on, default: false
+
+    private
+
+    def lift_capped(unit_id, cap_id, lifted_on, lifted)
+      return super unless UnmarkedLiftAsBefore.on
+
+      earlier = lifted && lifted[:entered_by] != @periods.fetch(unit_id, []).last&.fetch(:entered_by, nil)
+      [ *@returns.zip(@return_ends), *@withdrawn ].each do |pair, cleared, restored|
+        held = cleared[:ends][unit_id]
+        back = cleared[:capped]&.key?(cap_id) && (earlier || (held && lifted_on == cleared_end_on(pair, held)))
+        next cleared[:touched] << unit_id unless back
+        next unless cleared[:capped]&.delete(cap_id) && held && restored && marked_units(cleared).exclude?(unit_id)
+
+        @leaving_ends[unit_id] = held
+        @held_ends |= [ unit_id ]
+        restored << unit_id
+      end
+    end
+  end
+
+  # The count's watch goes on last, so it sees each lift whichever fold runs below it.
+  def fold_as_before
+    require Rails.root.join("script/org_graph/changed_back_lift_count").to_s
+    [ UnmarkedLiftAsBefore, EarlierLiftAsBefore, ChangedBackLiftCount::Watch ].each do |fold|
+      OrgGraph::PersonAggregate.prepend(fold) unless OrgGraph::PersonAggregate <= fold
+    end
   end
 
   # Runs each step, every one of which must be accepted, in a fresh sequence.

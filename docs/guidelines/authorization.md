@@ -353,6 +353,17 @@ the users screen calls. It names the account by its person, or by `account_id`
 for an account with no person yet, so an admin role there can still be taken back. A new account is inserted with its first role and
 recorded at once with `AccountGrants::CommandHandler#record_new_account`.
 
+An admin removes an account with no person through
+`Operations::Tenants::RemoveAccount` (MCP `tenants_remove_account`). Under the
+grants lock, `AccountGrants::CommandHandler#remove_account` records each grant
+it holds and its role removed, naming the admin, and
+`PersonlessMemberships#remove!` ends the row in the same transaction. The row
+is kept, marked forgotten, and the login closes as `#close_login` closes one
+at any other ending: a login that belongs to another tenant, or a global
+admin, keeps its address and password, and any other gets new credentials and
+a cleared address. An
+account with a person ends when that person leaves or is forgotten instead.
+
 The aggregate refuses to demote the last admin, counting only live accounts.
 Before each change it records any role the table holds and the stream
 doesn't, so an account a factory or the previous release wrote is counted

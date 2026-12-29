@@ -94,6 +94,20 @@ class OrgGraph::Repository
                 .each_with_object({}) { |event, providers| providers[event.data[:fact]] = event.data[:provider] }
   end
 
+  # Gives every event written in the block one timestamp, on every stream, so
+  # the history learns the change at once and no cutoff falls inside it. RES
+  # reads its clock once per event unless the metadata names a time. Call it
+  # once the structure's lock is held, so its stream's timestamps still rise.
+  # Inside another call it keeps the outer time.
+  #
+  # @yield the writes to stamp
+  # @return [Object] the block's value
+  def one_moment(&)
+    return yield if @event_store.metadata[:timestamp]
+
+    @event_store.with_metadata({ timestamp: Time.now.utc.round(RubyEventStore::TIMESTAMP_PRECISION) }, &)
+  end
+
   # Holds the write lock on a person's stream until the enclosing transaction
   # ends, as {#with_person} does, so a check made after it can't be overtaken.
   #
@@ -160,12 +174,8 @@ class OrgGraph::Repository
     end
   end
 
-  # RES reads its clock once per event unless the metadata names a time. The
-  # time is read once the lock is held, so the stream's timestamps still rise.
   def at_one_moment(one_moment, &)
-    return yield unless one_moment
-
-    @event_store.with_metadata({ timestamp: Time.now.utc.round(RubyEventStore::TIMESTAMP_PRECISION) }, &)
+    one_moment ? self.one_moment(&) : yield
   end
 
   def lock_stream(stream, shared: false)

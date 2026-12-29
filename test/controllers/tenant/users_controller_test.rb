@@ -61,17 +61,62 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_includes response.body, "Framework involvement"
       end
 
-      should "redirect with an alert when the account's person is held by another account" do
+      should "show the account with no person, saying why, when its person is held by another account" do
         ActsAsTenant.with_tenant(@tenant) do
-          held = create(:person, tenant: @tenant, email: @member_user.email)
+          held = create(:person, tenant: @tenant, email: @member_user.email, name: "Held Elsewhere")
           create(:tenant_user, tenant: @tenant, person: nil).link_to!(held, match: :admin)
         end
 
         get tenant_user_path(@member_tu)
 
-        assert_redirected_to root_path
-        assert_match "can't be linked to its person", flash[:alert]
+        assert_response :success
+        assert_includes response.body, "already has an account here, so it can&#39;t link to them"
+        assert_select "button", text: "Link account"
+        assert_select "button", text: "Remove account"
+        assert_not_includes response.body, "Held Elsewhere"
         assert_nil @member_tu.reload.person_id
+      end
+
+      should "show the account with no person, saying why, when its email names someone who has left" do
+        ActsAsTenant.with_tenant(@tenant) do
+          create(:person, tenant: @tenant, email: @member_user.email, name: "Gone Already", status: "inactive")
+        end
+
+        get tenant_user_path(@member_tu)
+
+        assert_response :success
+        assert_includes response.body, "signs in with has left, so it can&#39;t link to them"
+        assert_select "button[disabled]", text: "Promote to admin"
+        assert_includes response.body, "Link this account to a person here to make it an admin."
+        assert_select "button", text: "Remove account"
+        assert_not_includes response.body, "Gone Already"
+        assert_nil @member_tu.reload.person_id
+      end
+
+      should "keep Demote live for an admin account whose email names someone who has left" do
+        ActsAsTenant.with_tenant(@tenant) do
+          create(:person, tenant: @tenant, email: @member_user.email, status: "inactive")
+          @member_tu.update_columns(role: "admin")
+        end
+
+        get tenant_user_path(@member_tu)
+
+        assert_select "button:not([disabled])", text: "Demote to member"
+      end
+
+      should "offer only removal for an account tied for good" do
+        ActsAsTenant.with_tenant(@tenant) do
+          forgotten = create(:person, tenant: @tenant)
+          forgotten.update_columns(forgotten_at: Time.current, name: Person::FORMER_MEMBER, email: nil)
+          @member_tu.update_columns(tied_person_id: forgotten.id)
+        end
+
+        get tenant_user_path(@member_tu)
+
+        assert_response :success
+        assert_includes response.body, "stood for someone who was forgotten"
+        assert_select "button", text: "Link account", count: 0
+        assert_select "button", text: "Remove account"
       end
     end
 
@@ -155,6 +200,54 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
         assert_equal "member", @member_tu.reload.role
       end
     end
+    context "PATCH /tenant/users/:id for an account whose email names someone who has left" do
+      setup do
+        ActsAsTenant.with_tenant(@tenant) do
+          create(:person, tenant: @tenant, email: @member_user.email, status: "inactive")
+        end
+      end
+
+      should "demote it, leaving it with no person" do
+        @member_tu.update_columns(role: "admin")
+
+        patch tenant_user_path(@member_tu), params: { tenant_user: { role: "member" } }
+
+        assert_redirected_to tenant_user_path(@member_tu)
+        assert_equal "Tenant role updated.", flash[:notice]
+        assert_predicate @member_tu.reload, :member?
+        assert_nil @member_tu.person_id
+      end
+
+      should "refuse to promote it" do
+        patch tenant_user_path(@member_tu), params: { tenant_user: { role: "admin" } }
+
+        assert_redirected_to tenant_user_path(@member_tu)
+        assert_equal "Link this account to a person here to make it an admin.", flash[:alert]
+        assert_predicate @member_tu.reload, :member?
+      end
+    end
+
+    context "DELETE /tenant/users/:id" do
+      should "remove an account with no person and say so" do
+        personless = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, person: nil) }
+
+        delete tenant_user_path(personless)
+
+        assert_redirected_to tenant_users_path
+        assert_equal "Account removed.", flash[:notice]
+        assert_not TenantUser.exists?(personless.id)
+      end
+
+      should "refuse an account with a person, saying why" do
+        @member_tu.ensure_person!
+
+        delete tenant_user_path(@member_tu)
+
+        assert_redirected_to tenant_user_path(@member_tu)
+        assert_match "could not be removed", flash[:alert]
+        assert TenantUser.exists?(@member_tu.id)
+      end
+    end
   end
 
   context "as a tenant member" do
@@ -175,6 +268,15 @@ class Tenant::UsersControllerTest < ActionDispatch::IntegrationTest
             params: { tenant_user: { role: "member" } }
       assert_redirected_to root_path
       assert_equal "admin", @admin_tu.reload.role
+    end
+
+    should "deny DELETE /tenant/users/:id" do
+      personless = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, person: nil) }
+
+      delete tenant_user_path(personless)
+
+      assert_redirected_to root_path
+      assert TenantUser.exists?(personless.id)
     end
   end
 

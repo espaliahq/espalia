@@ -38,8 +38,9 @@
 #   names the setting, the field's id and its label, never a value, and stands
 #   until a sync that reads the field list no longer refuses it.
 # - +leaving_date_held+: the HRIS dates a person's leaving before their
-#   latest return or the start that followed it, so the sync holds a later one
-#   ({OrgGraph::PersonAggregate#leaving_held_from}). It names the person by
+#   latest return or the start that followed it, so the sync holds a later one,
+#   or inside the time back of a return a leaving withdrew, so the sync keeps
+#   that earlier leaving ({OrgGraph::PersonAggregate#leaving_held_from}). It names the person by
 #   id, the date the HRIS sent and the date the Org Graph holds, one row per
 #   person. It stands until a sync that returns the person finds the two
 #   agree, through syncs that stop returning them, and goes when they are
@@ -365,10 +366,11 @@ class HrisSyncIssue < ApplicationRecord
       end
       # Touched even when nothing changed, so a run that read the hold before can tell it was recorded since.
       issue.lock!.update!(provider:, counts:, last_seen_on: today, updated_at: Time.current) unless issue.previously_new_record?
-      # They were of the last sync that let leavings through, and this one held them.
-      where(tenant:, kind: "leaving_unwritten").delete_all
       send_notice(issue)
       void_unanswering_confirmation(issue)
+      # They were of the last sync that let leavings through, and this one held them.
+      # After the confirmation: a confirmed leaving holds it while it deletes its person's row.
+      where(tenant:, kind: "leaving_unwritten").delete_all
       issue
     end
   end
@@ -566,7 +568,7 @@ class HrisSyncIssue < ApplicationRecord
   # @param person_id [String]
   # @param provider [String]
   # @param hris_left_on [Date] the leaving date the HRIS sent
-  # @param held_left_on [Date] the later leaving date the Org Graph holds
+  # @param held_left_on [Date] the leaving date the Org Graph holds in place of the HRIS's
   # @param today [Date]
   # @param syncing_as [Tenant, nil] the tenant as the sync read it when it
   #   began; when given, nothing is recorded once another account was saved or

@@ -88,8 +88,8 @@ class OrgGraph::CommandHandler
   #   under, which an upcoming leaving date it records carries, or false when
   #   the sync no longer runs under the settings it began with, so it records none
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#apply_facts}
-  # @yieldparam held_left_on [Date, nil] once the events are stored, the later
-  #   leaving date the stream holds in place of `left_on`, if a return held it
+  # @yieldparam held_left_on [Date, nil] once the events are stored, the leaving
+  #   date the stream holds in place of `left_on`, later or earlier, if a return held it
   # @return [Integer] how many events were written
   def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [],
                   syncing_as: nil, **facts)
@@ -718,7 +718,7 @@ class OrgGraph::CommandHandler
 
     forgotten_through = TenantRetentionSetting.forget_left_on_or_before(ActsAsTenant.current_tenant, OrgGraph::Forgetting.run_on(ActsAsTenant.current_tenant))
     forgetting = forgotten_through && [ forgotten_through + 1, "A leaving that early would be forgotten at once; the earliest leaving date is #{(forgotten_through + 1).iso8601}" ]
-    floor = person.latest_leaving_floor(forgetting)&.first
+    floor = person.latest_leaving_floor(forgetting, left_on:)&.first
     raise "No leaving can be recorded until #{floor.iso8601}, the earliest leaving date" if floor && floor > today
     raise "A leaving date can't be after today, #{today.iso8601}" if left_on > today
 

@@ -1,6 +1,6 @@
 {
   "name": "tenants_set_account_role",
-  "description": "Set the role of an account in the active tenant: member, or admin. Name the account by its person (person_id) or, for an account with no person yet, by its own id (account_id); give one. An admin manages the tenant's people, settings and permissions. Refused unless the caller is a tenant admin, and refused when it would leave the tenant with no admin. Returns the account, its person and their role.",
+  "description": "Set the role of an account in the active tenant: member, or admin. Name the account by its person (person_id) or, for an account with no person yet, by its own id (account_id); give one. An admin manages the tenant's people, settings and permissions. Refused unless the caller is a tenant admin, and refused when it would leave the tenant with no admin. An account tied to someone who has left may only be made a member. Returns the account, its person and their role.",
   "inputSchema": {
     "type": "object",
     "properties": {

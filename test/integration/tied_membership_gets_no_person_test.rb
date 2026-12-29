@@ -72,24 +72,103 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
     assert @moved.admitted_to?(@tenant)
   end
 
+  should "refuse a member who is not an admin the link and its candidates" do
+    member = create(:user, password: "password123")
+    ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: member, person: create(:person, tenant: @tenant)) }
+    chosen = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
+    sign_in member
+
+    post link_tenant_user_path(@tied), params: { person_ids: [ chosen.id ] }
+    assert_equal "You are not authorized to perform this action.", flash[:alert]
+    get link_candidates_tenant_user_path(@tied), params: { q: chosen.name }
+    assert_not_includes response.body, chosen.name
+
+    assert_nil @tied.reload.person_id
+  end
+
   context "an admin on the tenant users screens" do
     setup { sign_in @admin_user }
 
-    should "be sent back from its page with no person made" do
+    should "show its page, saying why it has no person and offering a link, with no person made" do
       assert_no_difference -> { Person.unscoped.count } do
         get tenant_user_path(@tied)
       end
 
-      assert_redirected_to tenant_users_path
-      assert_equal TenantUser::NO_ONE_HERE, flash[:alert]
+      assert_response :success
+      assert_includes response.body, @moved.email
+      assert_includes response.body, "stood for someone who has left"
+      assert_select "form[action=?]", link_tenant_user_path(@tied)
+      assert_select "button[disabled]", text: "Promote to admin"
       assert_nil @tied.reload.person_id
     end
 
-    should "be refused a role change" do
+    should "link it to a person they choose, which admits it, then show that person" do
+      chosen = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant, name: "Chosen Person") }
+
+      post link_tenant_user_path(@tied), params: { person_ids: [ chosen.id ] }
+
+      assert_redirected_to tenant_user_path(@tied)
+      assert_equal "Account linked.", flash[:notice]
+      assert_equal chosen.id, @tied.reload.person_id
+      assert @moved.admitted_to?(@tenant)
+      follow_redirect!
+      assert_select "h1, h2", text: "Chosen Person"
+    end
+
+    should "refuse a link to no one, or to more than one person" do
+      people = ActsAsTenant.with_tenant(@tenant) { create_list(:person, 2, tenant: @tenant) }
+
+      [ {}, { person_ids: people.map(&:id) } ].each do |params|
+        post link_tenant_user_path(@tied), params: params
+        assert_equal "Choose one person to link this account to.", flash[:alert]
+      end
+      assert_nil @tied.reload.person_id
+    end
+
+    should "offer only people admitted here with no account and no other account tied to them" do
+      ActsAsTenant.with_tenant(@tenant) do
+        @free = create(:person, tenant: @tenant, name: "Pick Free")
+        create(:person, tenant: @tenant, name: "Pick Gone", status: "inactive")
+        create(:tenant_user, tenant: @tenant, person: create(:person, tenant: @tenant, name: "Pick Linked"))
+        tied = create(:person, tenant: @tenant, name: "Pick Tied")
+        create(:tenant_user, tenant: @tenant, person: nil).update_columns(tied_person_id: tied.id)
+      end
+
+      get link_candidates_tenant_user_path(@tied), params: { q: "Pick" }
+
+      assert_response :success
+      assert_includes response.body, "Pick Free"
+      [ "Pick Gone", "Pick Linked", "Pick Tied" ].each { assert_not_includes response.body, it }
+    end
+
+    should "offer no link for a membership tied to someone forgotten" do
+      @leaver.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+
+      get tenant_user_path(@tied)
+
+      assert_response :success
+      assert_includes response.body, "stood for someone who was forgotten"
+      assert_select "form[action=?]", link_tenant_user_path(@tied), count: 0
+    end
+
+    should "be refused a promotion" do
       patch tenant_user_path(@tied), params: { tenant_user: { role: "admin" } }
 
       assert_redirected_to tenant_users_path
       assert_equal TenantUser::NO_ONE_HERE, flash[:alert]
+      assert @tied.reload.member?
+      assert_nil @tied.person_id
+    end
+
+    should "let an admin role be taken back, from a button that is enabled" do
+      @tied.update_columns(role: "admin")
+
+      get tenant_user_path(@tied)
+      assert_select "button:not([disabled])", text: "Demote to member"
+
+      patch tenant_user_path(@tied), params: { tenant_user: { role: "member" } }
+
+      assert_redirected_to tenant_user_path(@tied)
       assert @tied.reload.member?
       assert_nil @tied.person_id
     end

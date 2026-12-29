@@ -105,4 +105,70 @@ class Operations::OrgGraph::AsOfTest < ActiveSupport::TestCase
 
     assert_raises(Pundit::NotAuthorizedError) { call(date: "2026-02-15") }
   end
+
+  context "a structure command that writes to people" do
+    setup do
+      tick = -> { travel 2.seconds }
+      @hook = Module.new { define_method(:with_person) { |*args, **kwargs, &block| tick.call.then { super(*args, **kwargs, &block) } } }
+      OrgGraph::Repository.prepend(@hook)
+    end
+
+    teardown { @hook.send(:define_method, :with_person) { |*args, **kwargs, &block| super(*args, **kwargs, &block) } }
+
+    should "hold a changed-back retirement's members as known on the day it was changed back" do
+      travel_to Time.zone.parse("2026-03-10 09:00")
+      as_tenant do
+        OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "retire-payments").retire_unit(@payments, effective_on: "2026-03-01")
+      end
+      travel_to Time.zone.parse("2026-03-10 23:59:59")
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @context).change_back_group("retire-payments") }
+      payments = ->(known_on) { call(date: "2026-03-02", known_on:)[:units].find { it[:id] == @payments }&.slice(:name, :member_count) }
+
+      assert_equal({ name: "Payments", member_count: 1 }, payments.("2026-03-11"))
+      assert_equal({ name: "Payments", member_count: 1 }, payments.("2026-03-10"))
+    end
+
+    should "learn a retirement and its members' leaving at one time, under the cause it had" do
+      written = written_during do
+        as_tenant { OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "retire-payments").retire_unit(@payments, effective_on: "2026-03-01") }
+      end
+
+      assert_equal [ OrgGraph::Events::UnitRetired, OrgGraph::Events::MembershipEnded ], written.map(&:class)
+      assert_equal 1, written.map(&:timestamp).uniq.size
+      assert_equal [ "retire-payments" ], written.map { it.metadata[:correlation_id] }.uniq
+      assert_equal written.first.event_id, written.last.metadata[:causation_id]
+    end
+
+    should "learn a merge and its members' moves at one time, under the approval's cause" do
+      written = written_during { succeed([ @payments ], [ @platform ]) }
+
+      assert_includes written.map(&:class), OrgGraph::Events::MembershipMoved
+      assert_equal 1, written.map(&:timestamp).uniq.size
+      assert_equal [ "approval-1" ], written.map { it.metadata[:correlation_id] }.uniq
+    end
+
+    should "learn a split, its placements and the leaving of those it doesn't place at one time" do
+      as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@grace.id, @payments, **ESPALIA, effective_on: "2026-02-01") }
+      written = written_during { succeed([ @payments ], [ @platform, @sales ], placements: { @ada.id => @platform }) }
+
+      assert_includes written.map(&:class), OrgGraph::Events::MembershipMoved
+      assert_includes written.map(&:class), OrgGraph::Events::MembershipEnded
+      assert_equal 1, written.map(&:timestamp).uniq.size
+      assert_equal [ "approval-1" ], written.map { it.metadata[:correlation_id] }.uniq
+    end
+  end
+
+  def succeed(predecessor_ids, successor_ids, placements: {})
+    as_tenant do
+      OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "approval-1")
+        .apply_succession(SecureRandom.uuid_v7, predecessor_ids:, successor_ids:, placements:, effective_on: "2026-03-01")
+    end
+  end
+
+  def written_during
+    store = Rails.configuration.event_store
+    before = store.read.to_a.map(&:event_id)
+    yield
+    store.read.to_a.reject { before.include?(it.event_id) }
+  end
 end

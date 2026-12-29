@@ -59,7 +59,7 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
       writes = 0
       writing = lambda do |**options, &write|
-        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) if (writes += 1) == 2
+        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) if options[:skipped_as] != :mirror_groups && (writes += 1) == 2
         adapter.send(:writing_as_began, **options, &write)
       end
 
@@ -98,6 +98,92 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
 
       assert_equal [ held ], HrisUnitParentProposal.all
       assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
+    should "count a new account's first reading of a parent as the first of two" do
+      @tenant.update_hris!(settings: { provider: "hibob" }, service_user_id: "svc-1", api_token: "tok-old")
+      platform = { division: "d2", team: "t1" }
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+      mirror(@staff[0] => platform)
+
+      @tenant.update_hris!(service_user_id: "svc-2", api_token: "tok-new")
+      mirror(@staff[0] => platform)
+
+      assert_equal unit("work.division/d2").id, HrisUnitParentProposal.sole.parent_id
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
+    should "leave no parent proposal behind a run of the old account still going when another is saved" do
+      @tenant.update_hris!(settings: { provider: "hibob" }, service_user_id: "svc-1", api_token: "tok-old")
+      platform = { division: "d2", team: "t1" }
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+      mirror(@staff[0] => platform)
+
+      mirror_with({ @staff[0] => platform }, writing: changing_account { Tenant.find(@tenant.id).update_hris!(service_user_id: "svc-2", api_token: "tok-new") })
+
+      assert_not HrisUnitParentProposal.exists?
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
+    should "move no unit on a proposal a save mid-run forgot, though the account is back" do
+      platform = { division: "d2", team: "t1" }
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+      mirror(@staff[0] => platform)
+      forgot = false
+      forget_once = lambda do |**_options, &write|
+        HrisUnitParentProposal.delete_all unless forgot
+        forgot = true
+        write.call
+      end
+
+      mirror_with({ @staff[0] => platform }, writing: forget_once)
+
+      assert_not HrisUnitParentProposal.exists?
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
+    should "store a different parent as the first of two when a save mid-run forgot the proposal" do
+      proposing_platform
+      data = { division: "d3", team: "t1" }
+
+      mirror_with({ @staff[0] => data }, writing: once { HrisUnitParentProposal.delete_all })
+
+      proposal = HrisUnitParentProposal.sole
+      assert_equal [ unit("work.division/d3").id, TODAY ], [ proposal.parent_id, proposal.first_seen_on ]
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
+    should "store no parent for a level handed back mid-run that held a proposal" do
+      proposing_platform
+
+      result = mirror_with({ @staff[0] => { division: "d3", team: "t1" } }, writing: before_group(2) { hand_back_team })
+
+      assert_not HrisUnitParentProposal.exists?
+      assert_empty result[:errors]
+    end
+
+    should "store no first parent reading for a level handed back mid-run" do
+      @catalogue = [ division_field(%w[d1 Product], %w[d2 Platform], %w[d3 Data]), team_field(%w[t1 Payments], %w[t2 Search]) ]
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+
+      result = mirror_with({ @staff[0] => { division: "d3", team: "t1" } }, writing: before_group(2) { hand_back_team })
+
+      assert_not HrisUnitParentProposal.exists?
+      assert_empty result[:errors]
+    end
+
+    should "keep the one proposal another run stored after a save forgot this run's" do
+      proposing_platform
+      theirs = nil
+      stored_by_another = once do
+        HrisUnitParentProposal.delete_all
+        theirs = HrisUnitParentProposal.create!(unit_id: unit("work.department/t1").id, parent_id: unit("work.division/d2").id, first_seen_on: TODAY)
+      end
+
+      mirror_with({ @staff[0] => { division: "d3", team: "t1" } }, writing: stored_by_another)
+
+      assert_equal [ theirs ], HrisUnitParentProposal.all
+      assert_equal unit("work.division/d2").id, HrisUnitParentProposal.sole.parent_id
     end
 
     should "replace no in-structure issue once another account is saved" do
@@ -517,7 +603,93 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
     assert_match(/no field work.department/, result[:errors].sole[:error])
   end
 
+  context "with the clock moving before each write" do
+    setup do
+      tick = -> { travel 2.seconds }
+      @hook = Module.new do
+        define_method(:with_person) { |*args, **kwargs, &block| tick.call.then { super(*args, **kwargs, &block) } }
+        define_method(:with_structure) { |*args, **kwargs, &block| tick.call.then { super(*args, **kwargs, &block) } }
+      end
+      OrgGraph::Repository.prepend(@hook)
+    end
+
+    teardown do
+      @hook.send(:define_method, :with_person) { |*args, **kwargs, &block| super(*args, **kwargs, &block) }
+      @hook.send(:define_method, :with_structure) { |*args, **kwargs, &block| super(*args, **kwargs, &block) }
+    end
+
+    should "learn the people one unit gains at one moment" do
+      before = last_event_id
+      mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] })
+
+      joined = written_since(before).select { it.is_a?(OrgGraph::Events::MembershipSet) }.group_by { it.data[:unit_id] }
+      assert_equal [ unit("work.division/d1").id, unit("work.department/t1").id ].sort, joined.keys.sort
+      joined.each_value do |events|
+        assert_equal 3, events.size
+        assert_equal 1, events.map(&:timestamp).uniq.size
+      end
+    end
+
+    should "learn a unit's rename and its move at one moment" do
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+      mirror(@staff[0] => { division: "d2", team: "t1" })
+      @catalogue[1] = team_field(%w[t1 Billing], %w[t2 Search])
+      before = last_event_id
+      mirror(@staff[0] => { division: "d2", team: "t1" })
+
+      team = unit("work.department/t1")
+      changed = written_since(before).select { it.data[:unit_id] == team.id }
+      assert_equal [ OrgGraph::Events::UnitMoved, OrgGraph::Events::UnitRenamed ], changed.map(&:class).sort_by(&:name)
+      assert_equal 1, changed.map(&:timestamp).uniq.size
+      assert_equal [ "Billing", unit("work.division/d2").id ], [ team.name, team.parent_id ]
+    end
+  end
+
+  should "write the rest of a unit's people when one of them fails" do
+    refused = @staff[0].id
+    original = OrgGraph::CommandHandler.instance_method(:set_membership)
+    OrgGraph::CommandHandler.define_method(:set_membership) do |person_id, *args, **kwargs|
+      raise ArgumentError, "refused" if person_id == refused
+
+      original.bind_call(self, person_id, *args, **kwargs)
+    end
+
+    result = mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] })
+
+    assert_nil team_membership(@staff[0])
+    assert_equal [ unit("work.department/t1").id ] * 2, @staff.drop(1).map { team_membership(it).unit_id }
+    assert_equal [ refused ] * 2, result[:errors].pluck(:person_id)
+  ensure
+    OrgGraph::CommandHandler.define_method(:set_membership, original) if original
+  end
+
+  should "undo a group whose transaction fails, and go on with the rest" do
+    groups = 0
+    original = OrgGraph::StructureCommandHandler.instance_method(:at_one_moment)
+    OrgGraph::StructureCommandHandler.define_method(:at_one_moment) do |&block|
+      raise ActiveRecord::LockWaitTimeout, "lock timed out" if (groups += 1) == 2
+
+      original.bind_call(self, &block)
+    end
+
+    result = nil
+    reported = assert_error_reported(ActiveRecord::LockWaitTimeout) { result = mirror(@staff.to_h { [ it, { division: "d1", team: "t1" } ] }) }
+
+    assert_not_includes reported.context.values, "work.department/t1"
+    assert unit("work.division/d1")
+    assert_nil OrgUnit.find_by(external_ref: "work.department/t1")
+    assert_equal [ { unit: "work.department/t1", error: "lock timed out" } ], result[:errors]
+    assert_equal 4, result[:org_graph_events]
+    assert_equal [ unit("work.division/d1").id ] * 3, @staff.map { OrgMembership.find_by(person_id: it.id).unit_id }
+  ensure
+    OrgGraph::StructureCommandHandler.define_method(:at_one_moment, original) if original
+  end
+
   private
+
+  def last_event_id = Rails.configuration.event_store.read.backward.limit(1).first.event_id
+
+  def written_since(event_id) = Rails.configuration.event_store.read.from(event_id).to_a
 
   def declare_lane(unit_id)
     admin = create(:tenant_user, tenant: @tenant, role: :admin)
@@ -528,11 +700,47 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
 
   def mirror(readings) = mirror_with(readings)
 
-  # Saves another account before the mirror's first write.
-  def changing_account
+  # Leaves t1 under Product with a proposal to move it under Platform, and
+  # adds a third division for a later run to read.
+  def proposing_platform
+    @catalogue = [ division_field(%w[d1 Product], %w[d2 Platform], %w[d3 Data]), team_field(%w[t1 Payments], %w[t2 Search]) ]
+    mirror(@staff[0] => { division: "d1", team: "t1" })
+    mirror(@staff[0] => { division: "d2", team: "t1" })
+    assert HrisUnitParentProposal.sole
+  end
+
+  # Runs the block before the mirror's first write, then writes as usual.
+  def once(&before)
+    done = false
+    lambda do |**_options, &write|
+      before.call unless done
+      done = true
+      write.call
+    end
+  end
+
+  # Runs the block as the run's nth unit group begins, after it has read the
+  # group's level and units.
+  def before_group(number, &before)
+    groups = 0
+    lambda do |**options, &write|
+      before.call if options[:skipped_as] == :mirror_groups && (groups += 1) == number
+      write.call
+    end
+  end
+
+  def hand_back_team
+    @structure.hand_back_level(@team, effective_on: TODAY)
+    Hris::LevelMirror.forget_parent_readings([ OrgTaxonomyLevel.find(@team) ])
+  end
+
+  # Saves another account before the mirror's first write, by the block given
+  # or by writing the credentials straight to the row.
+  def changing_account(&save)
+    save ||= -> { Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) }
     adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
     lambda do |**options, &write|
-      Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" })
+      save.()
       adapter.send(:writing_as_began, **options, &write)
     end
   end

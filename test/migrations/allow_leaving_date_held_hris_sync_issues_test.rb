@@ -2,6 +2,7 @@
 
 require "test_helper"
 require Rails.root.join("db/migrate/20261222075258_allow_leaving_date_held_hris_sync_issues")
+require Rails.root.join("db/migrate/20261228203202_allow_earlier_held_leaving_hris_sync_issues")
 
 class AllowLeavingDateHeldHrisSyncIssuesTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
@@ -9,6 +10,9 @@ class AllowLeavingDateHeldHrisSyncIssuesTest < ActiveSupport::TestCase
 
   teardown do
     migrate(:up) unless HrisSyncIssue.connection.column_exists?(:hris_sync_issues, :hris_left_on)
+    unless AllowEarlierHeldLeavingHrisSyncIssues.applied?(HrisSyncIssue.connection)
+      ActiveRecord::Migration.suppress_messages { AllowEarlierHeldLeavingHrisSyncIssues.new.migrate(:up) }
+    end
     HrisSyncIssue.reset_column_information
     # Moving a column breaks the plans other pooled connections prepared before.
     HrisSyncIssue.connection_pool.connections.each(&:clear_cache!)

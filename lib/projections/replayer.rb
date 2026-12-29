@@ -19,6 +19,7 @@
 module Projections::Replayer
   BATCH_SIZE = 1_000
   REPLAY_MODE_KEY = :projections_replayer_replay_mode
+  EVENT_STORE_KEY = :projections_replayer_event_store
 
   # How {.rebuild} rebuilds each projection that doesn't take the default,
   # one transaction per projection and tenant, in which readers see the old
@@ -48,6 +49,22 @@ module Projections::Replayer
     Thread.current[REPLAY_MODE_KEY] == true
   end
 
+  # The event store a replay on the current thread reads, or the app's own
+  # outside one. A projection that reads a stream while it folds reads it
+  # here, so a replay from another store folds that store's events.
+  #
+  # @return [RailsEventStore::Client]
+  def self.event_store
+    Thread.current[EVENT_STORE_KEY] || Rails.configuration.event_store
+  end
+
+  # Whether {.event_store} is the app's own, whose tables a projection may query directly.
+  #
+  # @return [Boolean]
+  def self.app_store?
+    event_store.equal?(Rails.configuration.event_store)
+  end
+
   # Resets and replays one projection for one tenant, as {EXCEPTIONS} says.
   # Call it holding the projection's {ProjectionVersion.with_operation_lock}.
   # Stops at the first failure: every transaction already committed keeps
@@ -61,7 +78,7 @@ module Projections::Replayer
   def self.rebuild(projection_class:, tenant:, event_store: Rails.configuration.event_store)
     case EXCEPTIONS[projection_class::PROJECTION_NAME]
     when :own_reset
-      projection_class.reset!(tenant:)
+      with_event_store(event_store) { projection_class.reset!(tenant:) }
       replay(projection_class:, tenant:, event_store:)
     when :per_stream
       rebuild_each_stream(projection_class, tenant, event_store)
@@ -87,7 +104,7 @@ module Projections::Replayer
     applied = 0
     tenant_id_str = tenant.id.to_s
 
-    with_replay_mode do
+    with_replay_mode(event_store:) do
       ActsAsTenant.with_tenant(tenant) do
         # `.in_batches(N).each` reads in batches under the hood but yields
         # one event at a time. We can't use `.each_batch` and re-iterate
@@ -165,12 +182,25 @@ module Projections::Replayer
   private_class_method :stream_sample
 
   # @api private
-  def self.with_replay_mode
+  # @param event_store [RailsEventStore::Client] what {.event_store} returns until the block ends
+  def self.with_replay_mode(event_store: Rails.configuration.event_store, &)
     previous = Thread.current[REPLAY_MODE_KEY]
     Thread.current[REPLAY_MODE_KEY] = true
-    yield
+    with_event_store(event_store, &)
   ensure
     Thread.current[REPLAY_MODE_KEY] = previous
+  end
+
+  # Without replay mode, since an own reset is what writes.
+  #
+  # @api private
+  # @param event_store [RailsEventStore::Client] what {.event_store} returns until the block ends
+  def self.with_event_store(event_store)
+    previous = Thread.current[EVENT_STORE_KEY]
+    Thread.current[EVENT_STORE_KEY] = event_store
+    yield
+  ensure
+    Thread.current[EVENT_STORE_KEY] = previous
   end
 
   def self.rebuild_each_stream(projection_class, tenant, event_store)
@@ -186,7 +216,7 @@ module Projections::Replayer
         ProjectionVersion.lock_stream_for_rebuild!(stream, name: projection_class::PROJECTION_NAME, tenant:)
         events = event_store.read.stream(stream).of_type(projection_class.handled_events).to_a
         projection_class.reset_stream!(tenant:, **ids, events:)
-        with_replay_mode { ActsAsTenant.with_tenant(tenant) { events.each { projection.call(it) } } }
+        with_replay_mode(event_store:) { ActsAsTenant.with_tenant(tenant) { events.each { projection.call(it) } } }
         events.size
       end
     end.tap { reset_unbacked_streams(projection_class, tenant, event_store) }
