@@ -252,6 +252,62 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     end
   end
 
+  # A sync's return today cancels a leaving recorded for day 20, after a
+  # leaving on day -90 and a return on -60. Each state is how things stand
+  # when the action runs; each cell is the outcome: refused, or when they
+  # left and returned, their absences, and the unit's end before -> after.
+  CANCELLED_LEAVING_STATES = {
+    on_its_day: { today: 20 },
+    after_its_day: { today: 30 },
+    employed: { today: 0 },
+    left_again: { today: 10, leave: 0 },
+    capped_before_return: { today: 0, retire: -5 }
+  }.freeze
+
+  CANCELLED_LEAVING_CELLS = {
+    on_its_day: {
+      leave: "left 5, back 0, away [-90..-60], end 20 -> 5", leave_before_return: "refused: cancelled the leaving",
+      return: "refused: haven't left", correct_leaving: "refused: no leaving stands",
+      correct_return: "refused: has no", correct_return_before_leaving: "refused: has no",
+      change_retirement_back: "left 20, back 0, away [-90..-60], end 10 -> 20"
+    },
+    after_its_day: {
+      leave: "left 5, back 0, away [-90..-60], end 20 -> 5", leave_before_return: "refused: cancelled the leaving",
+      return: "refused: haven't left", correct_leaving: "refused: no leaving stands",
+      correct_return: "left 20, back 25, away [-90..-60, 20..25], end 20 -> 20", correct_return_before_leaving: "refused: the earliest return date",
+      change_retirement_back: "left 20, back 0, away [-90..-60], end 10 -> 20"
+    },
+    employed: {
+      leave: "left 0, back 0, away [-90..-60], end 20 -> 0", leave_before_return: "refused: cancelled the leaving",
+      return: "refused: haven't left", correct_leaving: "refused: no leaving stands",
+      correct_return: "refused: has no", correct_return_before_leaving: "refused: has no",
+      change_retirement_back: "left 20, back 0, away [-90..-60], end -2 -> -1"
+    },
+    left_again: {
+      leave: "left 5, back 0, away [-90..-60], end 0 -> 5", leave_before_return: "refused: cancelled the leaving",
+      return: "left 0, back 10, away [-90..-60, 0..10], end 0 -> 0", correct_leaving: "left 5, back 0, away [-90..-60], end 0 -> 5",
+      correct_return: "refused: no return to correct", correct_return_before_leaving: "refused: no return to correct",
+      change_retirement_back: "left 0, back 0, away [-90..-60], end -2 -> 0"
+    },
+    capped_before_return: {
+      leave: "left 0, back 0, away [-90..-60], end -5 -> -5", leave_before_return: "refused: cancelled the leaving",
+      return: "refused: haven't left", correct_leaving: "refused: no leaving stands",
+      correct_return: "refused: has no", correct_return_before_leaving: "refused: has no",
+      change_retirement_back: "left 20, back 0, away [-90..-60], end -5 -> -1"
+    }
+  }.freeze
+
+  should "hold every cell of a cancelled leaving's table to its outcome and the sweep's rules" do
+    differ = CANCELLED_LEAVING_CELLS.flat_map do |state, cells|
+      cells.filter_map do |action, expected|
+        got, breaks = cancelled_leaving_cell(CANCELLED_LEAVING_STATES.fetch(state), action)
+        "#{state} / #{action}: #{got}, not #{expected}#{" (#{breaks.join(", ")})" if breaks.any?}" unless breaks.empty? && got.start_with?(expected)
+      end
+    end
+
+    assert_empty differ
+  end
+
   should "still refuse a return dated before a leaving that has taken effect" do
     start_sequence
     assert attempt([ :leave, -90 ])
@@ -468,6 +524,54 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_match(/Their return on #{day(0).iso8601} cancelled the leaving recorded for #{day(20).iso8601}, so the earliest leaving date is #{day(0).iso8601}/,
                  error.message)
     assert_not person.left?
+  end
+
+  # @return [Array(String, Array<String>)] the cell's outcome, and the sweep's rules it broke
+  def cancelled_leaving_cell(state, action)
+    base = Date.current
+    travel_to(base) do
+      start_sequence
+      [ [ :leave, -90 ], [ :return, -60 ] ].each { assert attempt(it) }
+      in_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@person.id, @unit, provider: "espalia", effective_on: day(-50).iso8601, allocation: 1)
+        append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601)
+      end
+      assert attempt([ :retire, state[:retire] ]) if state[:retire]
+      assert attempt([ :sync_return, 0 ])
+      assert attempt([ :leave, state[:leave] ]) if state[:leave]
+    end
+    travel_to(base + state[:today]) do
+      on = ->(offset) { base + offset }
+      unless action != :change_retirement_back || state[:retire]
+        in_tenant { structure.retire_unit(@unit, effective_on: on.(state.key?(:leave) || state[:today].zero? ? -2 : 10).iso8601) }
+        @retirement = [ structure_events.of_type(OrgGraph::Events::UnitRetired).last.event_id, nil ]
+      end
+      was = ends[@unit]
+      outcome = begin
+        in_tenant do
+          case action
+          when :leave then handler.mark_left(@person.id, effective_on: on.(state[:today].zero? ? 0 : 5))
+          when :leave_before_return then handler.mark_left(@person.id, effective_on: on.(-30))
+          when :return then handler.mark_returned(@person.id, effective_on: on.(state[:today]))
+          when :correct_leaving then state[:leave] ? handler.mark_left(@person.id, effective_on: on.(5)) : raise("no leaving stands")
+          when :correct_return then handler.correct_return(@person.id, effective_on: on.(state[:today].zero? ? -1 : [ state[:today], 25 ].min), current: on.(0))
+          when :correct_return_before_leaving then handler.correct_return(@person.id, effective_on: on.(19), current: on.(0))
+          when :change_retirement_back then attempt([ :change_back ]) || raise("refused")
+          end
+        end
+        nil
+      rescue RuntimeError => e
+        "refused: #{e.message}"
+      end
+      after = observe
+      rel = ->(date) { (Date.iso8601(date.to_s) - base).to_i }
+      away = after[:aggregate].times_away.map { |left, back| "#{rel.(left)}..#{rel.(back)}" }.join(", ")
+      outcome ||= "left #{rel.(after[:aggregate].left_on)}, back #{rel.(after[:aggregate].returned_on)}, away [#{away}], end #{rel.(was)} -> #{rel.(ends[@unit])}"
+      outcome = outcome.sub(/\Arefused: .*?(cancelled the leaving|haven't left|no leaving stands|has no|the earliest return date|no return to correct).*\z/m, 'refused: \\1')
+      breaks = [ *rerun_breaks(after), ("an end past its unit's retirement" if past_retirement?(after)), ("an end inside an absence" if end_while_away?(after)),
+                 *parity_breaks(after), ("History's absences differ" unless history_absences == after[:aggregate].times_away) ].compact
+      [ outcome, breaks ]
+    end
   end
 
   def attempt((name, offset))
