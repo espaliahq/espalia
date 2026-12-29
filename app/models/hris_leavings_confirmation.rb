@@ -189,6 +189,18 @@ class HrisLeavingsConfirmation < ApplicationRecord
     pending.where(tenant:).update_all(outcome:, void_reason:, settled_at: now, settled_counts: counts, updated_at: now)
   end
 
+  # Moves the current tenant's pending confirmation from the digest releases
+  # before {Tenant::HrisConnection} stored to the one stored now, so a new API
+  # token for the same account, which changes the old digest, keeps it.
+  #
+  # @param from [String] the old digest under the token being replaced
+  # @param to [String] the account's digest now
+  # @return [void]
+  # @raise [ActsAsTenant::Errors::NoTenantSet] outside a tenant
+  def self.restamp_pending!(from:, to:)
+    pending.where(tenant: Tenant.current!, connection_digest: from).update_all(connection_digest: to, updated_at: Time.current)
+  end
+
   # The current tenant's pending confirmation.
   #
   # @return [HrisLeavingsConfirmation, nil]

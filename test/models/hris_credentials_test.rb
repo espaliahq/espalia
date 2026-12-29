@@ -109,6 +109,17 @@ class HrisCredentialsTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(tenant) { assert HrisSyncIssue.leavings_held }
     end
 
+    should "keep a confirmation given under the digest releases before this one stored through a new API token, stamped with the digest now" do
+      tenant = create(:tenant, :with_hibob_config)
+      confirmation = hold_confirmed(tenant)
+      confirmation.update_columns(connection_digest: tenant.hris_connection.legacy_digest)
+
+      tenant.update_hris!(api_token: "tok-rotated")
+
+      assert_equal Tenant.find(tenant.id).hris_connection.digest, confirmation.reload.connection_digest
+      ActsAsTenant.with_tenant(tenant) { assert confirmation.stands_for?(HrisSyncIssue.leavings_held) }
+    end
+
     should "refuse an unknown provider" do
       assert_raises(ActiveRecord::RecordInvalid) { @tenant.update_hris!(settings: { provider: "workday" }) }
       assert_nil @tenant.reload.hris_config.provider

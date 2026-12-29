@@ -417,6 +417,7 @@ class Tenant < ApplicationRecord
     restore_attributes(%w[hris_config hris_credentials hris_settings_generation])
     with_lock do
       account = hris_account
+      connection_was = hris_connection
       sync_was_enabled = hris_config.sync_enabled?
       credentials = (hris_credentials.is_a?(Hash) ? hris_credentials : {}).dup
       { "service_user_id" => service_user_id, "api_token" => api_token, "webhook_secret" => webhook_secret }
@@ -439,6 +440,7 @@ class Tenant < ApplicationRecord
         elsif hris_config.sync_enabled? != sync_was_enabled
           HrisSyncIssue.clear_leavings_held
         end
+        HrisLeavingsConfirmation.restamp_pending!(from: connection_was.legacy_digest, to: hris_connection.digest) if hris_account == account
       end
     end
     claim_hris_facts_after_save
