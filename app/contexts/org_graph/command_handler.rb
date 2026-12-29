@@ -228,6 +228,30 @@ class OrgGraph::CommandHandler
     dropped
   end
 
+  # Stamps a person's upcoming leaving date with the digest the tenant's HRIS
+  # account has after a new API token, while the tenant still has that
+  # account. Only {OrgGraph::RestampUpcomingLeavingsJob} calls this.
+  #
+  # @param person_id [String]
+  # @param from [String] the account's digest before the new token
+  # @param to [String] its digest after it
+  # @param today [Date, String] the tenant's day
+  # @param connected_as [#call] returns the tenant's saved {Tenant::HrisConnection}
+  # @return [Boolean] whether it stamped one
+  # @raise [OrgGraph::Authorization::Refused] for any actor but the system
+  def restamp_upcoming_leaving(person_id, from:, to:, today:, connected_as:)
+    raise Refused, "Only the restamp job restamps upcoming leaving dates" unless system?
+
+    restamped = false
+    with_person(person_id, nil) do |person|
+      connection = connected_as.call
+      next unless connection&.digest == to
+
+      restamped = person.restamp_upcoming_leaving(from:, today:, connection:).present?
+    end
+    restamped
+  end
+
   # Records that a leaver's identifiers were erased. Only {OrgGraph::Forgetting}
   # calls this, as the system, inside the transaction that erases them, once
   # it has checked {TenantPolicy#forget_person?} for whoever asked.

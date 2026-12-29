@@ -740,6 +740,22 @@ class OrgGraph::PersonAggregate
     drop_upcoming_leaving(normalize_date(today, :effective_on), "disconnected")
   end
 
+  # Stamps an upcoming date the account sent under the digest it had before a
+  # new API token with the digest it has now, keeping the day the date first
+  # arrived ({OrgGraph::RestampUpcomingLeavingsJob}).
+  #
+  # @param from [String] the digest the account had before the new token
+  # @param today [Date, String] the tenant's day
+  # @param connection [Tenant::HrisConnection] the tenant's HRIS account now
+  # @return [Object, nil] nil when there was nothing to stamp
+  def restamp_upcoming_leaving(from:, today:, connection:)
+    return unless @upcoming_leaving && from.present? && @upcoming_leaving[:connection_digest] == from
+    return if connection.names?(from)
+
+    data = provenance(@upcoming_leaving[:provider], today).merge(@upcoming_leaving.slice(:left_on, :upcoming_since), connection_digest: connection.digest)
+    apply(OrgGraph::Events::UpcomingLeavingDateRecorded.new(data:))
+  end
+
   # @return [Boolean] whether the person has left
   def left?
     @employment_status == "left"

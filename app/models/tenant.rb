@@ -440,7 +440,10 @@ class Tenant < ApplicationRecord
         elsif hris_config.sync_enabled? != sync_was_enabled
           HrisSyncIssue.clear_leavings_held
         end
-        HrisLeavingsConfirmation.restamp_pending!(from: connection_was.legacy_digest, to: hris_connection.digest) if hris_account == account
+        if hris_account == account
+          HrisLeavingsConfirmation.restamp_pending!(from: connection_was.legacy_digest, to: hris_connection.digest)
+          restamp_upcoming_leavings(account.first, from: connection_was.legacy_digest) if connection_was.legacy_digest != hris_connection.legacy_digest
+        end
       end
     end
     claim_hris_facts_after_save
@@ -703,6 +706,17 @@ class Tenant < ApplicationRecord
 
   # The dates the old account sent, once the save commits; see
   # {OrgGraph::DropDisconnectedUpcomingLeavingsJob}.
+  def restamp_upcoming_leavings(provider, from:)
+    return if provider.blank? || from.blank?
+
+    to = hris_connection.digest
+    ActiveRecord.after_all_transactions_commit do
+      OrgGraph::RestampUpcomingLeavingsJob.perform_later(self, provider, from, to) { |job| raise job.enqueue_error if job.enqueue_error }
+    rescue *ApplicationJob::ENQUEUE_ERRORS => e
+      Rails.error.report(e, handled: true, context: { tenant_id: id, job: OrgGraph::RestampUpcomingLeavingsJob.name })
+    end
+  end
+
   def drop_upcoming_leavings_from(provider)
     return if provider.blank?
 
