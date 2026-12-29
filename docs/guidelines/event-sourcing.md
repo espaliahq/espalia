@@ -171,7 +171,7 @@ A synchronous handler can run inside the write's transaction, so send a broadcas
 
 `Projections::Replayer.replay_mode?` is a thread-local flag set by [lib/projections/replayer.rb](../../lib/projections/replayer.rb) around the replay loop. Currently used by `CurrentAssessment` and `EvidenceCollection`. Any new side-effect-emitting projection handler must add the same guard.
 
-A projection that reads the event store while it folds, such as a stream it refolds or an event it looks up by id, reads `Projections::Replayer.event_store`, never `Rails.configuration.event_store`. During a replay that is the store the replay reads, which may not be the app's own. Outside one it is the app's own. The replayers run an own-reset projection's `reset!` under the replay's store too, though not in replay mode, since the reset is what writes. The reset folds the replay's store only if it reads `Projections::Replayer.event_store`: the three that fold through `TenantStreams::Repository` don't yet ([#1230](https://github.com/espaliahq/espalia/issues/1230)).
+A projection that reads the event store while it folds, such as a stream it refolds or an event it looks up by id, reads `Projections::Replayer.event_store`, never `Rails.configuration.event_store`. During a replay that is the store the replay reads, which may not be the app's own. Outside one it is the app's own. The replayers run an own-reset projection's `reset!` under the replay's store too, though not in replay mode, since the reset is what writes. The reset folds the replay's store only if it reads `Projections::Replayer.event_store`, as `TenantStreams::Repository` does by default.
 
 ## Live updates
 

@@ -177,6 +177,14 @@ module ProjectionReplayHelpers
     end
   end
 
+  # @param stream_names [Array<String>]
+  # @return [RubyEventStore::Client] a separate store holding a copy of those streams as they stand
+  def store_holding(*stream_names)
+    RubyEventStore::Client.new(repository: RubyEventStore::InMemoryRepository.new).tap do |store|
+      stream_names.each { |name| store.append(Rails.configuration.event_store.read.stream(name).to_a, stream_name: name) }
+    end
+  end
+
   private
 
   IGNORED_COLUMNS = %w[created_at updated_at].freeze

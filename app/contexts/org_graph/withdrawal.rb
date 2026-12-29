@@ -46,6 +46,24 @@ module OrgGraph::Withdrawal
     withdrawals.reverse.each_with_object(Set.new) { |(id, traced), withdrawn| withdrawn.merge(traced) unless withdrawn.include?(id) }
   end
 
+  # Which changes History folds an owner or a membership again without: each withdrawn withdrawal and the change
+  # backs traced to it. A withdrawal nobody withdrew stays, for the fold to step as any other change.
+  #
+  # @param log [Array<Array(String, String, String)>] each change's id, day and changed-back id, oldest first
+  # @return [Set<String>]
+  def self.withdrawn_withdrawals(log)
+    reverses = log.to_h { |id, on, changed_back_id| [ id, [ on, changed_back_id ] ] }
+    withdrawal = ->(id) { (back = reverses.dig(id, 1)) && reverses.key?(back) && withdraws?(reverses.dig(id, 0), reverses.dig(back, 0)) }
+    ids = log.map(&:first)
+    nested = ids.each_with_index.filter_map do |id, index|
+      back = reverses.dig(id, 1)
+      next unless withdrawal.(id) && withdrawal.(back)
+
+      [ id, ids.first(index + 1).select { |other| traced?(other, to: back) { reverses.dig(it, 1) } } ]
+    end
+    nested.reverse.each_with_object(Set.new) { |(id, traced), taken| taken.merge(traced) unless taken.include?(id) }
+  end
+
   # The change `root` and the change backs traced to it that come before `limit` in the log, walked down from
   # `root` so a long log costs only the chain.
   def self.traced_before(root, limit, position:, backs:)

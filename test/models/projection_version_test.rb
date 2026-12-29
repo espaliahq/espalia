@@ -709,32 +709,48 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
       pool = ActiveRecord::Base.connection_pool
       armed = Queue.new
       connection = nil
-      thread = Thread.new do
-        ProjectionVersion.holding do
-          connection = ActiveRecord::Base.connection
-          pool.release_connection
-          locks = ProjectionVersion.send(:session_locks, connection)
-          gate = locks.mutex
-          locks.mutex = Object.new.tap do |slow|
-            slow.define_singleton_method(:synchronize) do |&block|
-              armed << true
-              sleep 0.2
-              gate.synchronize(&block)
+      interrupted = false
+      pending_at_release = false
+      thread = nil
+      # The reaper leases idle connections to itself and checks in those of dead threads, so either
+      # would hide or fake the release this asserts; keep it out until the assertion has run.
+      pool.reaper_lock do
+        thread = Thread.new do
+          ProjectionVersion.holding do
+            connection = ActiveRecord::Base.connection
+            pool.release_connection
+            locks = ProjectionVersion.send(:session_locks, connection)
+            gate = locks.mutex
+            paused = false
+            locks.mutex = Object.new.tap do |slow|
+              slow.define_singleton_method(:synchronize) do |&block|
+                unless paused
+                  paused = true
+                  armed << true
+                  deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+                  Thread.pass until Thread.pending_interrupt? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+                  pending_at_release = Thread.pending_interrupt?
+                end
+                gate.synchronize(&block)
+              end
             end
           end
+        rescue Interrupt
+          interrupted = true
         end
-      rescue Interrupt
-        connection
-      end
-      armed.pop
-      thread.raise(Interrupt)
-      thread.join
+        armed.pop
+        thread.raise(Interrupt)
+        thread.join
 
-      locks = ProjectionVersion.send(:session_locks, connection)
-      assert_not connection.in_use?,
-                 "the release the hold held back was lost: owner #{connection.owner.inspect} " \
-                 "(the hold's thread #{thread.inspect}), release_waiting #{locks.release_waiting}, " \
-                 "running #{locks.running}, transaction open #{connection.transaction_open?}"
+        assert pending_at_release, "the release ran with no interrupt waiting, so nothing tested the release under one"
+        assert interrupted, "the interrupt never reached the hold's thread"
+
+        locks = ProjectionVersion.send(:session_locks, connection)
+        assert_not connection.in_use?,
+                   "the release the hold held back was lost: owner #{connection.owner.inspect} " \
+                   "(the hold's thread #{thread.inspect}), release_waiting #{locks.release_waiting}, " \
+                   "running #{locks.running}, transaction open #{connection.transaction_open?}"
+      end
     ensure
       ProjectionVersion.send(:session_locks, connection).mutex = Mutex.new if connection
     end
