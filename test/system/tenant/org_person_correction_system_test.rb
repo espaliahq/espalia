@@ -83,8 +83,14 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
     travel_to(leaving_day + 1) do
       open_person("Dot Fennick", unit: :payments)
       find("#org-person-return summary", text: "Correct the return date…").click
-      within("#org-person-return") { assert_text "It can't go before the leaving it followed on #{day(leaving_day)}" }
+      within("#org-person-return") do
+        assert_text "It can't go before the leaving it followed on #{day(leaving_day)}"
+        assert_text "even when the return held now came first and cancelled it"
+        assert_equal (leaving_day + 1).iso8601, find_field("Return date").value
+      end
       screenshot("cancelling_return_after_its_leaving_day")
+      click_button_with_js_fallback "Correct Dot Fennick's return", expect_text: "Moved Dot Fennick's return to"
+      assert_equal leaving_day + 1, ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(@org[:dot].id) }.returned_on
     end
   end
 

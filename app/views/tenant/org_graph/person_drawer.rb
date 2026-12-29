@@ -226,17 +226,26 @@ class Views::Tenant::OrgGraph::PersonDrawer < Views::Base
     end
   end
 
+  # A return dated before the leaving it followed is below the form's minimum,
+  # so the form opens on the first day after that leaving.
+  def correctable_return_on
+    followed = @rights.return_followed
+    followed && @rights.returned_on < followed ? followed + 1 : @rights.returned_on
+  end
+
   def return_correction
     status_form(
       summary: "Correct the return date…", field: :returned_on, label: "Return date", submit: "Correct #{@person.name}'s return",
       tone: :brand, method: "patch", path: tenant_org_person_return_path(@person), details_id: "org-person-return",
-      input_id: "org-person-corrected-return", value: @rights.returned_on, min: @rights.return_followed,
+      input_id: "org-person-corrected-return", value: correctable_return_on, min: @rights.return_followed,
       read: { current_returned_on: @rights.returned_on },
       max: [ Tenant.today, @rights.returned_on ].max,
-      explanation: "Moves the day #{@person.name} came back. It can't go before the leaving it followed" \
-                   "#{" on #{day(@rights.return_followed)}" if @rights.return_followed}: to undo that leaving, change " \
-                   "the leaving back. A start date after that leaving moves with the return. A return on the " \
-                   "leaving's day undoes the leaving instead, and keeps their first start date."
+      explanation: "Moves the day they came back. It can't go before the leaving it followed" \
+                   "#{" on #{day(@rights.return_followed)}" if @rights.return_followed}. A return on that leaving's day " \
+                   "undoes the leaving and keeps their first start date. A later one comes after the leaving, so their " \
+                   "time away runs from the leaving to that day, even when the return held now came first and " \
+                   "cancelled it. A start date after the leaving moves with the return. To undo the leaving " \
+                   "otherwise, change it back."
     )
   end
 
