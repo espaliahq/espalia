@@ -29,7 +29,7 @@ concurrency:
 jobs:
   contract-change:
     if: github.event_name == 'pull_request'
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     steps:
       - name: Checkout code
@@ -52,7 +52,7 @@ jobs:
 
   nightly:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     services:
       postgres:

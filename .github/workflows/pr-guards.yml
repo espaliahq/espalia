@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   code-version:
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     steps:
       - name: Checkout code
@@ -80,7 +80,7 @@ jobs:
           bin/check-code-versions "$BASE" "$HEAD_SHA" ${commits[@]+"${commits[@]}"}
 
   do-not-merge:
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     steps:
       - name: Fail a PR whose title or body says DO NOT MERGE

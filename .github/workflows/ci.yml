@@ -9,10 +9,6 @@ on:
   # Fired by dependabot-auto-merge after its GITHUB_TOKEN merge, which GitHub's
   # recursion guard stops from triggering the push run above.
   workflow_dispatch:
-    inputs:
-      test_shards: {type: string}
-      system_shards: {type: string}
-      system_workers: {type: string}
 
 # Every job here is read-only (no git push/commit, no releases). Grant the
 # workflow token least privilege rather than the repo default.
@@ -26,7 +22,7 @@ concurrency:
 
 jobs:
   scan_ruby:
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     steps:
       - name: Checkout code
@@ -47,7 +43,7 @@ jobs:
         run: bin/bundler-audit
       
   scan_js:
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     steps:
       - name: Checkout code
@@ -65,7 +61,7 @@ jobs:
         run: bin/importmap audit
 
   lint:
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
     env:
       RUBOCOP_CACHE_ROOT: tmp/rubocop
     steps:
@@ -103,7 +99,7 @@ jobs:
   # test suite (where those gems ARE loaded), but crashes Render at boot.
   # Eager-loading is DB-free, so no postgres service is needed.
   production_boot:
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
     env:
       BUNDLE_WITHOUT: "development:test"
       RAILS_ENV: production
@@ -133,7 +129,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.test_shards || vars.CI_TEST_SHARDS || '[1, 2, 3]') }}
+        shard: ${{ fromJSON(vars.CI_TEST_SHARDS || '[1, 2, 3]') }}
 
     services:
       postgres:
@@ -184,7 +180,7 @@ jobs:
   test:
     needs: test-shard
     if: always()
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     steps:
       - name: Every shard passed
@@ -203,7 +199,7 @@ jobs:
   # Running it as its own job lets the main `test` job finish faster and
   # makes "is CI red because of code, or because of Claude?" obvious.
   mcp-cli-test:
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     services:
       postgres:
@@ -308,7 +304,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.system_shards || vars.CI_SYSTEM_TEST_SHARDS || '[1, 2, 3, 4]') }}
+        shard: ${{ fromJSON(vars.CI_SYSTEM_TEST_SHARDS || '[1, 2, 3, 4]') }}
 
     services:
       postgres:
@@ -336,7 +332,7 @@ jobs:
         env:
           RAILS_ENV: test
           DB_HOST: localhost
-          SYSTEM_TEST_WORKERS: ${{ inputs.system_workers || vars.CI_SYSTEM_TEST_SHARD_WORKERS || '2' }}
+          SYSTEM_TEST_WORKERS: ${{ vars.CI_SYSTEM_TEST_SHARD_WORKERS || '2' }}
           TEST_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
           # Records every write, for the next step to check (docs/architecture/direct-writes.md).
           WRITE_CATALOGUE: "1"
@@ -360,7 +356,7 @@ jobs:
   system-test:
     needs: system-test-shard
     if: always()
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     steps:
       - name: Every shard passed
@@ -376,7 +372,7 @@ jobs:
   # /contract URL is the FEEDBACK_EXCHANGE_PEER_CONTRACT_URL repository variable;
   # while it is unset, or Chip has never published, that step passes with a warning.
   contract:
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     services:
       postgres:
@@ -434,7 +430,7 @@ jobs:
         run: bin/rails contract:provider
 
   gitleaks:
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
 
     steps:
       - name: Checkout full history
@@ -459,7 +455,7 @@ jobs:
       github.event_name == 'pull_request' &&
       github.event.pull_request.user.login == 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ${{ vars.CI_RUNNER_PROOF || 'ubuntu-latest' }}
+    runs-on: ${{ vars.CI_RUNNER_SMALL || 'ubuntu-latest' }}
     concurrency:
       group: dependabot-auto-merge-${{ github.event.pull_request.number }}
     permissions:

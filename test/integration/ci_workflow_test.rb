@@ -282,7 +282,7 @@ class CiWorkflowTest < ActiveSupport::TestCase
         assert_equal "${{ strategy.job-index }}/${{ strategy.job-total }}", run.dig("env", "TEST_SHARD"),
           "a number from the list would skip tests when the list repeats one"
         assert_equal false, job.dig("strategy", "fail-fast")
-        assert_match(/\A\$\{\{ fromJSON\((?:inputs\.\w+ \|\| )?vars\.CI_(SYSTEM_)?TEST_SHARDS \|\| '\[[\d, ]+\]'\) \}\}\z/, job.dig("strategy", "matrix", "shard"))
+        assert_match(/\A\$\{\{ fromJSON\(vars\.CI_(SYSTEM_)?TEST_SHARDS \|\| '\[[\d, ]+\]'\) \}\}\z/, job.dig("strategy", "matrix", "shard"))
       end
 
       should "report #{check}, the required check, as failed unless every shard passed" do
@@ -302,7 +302,7 @@ class CiWorkflowTest < ActiveSupport::TestCase
 
   context "every workflow" do
     should "resolve runner labels from repo variables with a hosted fallback" do
-      pattern = /\A\$\{\{ vars\.CI_RUNNER_(PROOF|TEST|SYSTEM_TEST) \|\| 'ubuntu-latest' \}\}\z/
+      pattern = /\A\$\{\{ vars\.CI_RUNNER_(SMALL|TEST|SYSTEM_TEST) \|\| 'ubuntu-latest' \}\}\z/
 
       WORKFLOWS.each do |path|
         YAML.load_file(path).fetch("jobs").each do |name, job|
