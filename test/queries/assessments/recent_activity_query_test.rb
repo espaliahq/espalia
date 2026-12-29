@@ -62,6 +62,13 @@ class Assessments::RecentActivityQueryTest < ActiveSupport::TestCase
       assert_equal 2, manager_item.level_ordinal
     end
 
+    should "mark a capability a publish retired" do
+      assert_not items.find { |i| i.kind == "manager_rated" }.capability_retired
+      @cap.update!(status: "archived")
+      item = items.find { |i| i.kind == "manager_rated" }
+      assert_equal [ "Strategic Thinking", true ], [ item.capability_name, item.capability_retired ]
+    end
+
     should "attribute the manager rating to the manager (actor differs from assessee)" do
       manager_item = items.find { |i| i.kind == "manager_rated" }
       assert_equal @manager.id, manager_item.actor_id

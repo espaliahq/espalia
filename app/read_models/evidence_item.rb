@@ -211,6 +211,22 @@ class EvidenceItem < ApplicationRecord
     !withdrawn? && !evidence_links.active.exists?
   end
 
+  # The name of the retired capability each stranded item was last placed on,
+  # nil where the framework no longer holds it, in two queries for the set.
+  #
+  # @param items [Array<EvidenceItem>]
+  # @return [Hash{String => String, nil}] by item id, stranded items only
+  def self.retired_capability_names(items)
+    rows = stranded.where(id: items.map(&:id)).pluck(:id, :framework_id, :capability_stable_id)
+    return {} if rows.empty?
+
+    names = FrameworkState::Capability.joins(:category)
+      .where(stable_id: rows.map(&:third).uniq, framework_capability_categories: { framework_id: rows.map(&:second).uniq })
+      .pluck("framework_capability_categories.framework_id", :stable_id, :name)
+      .to_h { |framework_id, stable_id, name| [ [ framework_id, stable_id ], name ] }
+    rows.to_h { |id, framework_id, stable_id| [ id, names[[ framework_id, stable_id ]] ] }
+  end
+
   # Whether a publish archived the capability holding this item's last link.
   # An item recorded unplaced has no origin until its first placement.
   #

@@ -1,6 +1,6 @@
 {
   "name": "assessments_evidence_list",
-  "description": "List active feedback / evidence on an assessment for one capability (optionally one level), or — with no capability — the unplaced items still waiting to be placed on one. Accepts either capability_id (version-specific) or stable_id (cross-version) in the capability_stable_id argument. Each item carries its full set of linked cells.",
+  "description": "List active feedback / evidence on an assessment for one capability (optionally one level), or — with no capability — the unplaced items still waiting to be placed on one. Accepts either capability_id (version-specific) or stable_id (cross-version) in the capability_stable_id argument. Each item carries its full set of linked cells, and an unplaced item a publish left behind names the retired capability it was on.",
   "inputSchema": {
     "type": "object",
     "properties": {

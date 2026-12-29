@@ -23,7 +23,7 @@ class Assessments::RecentActivityQuery
   # `role_id` and `home` are set on alignment milestones.
   Item = Data.define(
     :kind, :occurred_at, :person_id, :person_name, :actor_id, :actor_name,
-    :framework_id, :assignment_id, :capability_stable_id, :capability_name, :level_ordinal,
+    :framework_id, :assignment_id, :capability_stable_id, :capability_name, :capability_retired, :level_ordinal,
     :detail, :reply, :role_id, :role_code, :role_name, :home
   ) do
     # Whether the actor differs from the assessee (e.g. a manager rated them).
@@ -260,7 +260,8 @@ class Assessments::RecentActivityQuery
         framework_id: candidate.framework_id,
         assignment_id: assignments[[ candidate.person_id, candidate.framework_id ]],
         capability_stable_id: candidate.capability_stable_id,
-        capability_name: candidate.capability_stable_id && cap_names[candidate.capability_stable_id],
+        capability_name: candidate.capability_stable_id && cap_names[candidate.capability_stable_id]&.first,
+        capability_retired: candidate.capability_stable_id.present? && cap_names[candidate.capability_stable_id]&.last == "archived",
         level_ordinal: candidate.level_ordinal,
         detail: candidate.detail,
         reply: candidate.reply,
@@ -301,6 +302,7 @@ class Assessments::RecentActivityQuery
     stable_ids = candidates.filter_map(&:capability_stable_id).uniq
     return {} if stable_ids.empty?
 
-    FrameworkState::Capability.where(stable_id: stable_ids).pluck(:stable_id, :name).to_h
+    FrameworkState::Capability.where(stable_id: stable_ids).pluck(:stable_id, :name, :status)
+      .to_h { |stable_id, name, status| [ stable_id, [ name, status ] ] }
   end
 end

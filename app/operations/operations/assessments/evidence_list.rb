@@ -22,7 +22,8 @@ class Operations::Assessments::EvidenceList < Operations::Base
   description "List active feedback / evidence on an assessment for one capability (optionally one level), " \
               "or — with no capability — the unplaced items still waiting to be placed on one. " \
               "Accepts either capability_id (version-specific) or stable_id (cross-version) in " \
-              "the capability_stable_id argument. Each item carries its full set of linked cells."
+              "the capability_stable_id argument. Each item carries its full set of linked cells, and an " \
+              "unplaced item a publish left behind names the retired capability it was on."
   category :read
   approval :none
 
@@ -44,15 +45,18 @@ class Operations::Assessments::EvidenceList < Operations::Base
   #   external_reference|nil, recorded_at, edited_at|nil, links[] }`. `links`
   #   is every active `{ capability_stable_id, level_ordinal, valence }` the item is
   #   attached to — so a multi-linked item shows where else it counts.
+  #   `retired_capability` is `{ capability_stable_id, name }` for an item a
+  #   publish stranded by archiving the capability it was on, else nil.
   def perform
     found = items
     links_by_evidence = active_links_for(found.map(&:id))
+    retired = EvidenceItem.retired_capability_names(found)
 
     {
       capability_stable_id: unplaced? ? nil : capability.stable_id,
       level_ordinal: params[:level_ordinal],
       unplaced: unplaced?,
-      evidence: found.map { |item| item_payload(item, links_by_evidence[item.id] || []) }
+      evidence: found.map { |item| item_payload(item, links_by_evidence[item.id] || [], retired) }
     }
   end
 
@@ -102,7 +106,7 @@ class Operations::Assessments::EvidenceList < Operations::Base
     EvidenceItem.active.where(id: item_ids).includes(:author).order(:recorded_at).to_a
   end
 
-  def item_payload(item, links)
+  def item_payload(item, links, retired)
     {
       evidence_id: item.id,
       evidence_type: item.evidence_type,
@@ -117,7 +121,8 @@ class Operations::Assessments::EvidenceList < Operations::Base
       links: links.map { |link|
         { capability_stable_id: link.capability_stable_id, level_ordinal: link.level_ordinal,
           valence: link.valence }
-      }
+      },
+      retired_capability: retired.key?(item.id) ? { capability_stable_id: item.capability_stable_id, name: retired[item.id] } : nil
     }
   end
 
