@@ -905,6 +905,7 @@ class OrgGraph::StructureAggregate
       raise "That isn't the structure #{unit.name}'s retirement withdrew"
     end
     withdrawn = withdrawal_id && @withdrawals.fetch(withdrawal_id)
+    levels = withdrawn_levels!(unit, levels, withdrawal_id) if withdrawal_id
 
     ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
     apply(OrgGraph::Events::UnitReinstated.new(data: {
@@ -914,7 +915,8 @@ class OrgGraph::StructureAggregate
     return unless withdrawal_id
 
     declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
-                                          defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on), returning:)
+                                          defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on), returning:,
+                                          checked: true)
   end
 
   # States that the successors carry on from the predecessors: a split, a
@@ -1469,14 +1471,11 @@ class OrgGraph::StructureAggregate
     end.tap { ensure_every_kind_can_sit!(it) }
   end
 
+  # `checked` levels have been through {#withdrawn_levels!} already.
   def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:, withdrawn_on: nil,
-                              returning: [])
+                              returning: [], checked: false)
     unit = live_unit!(unit_id)
-    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
-    raise "That isn't a withdrawal of #{unit.name}'s structure" unless @withdrawals.dig(changed_back_id, :unit_id) == unit.unit_id
-
-    levels = declared_levels(levels, nil, home: unit.unit_id)
-    ensure_kinds_unheld_since!(levels, unit, changed_back_id)
+    levels = withdrawn_levels!(unit, levels, changed_back_id) unless checked
     governed = governed_by(unit.unit_id)
     ensure_all_espalia!(governed, unit)
     kind_of = restored_kinds!(governed, kinds, unit)
@@ -1490,6 +1489,15 @@ class OrgGraph::StructureAggregate
       conversion: restored_conversion(governed, kind_of), effective_on:, defined_by_id:, changed_back_id:
     }))
     restore_kinds(governed, kinds, effective_on, defined_by_id)
+  end
+
+  # The checks on a withdrawn structure that need nothing of the unit's live
+  # place, so a retirement's change back makes them before the unit returns.
+  def withdrawn_levels!(unit, levels, withdrawal_id)
+    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
+    raise "That isn't a withdrawal of #{unit.name}'s structure" unless @withdrawals.dig(withdrawal_id, :unit_id) == unit.unit_id
+
+    declared_levels(levels, nil, home: unit.unit_id).tap { ensure_kinds_unheld_since!(it, unit, withdrawal_id) }
   end
 
   # History keys a type by its id, so an id another structure held after the
