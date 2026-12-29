@@ -174,6 +174,7 @@ class TeamPlanningPrivacyTest < ActiveSupport::TestCase
     values[:value] = {} if operation == Operations::TeamPlanning::SetRule
     values[:facet] = "departure" if operation == Operations::TeamPlanning::MoveChange
     values.delete(:unit_id) if operation.category == :read
+    operation.exactly_one_groups.each { values.except!(*it.names.drop(1)) }
     values.slice(*operation.parameters.keys)
   end
 
