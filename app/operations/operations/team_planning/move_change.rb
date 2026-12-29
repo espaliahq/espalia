@@ -43,6 +43,6 @@ class Operations::TeamPlanning::MoveChange < Operations::Base
   private
 
   def moved_within_scope!(plan, step_ids)
-    step_ids.each { none_in_through_retired!(plan, it, params[:subject_id], params[:facet]) if plan.scenario?(it) }
+    step_ids.each { none_in_through_retired!(plan, it, params[:facet]) if plan.scenario?(it) }
   end
 end

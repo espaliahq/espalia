@@ -24,7 +24,7 @@ class Operations::TeamPlanning::ClearChange < Operations::Base
     plan_id = plan_id!
     scenario_id = scenario_id!(:scenario_id)
     refusing_bad_plans do
-      settled = ->(plan) { none_in_through_retired!(plan, scenario_id, params[:subject_id], params[:facet]) }
+      settled = ->(plan) { none_in_through_retired!(plan, scenario_id, params[:facet]) }
       handler.clear_change(plan_id, scenario_id:, subject_id: params[:subject_id], facet: params[:facet], settled:) do |plan|
         plan.nothing_to_clear!(scenario_id) if hidden_line?(plan, scenario_id)
       end

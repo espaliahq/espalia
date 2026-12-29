@@ -3,7 +3,7 @@
 # What keeps a scoped plan's changes about the people, units and positions it
 # covers, for the writes that set a change and for an undo or redo, which can
 # restore one ([#365](https://github.com/espaliahq/espalia/issues/365)).
-# A write that leaves someone from outside placed only in retired units is refused, however it was made.
+# A write that newly leaves someone from outside placed only in retired units, judged in the step written, is refused.
 module Operations::TeamPlanning::WithinScope
   PLACING = { ::TeamPlanning::Events::UnitSet => "unit", ::TeamPlanning::Events::PositionSet => "position" }.freeze
   RETIRED_SEAT = "This unit is retired in this scenario. Bring it back before moving a seat into it."
@@ -30,21 +30,19 @@ module Operations::TeamPlanning::WithinScope
     raise Operations::Base::ParameterError, OUTSIDE_PERSON
   end
 
-  # The retired-unit rule, judged on the placement the write leaves. Retiring
-  # a unit someone already holds is not such a write, so they stay, and
-  # {Attention} flags them.
+  # The retired-unit rule. Someone a retired unit already holds stays, and
+  # their placement can still change; {Attention} flags them.
   #
   # @param plan [TeamPlanning::PlanAggregate] with the write applied, not yet stored
   # @param scenario_id [String]
-  # @param subject_id [String] whom or what the write is about
   # @param facet [String] the facet the write sets, clears or restores
   # @raise [Operations::Base::ParameterError] for a write the rule refuses
-  def none_in_through_retired!(plan, scenario_id, subject_id, facet)
+  def none_in_through_retired!(plan, scenario_id, facet)
     return unless PLACING_FACETS.include?(facet)
 
     after = in_through_retired(plan, scenario_id) or return
     before = in_through_retired(::TeamPlanning::Repository.new.load_plan(plan.plan_id), scenario_id)
-    return if after.subset?(before) && !after.include?(subject_id)
+    return if after.subset?(before)
 
     raise Operations::Base::ParameterError, OUTSIDE_PERSON
   end

@@ -516,7 +516,7 @@ class TeamPlanning::CommandHandler
   # @param facet [String]
   # @param direction [String] "earlier" or "later"
   # @param to_scenario_id [String, nil] the step later, when more than one follows
-  # @param settled [#call, nil] called with the plan and the key written once the write is applied, before it is stored, so a check can refuse it
+  # @param settled [#call, nil] called with the plan and the two steps once the write is applied, before it is stored, so a check can refuse it
   # @yieldparam plan [TeamPlanning::PlanAggregate] under the lock, once the actor may edit it
   # @yieldparam change [TeamPlanning::Events::Change, nil] the change in effect that moves
   # @yieldparam step_id [String] where it is checked: the step it leaves, then
@@ -543,7 +543,7 @@ class TeamPlanning::CommandHandler
   # @param plan_id [String]
   # @param scenario_id [String]
   # @param event_id [String, nil] the change's event id, from the scenario's history
-  # @param settled [#call, nil] called with the plan and the key written once the write is applied, before it is stored, so a check can refuse it
+  # @param settled [#call, nil] called with the plan and the facet written once the write is applied, before it is stored, so a check can refuse it
   # @yieldparam plan [TeamPlanning::PlanAggregate] under the lock, once the actor may edit it
   # @yieldparam restored [TeamPlanning::Events::Change, nil] the scenario's own change in effect once the entry is undone
   # @return [String] the event id undone
@@ -554,7 +554,7 @@ class TeamPlanning::CommandHandler
       check&.call(plan, plan.restored_by_undo(scenario_id, id))
       ensure_line_money_right_on!(plan, scenario_id, id)
       plan.undo_change(scenario_id:, event_id: id, undone_by_id: actor_id!)
-      settled&.call(plan, *plan.key_in(scenario_id, id))
+      settled&.call(plan, plan.facet_of(scenario_id, id))
     end
   end
 
@@ -564,7 +564,7 @@ class TeamPlanning::CommandHandler
   # @param plan_id [String]
   # @param scenario_id [String]
   # @param event_id [String, nil] the undone change's event id
-  # @param settled [#call, nil] called with the plan and the key written once the write is applied, before it is stored, so a check can refuse it
+  # @param settled [#call, nil] called with the plan and the facet written once the write is applied, before it is stored, so a check can refuse it
   # @yieldparam plan [TeamPlanning::PlanAggregate] under the lock, once the actor may edit it
   # @yieldparam entry [RubyEventStore::Event, nil] the change, pin or clear about to be redone, nil for one not in the log
   # @return [String] the event id redone
@@ -575,7 +575,7 @@ class TeamPlanning::CommandHandler
       check&.call(plan, plan.log_of(scenario_id).find { it.event_id == id })
       ensure_line_money_right_on!(plan, scenario_id, id)
       plan.redo_change(scenario_id:, event_id: id, redone_by_id: actor_id!)
-      settled&.call(plan, *plan.key_in(scenario_id, id))
+      settled&.call(plan, plan.facet_of(scenario_id, id))
     end
   end
 

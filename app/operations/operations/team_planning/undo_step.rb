@@ -99,7 +99,7 @@ class Operations::TeamPlanning::UndoStep < Operations::Base
 
     aggregate = ::TeamPlanning::Repository.new.load_plan(plan.id)
     yield aggregate
-    none_in_through_retired!(aggregate, scenario_id, *aggregate.key_in(scenario_id, offer[:event_id]))
+    none_in_through_retired!(aggregate, scenario_id, aggregate.facet_of(scenario_id, offer[:event_id]))
     offer
   rescue ::TeamPlanning::Error, Operations::Base::ParameterError
     nil

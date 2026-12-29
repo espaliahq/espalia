@@ -39,7 +39,7 @@ class Operations::TeamPlanning::SettleConflict < Operations::Base
     key = { subject_id: params[:subject_id], facet: params[:facet] }
     refusing_bad_plans do
       ensure_conflicting!(plan_id, scenario_id, key)
-      settled = ->(plan) { none_in_through_retired!(plan, scenario_id, *key.values) }
+      settled = ->(plan) { none_in_through_retired!(plan, scenario_id, key[:facet]) }
       handler.settle_conflict(plan_id, scenario_id:, **key, choice: params[:choice], note: params[:note], settled:)
     end
     { plan_id:, scenario_id:, **key, choice: params[:choice] }

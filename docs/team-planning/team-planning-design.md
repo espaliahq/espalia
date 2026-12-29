@@ -192,10 +192,11 @@ plans projection keeps the list in `scope_unit_ids`.
   A change that places someone inside brings them in; undoing it lets them go.
 - **A plan changes only the people, units and positions it covers.** A change about someone
   outside is refused unless it is the assignment that places them in a live covered unit, and
-  the refusal says nothing about them. A unit the scenario has retired brings no one in: a
-  write that leaves someone from outside placed only in retired units is refused, whether it
-  sets, moves, pins, undoes or redoes a change or settles a conflict, until the unit comes back.
-  Someone brought in before their unit was retired stays, like the people already there. A reporting line from someone inside to a manager outside
+  the refusal says nothing about them. A unit the scenario has retired brings no one in: in
+  the step written, a write that newly leaves someone from outside placed only in retired units
+  is refused, whether it sets, moves, pins, undoes or redoes a change or settles a conflict,
+  until the unit comes back. Someone brought in before their unit was retired stays, like the
+  people already there, and their placement can still change. A reporting line from someone inside to a manager outside
   is allowed. A change about a unit or position outside is refused unless it places that unit
   or position under a covered unit, and no change may place one outside. A unit a scenario
   created inside and later moved out is treated like any other unit outside. No seat may move

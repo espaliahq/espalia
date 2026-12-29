@@ -911,25 +911,19 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
       assert_includes resolve(@plan_id, @h2).outside_ids, @dee.id
     end
 
-    should "refuse to move a placement later, into a step that retired its unit" do
+    should "let someone it already holds have their placement moved, pinned or changed" do
       assign_dee(@h1, { unit_id: @payments, allocation: 1 })
       retire_payments(@h2)
 
-      assert_equal OUTSIDE_PERSON, refusal {
-        call(Operations::TeamPlanning::MoveChange, plan_id: @plan_id, scenario_id: @h1, subject_id: @dee.id, facet: "assignment", direction: "later")
-      }
-      assert_equal [ @payments ], units_of_dee(@h1)
-    end
-
-    should "refuse to pin a placement a step inherits into it" do
+      call(Operations::TeamPlanning::MoveChange, plan_id: @plan_id, scenario_id: @h1, subject_id: @dee.id, facet: "assignment", direction: "later")
+      call(Operations::TeamPlanning::ClearChange, plan_id: @plan_id, scenario_id: @h2, subject_id: @dee.id, facet: "assignment")
       assign_dee(@h1, { unit_id: @payments, allocation: 1 })
-      retire_payments(@h2)
-
-      assert_equal OUTSIDE_PERSON, refusal { call(Operations::TeamPlanning::PinChange, plan_id: @plan_id, scenario_id: @h2, subject_id: @dee.id, facet: "assignment") }
-      assert_empty as_tenant { TeamPlanning::Repository.new.load_plan(@plan_id) }.changes_in(@h2).select { it.data[:subject_id] == @dee.id }
+      call(Operations::TeamPlanning::PinChange, plan_id: @plan_id, scenario_id: @h2, subject_id: @dee.id, facet: "assignment")
+      assign_dee(@h2, { unit_id: @payments, allocation: 0.5 })
+      assert_equal [ 0.5 ], resolve(@plan_id, @h2).people.find { it.id == @dee.id }.memberships.map(&:allocation)
     end
 
-    should "refuse to settle a conflict by keeping a placement there" do
+    should "let a conflict about someone it already holds be settled by keeping the plan" do
       assign_dee(@h1, { unit_id: @payments, allocation: 1 })
       travel_to Time.utc(2026, 2, 1, 9)
       as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@dee.id, @sales, provider: "espalia", effective_on: "2026-01-15", allocation: 0.8) }
@@ -938,9 +932,8 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
       assert_equal "conflicting", status[:status]
       retire_payments(@h1)
 
-      assert_equal OUTSIDE_PERSON, refusal {
-        call(Operations::TeamPlanning::SettleConflict, plan_id: @plan_id, scenario_id: @h1, subject_id: @dee.id, facet: "assignment", choice: "plan")
-      }
+      call(Operations::TeamPlanning::SettleConflict, plan_id: @plan_id, scenario_id: @h1, subject_id: @dee.id, facet: "assignment", choice: "plan")
+      assert_equal [ @payments ], units_of_dee(@h1)
     end
 
     should "refuse to undo a seat's close when that brings back someone placed in it" do
