@@ -812,13 +812,13 @@ read 375 against 360 on CI, a scrollbar its own failure screenshot no longer
 showed. The helper polls until two reads in a row fit, so lasting overflow and
 a layout that keeps flipping both still fail.
 
-## A Stuck System Test Fails by Name — `StallWatchdog`
+## A Stuck System Test Ends the Run by Name — `StallWatchdog`
 
-**A system test that runs past 10 minutes fails as a `StallWatchdog::Stalled` error.** Before it raises, it prints `[stall watchdog] <Class>#<test> still running after 600.0s` and the backtrace of every thread in the process, Puma's and Capybara's included, to stderr. Read those to see which thread waits on what ([#827](https://github.com/espaliahq/espalia/issues/827)).
+**A system test still running after 10 minutes ends the run with exit 1.** First it prints `[stall watchdog] <Class>#<test> still running after 600.0s; ending the run` and the backtrace of every thread in the process, Puma's and Capybara's included, to stderr. Read those to see which thread waits on what ([#827](https://github.com/espaliahq/espalia/issues/827)).
 
-- It raises only in setup or the test body. Minitest runs teardown outside its error capture, and a raise there could skip the fixture rollback, so a stall that comes during teardown is recorded once teardown ends.
-- `Stalled` is not a `StandardError`, so a helper's bare `rescue` can't swallow it.
-- If the test is still stuck 60 seconds after it failed, or a second test in the same process stalls, the watchdog prints the threads again and ends the process with exit 1. A parallel worker first ends its parent's process group, the parent and every other worker, since the parent would otherwise wait for it for good. That run ends with no summary: the watchdog's report is what names the test. Whatever wedged the first test usually wedges the rest, so it stops the run rather than let each test wait out its own 10 minutes.
+- It watches from `before_setup` until the test's teardown ends, so a hang in setup, teardown or Capybara's reset counts too.
+- It never raises into the stuck test. A raise there can land in teardown and skip the fixture rollback, or leave the browser's connection mid-response, which is worse than the hang.
+- A parallel worker sends TERM to the run's parent process before it exits, since the parent would otherwise wait for it for good. That run ends with no summary: the watchdog's report is what names the test.
 - CI's whole system job takes about four minutes, so no healthy test comes near the limit. Don't lower the default to catch a slow test.
 - Set `SYSTEM_TEST_STALL_SECONDS` to change the limit for one run, e.g. a lower one while you hunt a stall.
 
