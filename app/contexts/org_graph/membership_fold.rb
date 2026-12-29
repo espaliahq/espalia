@@ -74,6 +74,9 @@ class OrgGraph::MembershipFold
   # that cap moved; or, as end moves written before either, the day it ended.
   # A withdrawal of a withdrawal began a period of its own before the refold,
   # so an end move naming one that no period carries goes by the day it ended.
+  # By that day it moves the first period of the unit that ends on it, as the
+  # fold that wrote those end moves did. The aggregate names a period the fold
+  # carries in every end move it writes, so none written now reaches the day.
   #
   # @param event [RubyEventStore::Event] a MembershipEndMoved
   # @return [Hash, nil]
