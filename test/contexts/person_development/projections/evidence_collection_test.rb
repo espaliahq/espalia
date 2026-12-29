@@ -548,6 +548,31 @@ class PersonDevelopment::Projections::EvidenceCollectionTest < ActiveSupport::Te
       end
     end
 
+    should "keep stranded feedback active when a later publish evolves a capability it was once removed from" do
+      other_stable_id = SecureRandom.uuid_v7
+      emit(PersonDevelopment::Events::EvidenceLinkAdded,
+        evidence_id: @ev_id, capability_stable_id: other_stable_id, level_ordinal: 3,
+        linked_by_id: @author.id, rationale: nil)
+      emit(PersonDevelopment::Events::EvidenceLinkRemoved,
+        evidence_id: @ev_id, capability_stable_id: other_stable_id, level_ordinal: 3,
+        removed_by_id: @author.id, reason: "Mislinked")
+      emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+        framework_id: @framework_id, old_version: 1, new_version: 2,
+        mappings: [ { from_stable_id: @from_stable_id, to_stable_id: nil,
+                      mapping_type: "archived", requires_reassessment: false } ])
+
+      emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+        framework_id: @framework_id, old_version: 2, new_version: 3,
+        mappings: [ { from_stable_id: other_stable_id, to_stable_id: @to_stable_id,
+                      mapping_type: "evolved", requires_reassessment: false } ])
+
+      ActsAsTenant.with_tenant(@tenant) do
+        item = EvidenceItem.find(@ev_id)
+        assert_equal "active", item.link_status
+        assert item.stranded?
+      end
+    end
+
     # Regression: `same`/`evolved` onto a survivor the item is ALREADY linked
     # to at the same level. `idx_evidence_links_natural_key` forbids re-keying
     # the retiring link, so it is closed as merged and the survivor link stays.
