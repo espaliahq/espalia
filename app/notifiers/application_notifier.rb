@@ -185,10 +185,17 @@ class ApplicationNotifier < Noticed::Event
   end
 
   # Signals each recipient's bell once every enclosing transaction commits,
-  # so a delivery that rolls back signals nobody.
+  # so a delivery that rolls back signals nobody. The rows have committed by
+  # then, so a signal that fails is reported and never fails the delivery.
   #
   # @return [void]
   def signal_bells
-    ActiveRecord.after_all_transactions_commit { notifications.reload.each(&:signal_bell) }
+    ActiveRecord.after_all_transactions_commit do
+      notifications.reload.each do |notification|
+        notification.signal_bell
+      rescue StandardError => e
+        Rails.error.report(e, handled: true)
+      end
+    end
   end
 end

@@ -74,6 +74,13 @@ class ApplicationNotifierTest < ActiveSupport::TestCase
       end
     end
 
+    should "report a bell signal that fails, and still deliver" do
+      Live::NotificationsChannel.stub(:broadcast_replace, ->(*, **) { raise "cable down" }) do
+        assert_error_reported(RuntimeError) { InboxTestNotifier.with(title: "Hi").deliver(@user) }
+      end
+      assert_equal 1, @user.notifications.count
+    end
+
     should "signal each reader's bell when a notice is refreshed" do
       event = InboxTestNotifier.with(title: "Hi").deliver(@user)
 
