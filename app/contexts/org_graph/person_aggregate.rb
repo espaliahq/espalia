@@ -1140,7 +1140,7 @@ class OrgGraph::PersonAggregate
     on, fact = stranded_fact(OrgGraph::Projections::History.employment_status(trial.status_events))
     return unless fact
 
-    latest = ", so the latest return date is #{on}" if return_followed.nil? || on.to_date > return_followed
+    latest = ", so the latest return date is #{on}" if latest_followed.nil? || on.to_date > latest_followed
     raise "Can't move the return to #{normalize_date(return_args[:effective_on], :effective_on)}: #{fact} on #{on} was recorded under the return it replaces#{latest}"
   end
 
