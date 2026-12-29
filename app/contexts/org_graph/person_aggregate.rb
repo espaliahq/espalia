@@ -1301,16 +1301,16 @@ class OrgGraph::PersonAggregate
 
   # The returns as History dates their absences. A sync's return dated before
   # the leaving it follows, a leaving yet to take effect, holds from its date
-  # on: an absence it falls in ends on it, even one a withdrawn return ended,
-  # and the returns after it give way.
+  # on: an absence it falls in ends on it, even one a return it cleared from
+  # the withdrawn ones ended, and the returns after it give way.
   # In none, it cancels its leaving, so the floors fall back to the return
   # before it. The stream keeps every return, as History's standing does.
   def standing_returns
-    @returns.each_with_object([]) do |(on, left), standing|
+    @returns.zip(@return_ends).each_with_object([]) do |((on, left), cleared), standing|
       next standing << [ on, left ] unless before_its_leaving?([ on, left ])
 
       standing.reject! { |back, _| back.to_date > on.to_date }
-      away = [ *@returns, *@withdrawn.map(&:first) ].find { |back, from| from && back.to_date > on.to_date && from.to_date + 1 < on.to_date && back.to_date > from.to_date }
+      away = [ *@returns, *cleared&.dig(:withdrawn), *@withdrawn.map(&:first) ].find { |back, from| from && back.to_date > on.to_date && from.to_date + 1 < on.to_date && back.to_date > from.to_date }
       standing << [ on, away.last ] if away
     end
   end
@@ -1554,6 +1554,7 @@ class OrgGraph::PersonAggregate
         cleared[:at] = @status_events.size - 1
         @return_ends << cleared
         @hidden_spans.concat(@withdrawn.map { it[1][:span] })
+        (cleared[:withdrawn] ||= []).concat(@withdrawn.map(&:first))
         @withdrawn.clear
         @withdrawn_from = nil
         @return_id = event.event_id
