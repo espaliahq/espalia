@@ -25,7 +25,8 @@ class Operations::TeamPlanning::PinChange < Operations::Base
     plan_id = plan_id!
     scenario_id = scenario_id!(:scenario_id)
     refusing_bad_plans do
-      handler.pin_change(plan_id, scenario_id:, subject_id: params[:subject_id], facet: params[:facet], note: params[:note]) do |plan, kind, end_state|
+      settled = ->(plan) { none_in_through_retired!(plan, scenario_id, params[:subject_id], params[:facet]) }
+      handler.pin_change(plan_id, scenario_id:, subject_id: params[:subject_id], facet: params[:facet], note: params[:note], settled:) do |plan, kind, end_state|
         within_scope!(plan, kind, params[:subject_id], end_state, scenario_id:)
       end
     end

@@ -358,15 +358,17 @@ class TeamPlanning::CommandHandler
   # @param subject_id [String]
   # @param end_state [Hash] the kind's own fields
   # @param note [String, nil] why, sealed under the subject's key
+  # @param settled [#call, nil] called with the plan once the write is applied, before it is stored, so a check can refuse it
   # @return [TeamPlanning::PlanAggregate] the plan as stored
   # @yieldparam plan [TeamPlanning::PlanAggregate] under the plan's lock, once the actor may edit it
   # @raise [TeamPlanning::Error] "No such plan" unless the actor is an editor
   # @see TeamPlanning::PlanAggregate#set_change
-  def set_change(plan_id, kind, scenario_id:, subject_id:, end_state: {}, note: nil, &check)
+  def set_change(plan_id, kind, scenario_id:, subject_id:, end_state: {}, note: nil, settled: nil, &check)
     @repository.with_plan(plan_id) do |plan|
       authorize_plan!(:update?, plan)
       ensure_pay_right!(plan, facet_set_by(kind, end_state))
       plan.set_change(kind, scenario_id:, subject_id:, set_by_id: actor_id!, end_state:, note:, &check)
+      settled&.call(plan)
     end
   end
 
@@ -397,17 +399,19 @@ class TeamPlanning::CommandHandler
   # @param scenario_id [String]
   # @param subject_id [String]
   # @param facet [String] the second half of the change's key, such as "rule:<name>"
+  # @param settled [#call, nil] called with the plan once the write is applied, before it is stored, so a check can refuse it
   # @return [TeamPlanning::PlanAggregate] the plan as stored
   # @raise [TeamPlanning::Error] "No such plan" unless the actor is an editor
   # @yieldparam plan [TeamPlanning::PlanAggregate] for the operation's scope check, run before the others
   # @see TeamPlanning::PlanAggregate#clear_change
-  def clear_change(plan_id, scenario_id:, subject_id:, facet:, &check)
+  def clear_change(plan_id, scenario_id:, subject_id:, facet:, settled: nil, &check)
     @repository.with_plan(plan_id) do |plan|
       authorize_plan!(:update?, plan)
       check&.call(plan)
       ensure_pay_right!(plan, facet.to_s)
       ensure_line_money_right!(plan, scenario_id, subject_id, facet.to_s)
       plan.clear_change(scenario_id:, subject_id:, facet: facet.to_s, cleared_by_id: actor_id!)
+      settled&.call(plan)
     end
   end
 
@@ -423,13 +427,14 @@ class TeamPlanning::CommandHandler
   # @param subject_id [String]
   # @param facet [String]
   # @param note [String, nil] why the scenario keeps it, sealed under the subject's key
+  # @param settled [#call, nil] called with the plan once the write is applied, before it is stored, so a check can refuse it
   # @yieldparam plan [TeamPlanning::PlanAggregate] under the lock, once the actor may edit it
   # @yieldparam kind [Class] the kind of change the pin keeps
   # @yieldparam end_state [Hash] what it keeps
   # @return [TeamPlanning::PlanAggregate] the plan as stored
   # @raise [TeamPlanning::Error] "No such plan" unless the actor is an editor; or if nothing can be pinned
   # @see TeamPlanning::PlanAggregate#pin_change
-  def pin_change(plan_id, scenario_id:, subject_id:, facet:, note: nil)
+  def pin_change(plan_id, scenario_id:, subject_id:, facet:, note: nil, settled: nil)
     facet = facet.to_s
     @repository.with_plan(plan_id) do |plan|
       authorize_plan!(:update?, plan)
@@ -438,6 +443,7 @@ class TeamPlanning::CommandHandler
       kind, end_state, pinned_from = inherited(plan, scenario_id, subject_id, facet)
       yield plan, kind, end_state if block_given?
       plan.pin_change(kind, scenario_id:, subject_id:, facet:, end_state:, pinned_from:, pinned_by_id: actor_id!, note:)
+      settled&.call(plan)
     end
   end
 
@@ -454,10 +460,11 @@ class TeamPlanning::CommandHandler
   # @param choice [String] "plan" or "reality"
   # @param note [String, nil] why; for keeping the plan, blank keeps the change's own
   # @param today [Date] the tenant's today
+  # @param settled [#call, nil] called with the plan once the write is applied, before it is stored, so a check can refuse it
   # @return [TeamPlanning::PlanAggregate] the plan as stored
   # @raise [TeamPlanning::Error] "No such plan" unless the actor is an editor; or if there is nothing to settle
   # @see TeamPlanning::PlanAggregate#settle_conflict
-  def settle_conflict(plan_id, scenario_id:, subject_id:, facet:, choice:, note: nil, today: Tenant.today)
+  def settle_conflict(plan_id, scenario_id:, subject_id:, facet:, choice:, note: nil, today: Tenant.today, settled: nil)
     key = [ subject_id, facet.to_s ]
     @repository.with_plan(plan_id) do |plan|
       authorize_plan!(:update?, plan)
@@ -477,6 +484,7 @@ class TeamPlanning::CommandHandler
       note = note.presence || note_of(change) if choice.to_s == "plan"
       plan.settle_conflict(kind, scenario_id:, subject_id:, facet: key.last, choice: choice.to_s, end_state:, settled_by_id: actor_id!,
                                  pinned_from: (from_id && [ from_id, change.event_id ]), note:)
+      settled&.call(plan)
     end
   end
 
@@ -508,6 +516,7 @@ class TeamPlanning::CommandHandler
   # @param facet [String]
   # @param direction [String] "earlier" or "later"
   # @param to_scenario_id [String, nil] the step later, when more than one follows
+  # @param settled [#call, nil] called with the plan and the key written once the write is applied, before it is stored, so a check can refuse it
   # @yieldparam plan [TeamPlanning::PlanAggregate] under the lock, once the actor may edit it
   # @yieldparam change [TeamPlanning::Events::Change, nil] the change in effect that moves
   # @yieldparam step_id [String] where it is checked: the step it leaves, then
@@ -515,7 +524,7 @@ class TeamPlanning::CommandHandler
   # @return [String] the step the change moved to
   # @raise [TeamPlanning::Error] "No such plan" unless the actor is an editor
   # @see TeamPlanning::PlanAggregate#move_change
-  def move_change(plan_id, scenario_id:, subject_id:, facet:, direction:, to_scenario_id: nil, &check)
+  def move_change(plan_id, scenario_id:, subject_id:, facet:, direction:, to_scenario_id: nil, settled: nil, &check)
     moved_to = nil
     @repository.with_plan(plan_id) do |plan|
       authorize_plan!(:update?, plan)
@@ -523,6 +532,7 @@ class TeamPlanning::CommandHandler
       check&.call(plan, plan.changes_in(scenario_id).reverse_each.find { it.key == key }, scenario_id) if plan.scenario?(scenario_id)
       moved_to = plan.move_change(scenario_id:, subject_id:, facet:, direction:, to_scenario_id:, moved_by_id: actor_id!)
       check&.call(plan, plan.changes_in(moved_to).reverse_each.find { it.key == key }, moved_to)
+      settled&.call(plan, [ scenario_id, moved_to ])
     end
     moved_to
   end
@@ -533,16 +543,18 @@ class TeamPlanning::CommandHandler
   # @param plan_id [String]
   # @param scenario_id [String]
   # @param event_id [String, nil] the change's event id, from the scenario's history
+  # @param settled [#call, nil] called with the plan and the key written once the write is applied, before it is stored, so a check can refuse it
   # @yieldparam plan [TeamPlanning::PlanAggregate] under the lock, once the actor may edit it
   # @yieldparam restored [TeamPlanning::Events::Change, nil] the scenario's own change in effect once the entry is undone
   # @return [String] the event id undone
   # @raise [TeamPlanning::Error] "No such plan" unless the actor is an editor; or if there is nothing to undo
   # @see TeamPlanning::PlanAggregate#undo_change
-  def undo_change(plan_id, scenario_id:, event_id: nil, &check)
+  def undo_change(plan_id, scenario_id:, event_id: nil, settled: nil, &check)
     reverse(plan_id, scenario_id, event_id, :last_undoable_by, "You have nothing here to undo") do |plan, id|
       check&.call(plan, plan.restored_by_undo(scenario_id, id))
       ensure_line_money_right_on!(plan, scenario_id, id)
       plan.undo_change(scenario_id:, event_id: id, undone_by_id: actor_id!)
+      settled&.call(plan, *plan.key_in(scenario_id, id))
     end
   end
 
@@ -552,16 +564,18 @@ class TeamPlanning::CommandHandler
   # @param plan_id [String]
   # @param scenario_id [String]
   # @param event_id [String, nil] the undone change's event id
+  # @param settled [#call, nil] called with the plan and the key written once the write is applied, before it is stored, so a check can refuse it
   # @yieldparam plan [TeamPlanning::PlanAggregate] under the lock, once the actor may edit it
   # @yieldparam entry [RubyEventStore::Event, nil] the change, pin or clear about to be redone, nil for one not in the log
   # @return [String] the event id redone
   # @raise [TeamPlanning::Error] "No such plan" unless the actor is an editor; or if there is nothing to redo
   # @see TeamPlanning::PlanAggregate#redo_change
-  def redo_change(plan_id, scenario_id:, event_id: nil, &check)
+  def redo_change(plan_id, scenario_id:, event_id: nil, settled: nil, &check)
     reverse(plan_id, scenario_id, event_id, :last_redoable_by, "You have nothing here to redo") do |plan, id|
       check&.call(plan, plan.log_of(scenario_id).find { it.event_id == id })
       ensure_line_money_right_on!(plan, scenario_id, id)
       plan.redo_change(scenario_id:, event_id: id, redone_by_id: actor_id!)
+      settled&.call(plan, *plan.key_in(scenario_id, id))
     end
   end
 

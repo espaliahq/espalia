@@ -864,6 +864,107 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     assert_equal 0.5, resolve(@plan_id, @h1).positions.find { it.id == there }.fte
   end
 
+  def assign_dee(scenario_id, *placements) = call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id:, person_id: @dee.id, placements:)
+
+  def retire_payments(scenario_id) = call(Operations::TeamPlanning::RetireUnit, plan_id: @plan_id, scenario_id:, unit_id: @payments)
+
+  def units_of_dee(scenario_id) = resolve(@plan_id, scenario_id).people.find { it.id == @dee.id }&.memberships&.map(&:unit_id)
+
+  def new_seat(scenario_id, unit_id)
+    call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id:, role_id: @engineer.role_id, level_id: @e5.level_id,
+                                                unit_id:, fte: 1, basis: "new", target_start: "2026-03-01")[:position_id]
+  end
+
+  def log_id(scenario_id, kind) = as_tenant { TeamPlanning::Repository.new.load_plan(@plan_id) }.log_of(scenario_id).reverse_each.find { it.is_a?(kind) }.event_id
+
+  # Each row of the retired-unit rule's table on #456 that the tests above don't walk.
+  context "a unit the scenario retired" do
+    should "bring someone in when a live unit takes part of them" do
+      retire_payments(@h1)
+      assign_dee(@h1, { unit_id: @payments, allocation: 0.5 }, { unit_id: @engineering, allocation: 0.5 })
+      assert_equal [ @payments, @engineering ].sort, units_of_dee(@h1).sort
+    end
+
+    should "refuse to reopen a closed seat in it" do
+      seat = new_seat(@h1, @engineering)
+      call(Operations::TeamPlanning::ClosePosition, plan_id: @plan_id, scenario_id: @h1, position_id: seat)
+      retire_payments(@h1)
+
+      assert_equal Operations::TeamPlanning::WithinScope::RETIRED_SEAT, refusal {
+        call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, position_id: seat, role_id: @engineer.role_id,
+                                                    level_id: @e5.level_id, unit_id: @payments, fte: 1, basis: "new", target_start: "2026-03-01")
+      }
+    end
+
+    should "still open a new seat in it, which #1297 covers" do
+      retire_payments(@h1)
+      assert new_seat(@h1, @payments)
+    end
+
+    should "refuse an undo that leaves someone with only the placement a step inherits there" do
+      assign_dee(@plan_id, { unit_id: @payments, allocation: 1 })
+      retire_payments(@h1)
+      assign_dee(@h2, { unit_id: @sales, allocation: 1 })
+
+      assert_nil call(Operations::TeamPlanning::UndoStep, plan_id: @plan_id, scenario_id: @h2)[:undo]
+      assert_equal OUTSIDE_PERSON, refusal { call(Operations::TeamPlanning::UndoChange, plan_id: @plan_id, scenario_id: @h2) }
+      assert_includes resolve(@plan_id, @h2).outside_ids, @dee.id
+    end
+
+    should "refuse to move a placement later, into a step that retired its unit" do
+      assign_dee(@h1, { unit_id: @payments, allocation: 1 })
+      retire_payments(@h2)
+
+      assert_equal OUTSIDE_PERSON, refusal {
+        call(Operations::TeamPlanning::MoveChange, plan_id: @plan_id, scenario_id: @h1, subject_id: @dee.id, facet: "assignment", direction: "later")
+      }
+      assert_equal [ @payments ], units_of_dee(@h1)
+    end
+
+    should "refuse to pin a placement a step inherits into it" do
+      assign_dee(@h1, { unit_id: @payments, allocation: 1 })
+      retire_payments(@h2)
+
+      assert_equal OUTSIDE_PERSON, refusal { call(Operations::TeamPlanning::PinChange, plan_id: @plan_id, scenario_id: @h2, subject_id: @dee.id, facet: "assignment") }
+      assert_empty as_tenant { TeamPlanning::Repository.new.load_plan(@plan_id) }.changes_in(@h2).select { it.data[:subject_id] == @dee.id }
+    end
+
+    should "refuse to settle a conflict by keeping a placement there" do
+      assign_dee(@h1, { unit_id: @payments, allocation: 1 })
+      travel_to Time.utc(2026, 2, 1, 9)
+      as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@dee.id, @sales, provider: "espalia", effective_on: "2026-01-15", allocation: 0.8) }
+      call(Operations::TeamPlanning::RebasePlan, plan_id: @plan_id, base_on: BASE_ON.iso8601)
+      status = call(Operations::TeamPlanning::Status, plan_id: @plan_id, scenario_id: @h1)[:statuses].find { it[:subject_id] == @dee.id && it[:facet] == "assignment" }
+      assert_equal "conflicting", status[:status]
+      retire_payments(@h1)
+
+      assert_equal OUTSIDE_PERSON, refusal {
+        call(Operations::TeamPlanning::SettleConflict, plan_id: @plan_id, scenario_id: @h1, subject_id: @dee.id, facet: "assignment", choice: "plan")
+      }
+    end
+
+    should "refuse to undo a seat's close when that brings back someone placed in it" do
+      seat = new_seat(@h1, @payments)
+      assign_dee(@h1, { position_id: seat, allocation: 1 })
+      call(Operations::TeamPlanning::ClosePosition, plan_id: @plan_id, scenario_id: @h1, position_id: seat)
+      retire_payments(@h1)
+      assert_nil units_of_dee(@h1)
+
+      close_id = log_id(@h1, TeamPlanning::Events::PositionClosed)
+      assert_equal OUTSIDE_PERSON, refusal { call(Operations::TeamPlanning::UndoChange, plan_id: @plan_id, scenario_id: @h1, event_id: close_id) }
+    end
+
+    should "let writes that place no one through it pass, beside someone it already holds" do
+      assign_dee(@h1, { unit_id: @payments, allocation: 1 })
+      retire_payments(@h1)
+
+      call(Operations::TeamPlanning::SetPlannedLevel, plan_id: @plan_id, scenario_id: @h1, person_id: @dee.id, level: "6")
+      call(Operations::TeamPlanning::SetPlannedLevel, plan_id: @plan_id, scenario_id: @h1, person_id: @ada.id, level: "6")
+      assign_dee(@h1, { unit_id: @payments, allocation: 0.5 }, { unit_id: @engineering, allocation: 0.5 })
+      assert_equal [ @payments, @engineering ].sort, units_of_dee(@h1).sort
+    end
+  end
+
   should "refuse to bring someone in through a unit the scenario retired, by unit or by seat" do
     seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id, level_id: @e5.level_id,
                                                        unit_id: @payments, fte: 1, basis: "new", target_start: "2026-03-01")[:position_id]

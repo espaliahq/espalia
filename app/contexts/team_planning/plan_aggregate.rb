@@ -816,6 +816,16 @@ class TeamPlanning::PlanAggregate
     key_of(log_entry!(live_scenario!(scenario_id), event_id)).last
   end
 
+  # @param scenario_id [String] the root or a live scenario
+  # @param event_id [String] an entry of its log
+  # @return [Array(String, String)] the subject and facet the entry changes, pins or clears; no subject for a dates edit
+  # @raise [TeamPlanning::Error] if the scenario is unknown or the entry not in its log
+  def key_in(scenario_id, event_id)
+    return [ nil, DATES_FACET ] if dates_edit?(event_id)
+
+    key_of(log_entry!(live_scenario!(scenario_id), event_id))
+  end
+
   # Writes, rewrites or clears the note on a change or pin, which must still
   # stand in its scenario: not undone, not cleared and not replaced.
   #

@@ -27,7 +27,8 @@ class Operations::TeamPlanning::RedoChange < Operations::Base
     plan_id = plan_id!
     scenario_id = scenario_id!(:scenario_id)
     event_id = refusing_bad_plans do
-      handler.redo_change(plan_id, scenario_id:, event_id: scenario_id!(:event_id)) do |plan, entry|
+      settled = ->(plan, subject_id, facet) { none_in_through_retired!(plan, scenario_id, subject_id, facet) }
+      handler.redo_change(plan_id, scenario_id:, event_id: scenario_id!(:event_id), settled:) do |plan, entry|
         within_scope!(plan, entry.class, entry.data[:subject_id], entry.data) if entry.is_a?(::TeamPlanning::Events::Change)
         unit_type_remains!(entry)
       end
