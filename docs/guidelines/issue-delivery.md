@@ -33,9 +33,9 @@ touches **before** writing code; do not rely on defaults.
    own issues; one of the same class may belong in your PR (see
    [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
    and [Folding follow-ups into the PR in flight](#folding-follow-ups-into-the-pr-in-flight)). If you must touch shared code, keep the change minimal and say
-   so in the PR. Drift you find but don't fix goes where
-   [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) says: a new
-   issue, or a comment on the one that already tracks it.
+   so in the PR. Drift you find but don't fix waits as
+   [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) says, which
+   keeps a security fault out of public view.
 5. **Commit each discrete change the moment it is complete and verified** —
    stacked commits, one PR, conventional messages that say what value was
    created. This is the repo-wide rule in
@@ -118,7 +118,9 @@ ship together.
   aggregates, or two rules in one, is two PRs. Review finds more in a larger diff,
   so a group that touches an aggregate, a policy or a migration stays small.
 - **Leave out** an issue that changes behaviour in its own right, and a security
-  fix: each ships alone, the security fix first.
+  fix: each ships alone, the security fix first, once the maintainer has
+  scheduled it. A security fault no one has reported goes privately, as
+  [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) says.
 - **When a group outgrows that limit mid-build, split it** and say so on the
   issues that move out.
 
@@ -129,35 +131,31 @@ new one. The maintainer asked for these to be folded in and closed.
 
 - **Fix every fault the PR introduces before it merges,** whatever kind it is.
   It is never filed.
-- **Fix a fault you find on your PR's own rule in that PR,** as its own commit,
-  when any review or your testing turns it up and the PR didn't introduce it.
-  Leave it to another branch that already has it in progress, and to the list
-  below.
+- **Fix a fault on your PR's own rule in that PR,** as its own commit, when any
+  review or your testing turns it up and the PR didn't introduce it, unless one
+  of the exceptions below applies.
 - **Fold in an open follow-up on the same rule in the same place.** Claim it
-  first (rule 1), and leave it alone if another branch already has it in
-  progress. A P3 needs the coordinator's agreement first, as
-  [Issue priorities](#issue-priorities) says. Then add one commit per issue, and
-  a `Closes #n` for each in the PR body. The limits in
+  first (rule 1). Then add one commit per issue, and a `Closes #n` for each in
+  the PR body. The limits in
   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
   apply to a fold too.
-- **File these as their own issue, even on your PR's own rule,** when the PR
-  didn't introduce them:
-  - a finding on a different rule or module;
-  - a change of behaviour in its own right, which ships alone;
-  - a decision that is the maintainer's to make;
-  - anything that needs a new event type or a production step.
-- **Keep a security fault the PR didn't introduce out of every public place:**
-  no issue, PR, commit or comment describes it. Tell the maintainer privately,
-  or report it as [SECURITY.md](../../SECURITY.md) says. The maintainer decides
-  when and how it is fixed.
-
-A real finding is left for later only in one of these ways: an issue tracks it,
-another branch has it in progress, it waits on the coordinator as a P3, or it
-was reported privately as a security fault.
+- **A fault the PR didn't introduce waits, with a record, when it is:**
+  - on a different rule or module, a change of behaviour in its own right, a
+    decision that is the maintainer's to make, or work that needs a new event
+    type or a production step: file it as its own issue;
+  - already tracked by an open issue that another branch has in progress, or
+    that is a P3 without the coordinator's agreement (see
+    [Issue priorities](#issue-priorities)): comment the finding on that issue;
+  - a security fault: describe it in no issue, PR, commit or comment. Tell the
+    maintainer privately, or report it as [SECURITY.md](../../SECURITY.md)
+    says. On the PR, count it as one finding reported privately, and leave the
+    fix to the maintainer.
 - **A fold never skips the gate.** A folded commit is a new commit, so the
   `/code-review` bar in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
   applies again at the head after it.
+
+A real finding is left for later only in one of those three ways.
 
 ## Issue priorities
 
@@ -201,7 +199,8 @@ CodeRabbit can also post no review at all and still show a green row. Check for 
   sets for a commit CodeRabbit has not reviewed. It verifies its findings
   against the code and reports them rather than editing. The branch owner
   lands the real findings as stacked commits and says in the PR which were
-  rejected and why. The pass creates no GitHub review, and main requires
+  rejected and why, and which wait as
+  [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows. The pass creates no GitHub review, and main requires
   none. If an
   earlier CodeRabbit review left open threads, close them with
   `@coderabbitai resolve` when the conditions in
@@ -337,7 +336,8 @@ Two of them close review threads, and they are not the same thing.
      answered, and every thread is resolved.
   3. The `/code-review` bar holds at the head, or carries forward to it
      through a clean merge of main, and its findings are dealt with and
-     reported on the PR.
+     reported on the PR, a security fault only as a count (see
+     [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight)).
   4. CI is green at the head, and the head has no conflict with current
      main. The precommit holds at that head: every required CI check green
      at that exact head meets it, as does a full precommit that exited 0
