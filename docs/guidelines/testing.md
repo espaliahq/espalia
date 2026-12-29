@@ -812,6 +812,14 @@ read 375 against 360 on CI, a scrollbar its own failure screenshot no longer
 showed. The helper polls until two reads in a row fit, so lasting overflow and
 a layout that keeps flipping both still fail.
 
+## A Stuck System Test Fails by Name — `StallWatchdog`
+
+**A system test that runs past 10 minutes fails as a `StallWatchdog::Stalled` error, and the run goes on.** Before it raises, it prints `[stall watchdog] <Class>#<test> still running after 600.0s` and the backtrace of every thread in the process, Puma's and Capybara's included, to stderr. Read those to see which thread waits on what ([#827](https://github.com/espaliahq/espalia/issues/827)).
+
+- It watches from `before_setup` to `after_teardown`, so a hang in setup, teardown or Capybara's reset counts too.
+- CI's whole system job takes about four minutes, so no healthy test comes near the limit. Don't lower the default to catch a slow test.
+- Set `SYSTEM_TEST_STALL_SECONDS` to change the limit for one run, e.g. a lower one while you hunt a stall.
+
 ## A Test That Fails Only in the Full Run May Only Pass When Fast
 
 **Suspect a test that asserts and moves on before the page has settled.** The
