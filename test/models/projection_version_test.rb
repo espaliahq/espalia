@@ -708,7 +708,6 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     should "make the held-back release even when an interrupt lands as the last hold ends" do
       pool = ActiveRecord::Base.connection_pool
       armed = Queue.new
-      never_signalled = Queue.new
       connection = nil
       interrupted = false
       thread = nil
@@ -721,10 +720,15 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
             pool.release_connection
             locks = ProjectionVersion.send(:session_locks, connection)
             gate = locks.mutex
+            paused = false
             locks.mutex = Object.new.tap do |slow|
               slow.define_singleton_method(:synchronize) do |&block|
-                armed << true
-                never_signalled.pop(timeout: 5)
+                unless paused
+                  paused = true
+                  armed << true
+                  deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 5
+                  Thread.pass until Thread.pending_interrupt? || Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+                end
                 gate.synchronize(&block)
               end
             end
