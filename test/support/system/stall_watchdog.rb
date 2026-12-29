@@ -11,6 +11,9 @@ class StallWatchdog
   # How long a stalled test gets to unwind before the watchdog ends the process.
   GRACE = 60
 
+  # The process that loads the tests, before Rails forks any parallel worker.
+  RUN_PID = Process.pid
+
   # Raised in the watched thread when its test runs past the limit. Not a
   # StandardError, so a helper's bare `rescue` can't swallow it.
   class Stalled < Exception; end # rubocop:disable Lint/InheritException
@@ -20,11 +23,15 @@ class StallWatchdog
     attr_accessor :stalled
 
     # Ends the run. A parallel worker that just exits leaves the parent
-    # waiting on it for good, so a worker ends the parent first.
+    # waiting on it for good, so a worker first ends the parent's process
+    # group: the parent and every other worker.
     #
     # @return [void]
     def end_run
-      Process.kill("TERM", Process.ppid) if ActiveSupport::TestCase.parallel_worker_id
+      Process.kill("TERM", -Process.getpgid(RUN_PID)) if Process.pid != RUN_PID && Process.ppid == RUN_PID
+    rescue SystemCallError
+      nil
+    ensure
       Process.exit!(1)
     end
   end
@@ -68,7 +75,7 @@ class StallWatchdog
     def record_teardown_stall
       return false unless @stall_watchdog&.fired? && failures.none? { it.error.is_a?(Stalled) }
 
-      failures << Minitest::UnexpectedError.new(Stalled.new(@stall_watchdog.message))
+      failures << Minitest::UnexpectedError.new(Stalled.new(@stall_watchdog.message).tap { it.set_backtrace(caller) })
       true
     end
   end

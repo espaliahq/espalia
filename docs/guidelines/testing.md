@@ -818,7 +818,7 @@ a layout that keeps flipping both still fail.
 
 - It raises only in setup or the test body. Minitest runs teardown outside its error capture, and a raise there could skip the fixture rollback, so a stall that comes during teardown is recorded once teardown ends.
 - `Stalled` is not a `StandardError`, so a helper's bare `rescue` can't swallow it.
-- If the test is still stuck 60 seconds after it failed, or a second test in the same process stalls, the watchdog prints the threads again and ends the process with exit 1. A parallel worker ends the parent run first, which would otherwise wait for it for good. Whatever wedged the first test usually wedges the rest, so it stops the run rather than let each test wait out its own 10 minutes.
+- If the test is still stuck 60 seconds after it failed, or a second test in the same process stalls, the watchdog prints the threads again and ends the process with exit 1. A parallel worker first ends its parent's process group, the parent and every other worker, since the parent would otherwise wait for it for good. That run ends with no summary: the watchdog's report is what names the test. Whatever wedged the first test usually wedges the rest, so it stops the run rather than let each test wait out its own 10 minutes.
 - CI's whole system job takes about four minutes, so no healthy test comes near the limit. Don't lower the default to catch a slow test.
 - Set `SYSTEM_TEST_STALL_SECONDS` to change the limit for one run, e.g. a lower one while you hunt a stall.
 
