@@ -1625,6 +1625,19 @@ class PersonDevelopment::AggregateTest < ActiveSupport::TestCase
       assert_match /Cannot remove the only link/, err.message
     end
 
+    should "refuse removing the one live link left once a publish retires the item's other link" do
+      @aggregate.add_evidence_link(@evidence_id,
+        capability_stable_id: @new_cap_sid, level_ordinal: 4, linked_by_id: @author_id, valence: "demonstrated")
+      @aggregate.migrate_framework_version(@framework_id, 1, 2,
+        [ { from_stable_id: @cap_sid, to_stable_id: nil, mapping_type: "split", requires_reassessment: true } ])
+
+      err = assert_raises(PersonDevelopment::Aggregate::CommandError) do
+        @aggregate.remove_evidence_link(@evidence_id,
+          capability_stable_id: @new_cap_sid, level_ordinal: 4, removed_by_id: @author_id)
+      end
+      assert_match(/Cannot remove the only link/, err.message)
+    end
+
     should "refuse removing the one live link of an item a publish stranded and that was placed again" do
       @aggregate.migrate_framework_version(@framework_id, 1, 2,
         [ { from_stable_id: @cap_sid, to_stable_id: nil, mapping_type: "archived", requires_reassessment: false } ])
