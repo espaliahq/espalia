@@ -21,6 +21,8 @@ class Views::Integrations::HrisView < Views::Base
   include Views::Integrations::Concerns::SettingsFields
 
   SECONDARY_BUTTON_CLASSES = Components::Kit::Button.classes(variant: :outline, size: :sm, touch: true)
+  # The People to review card names this many in each group, and counts the rest.
+  PEOPLE_TO_REVIEW_SHOWN = 50
 
   CHIP_CLASSES = "inline-flex items-center rounded-sm text-xs " \
                  "bg-neutral-subtle text-muted"
@@ -594,8 +596,8 @@ class Views::Integrations::HrisView < Views::Base
     div(id: "people-to-review-#{group.provider}") do
       render Components::Kit::SectionHeading.new(
         "People from #{provider} to review",
-        subtitle: "#{provider} is no longer connected, so it no longer updates these people, and nobody was " \
-                  "marked as left. Each leaves this list once they leave, are forgotten, or #{provider} is connected again."
+        subtitle: "#{provider} is no longer connected, so it no longer updates these #{people_count(group.count)}, and " \
+                  "nobody was marked as left. Each leaves this list once they leave, are forgotten, or #{provider} is connected again."
       )
 
       render Components::Kit::Card.new do |card|
@@ -608,6 +610,8 @@ class Views::Integrations::HrisView < Views::Base
               end
             end
           end
+          more = group.count - group.people.size
+          p(class: "mt-2 text-sm text-muted") { "And #{more} more #{more == 1 ? 'person' : 'people'}." } if more.positive?
         end
       end
     end
@@ -616,16 +620,19 @@ class Views::Integrations::HrisView < Views::Base
   def held_facts_note(provider, facts)
     p(class: "text-sm text-muted") do
       if facts.empty?
-        plain "Espalia holds all their facts now, so you can change them by hand."
+        plain "Espalia holds their person facts now, so you can change those by hand. A team place #{provider} gave " \
+              "them stays #{provider}'s: moving someone out of that team is refused until you hand the team's level " \
+              "back to Espalia in "
+        a(href: tenant_org_graph_settings_path, class: "text-link hover:text-link-hover underline") { "Org Graph settings" }
       else
-        plain "#{provider} still supplies their #{facts.map { held_fact_label(it) }.to_sentence}. A change to " \
-              "#{facts.one? ? 'it' : 'those'} by hand, a leaving included, is refused until you hand " \
-              "#{facts.one? ? 'it' : 'each'} back to Espalia in "
+        plain "#{provider} still supplies their #{facts.map { held_fact_label(it) }.to_sentence}, and any team place " \
+              "it gave them. A change to those by hand, a leaving or a move out of such a team included, is refused " \
+              "until you hand the fact, or the team's level, back to Espalia in "
         a(href: tenant_org_graph_settings_path(anchor: "org-graph-sources"), class: "text-link hover:text-link-hover underline") do
           "Org Graph settings"
         end
-        plain "."
       end
+      plain "."
     end
   end
 

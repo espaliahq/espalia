@@ -48,7 +48,7 @@ module HrisPage
       can_edit_mappings: policy(:integrations).update_role_mappings?,
       can_edit_connection: policy(:integrations).update_hris_connection?,
       hris_connected: saved.hris_config.connected?(saved),
-      people_to_review: Integrations::HrisPeopleToReview.for(saved),
+      people_to_review: Integrations::HrisPeopleToReview.for(saved, limit: Views::Integrations::HrisView::PEOPLE_TO_REVIEW_SHOWN),
       errors: errors,
       user: current_user,
       current_tenant: saved,

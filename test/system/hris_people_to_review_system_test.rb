@@ -31,14 +31,32 @@ class HrisPeopleToReviewSystemTest < ApplicationSystemTestCase
 
     within("#people-to-review-hibob") do
       assert_text "People from HiBob to review"
-      assert_text "HiBob is no longer connected, so it no longer updates these people, and nobody was marked as left."
-      assert_text "HiBob still supplies their employment status. A change to it by hand, a leaving included, " \
-                  "is refused until you hand it back to Espalia in Org Graph settings."
+      assert_text "HiBob is no longer connected, so it no longer updates these 2 people, and nobody was marked as left."
+      assert_text "HiBob still supplies their employment status, and any team place it gave them. A change to those " \
+                  "by hand, a leaving or a move out of such a team included, is refused until you hand the fact, or " \
+                  "the team's level, back to Espalia in Org Graph settings."
       assert_equal [ "Pat Example", "Sam Sample" ], all("li[data-person-to-review]").map(&:text)
       assert_no_text "pat@example.com"
       click_link "Org Graph settings"
     end
     assert_selector "#org-graph-sources"
+  end
+
+  should "name the first people and count the rest" do
+    @tenant.disconnect_hris!
+    shown = Views::Integrations::HrisView::PEOPLE_TO_REVIEW_SHOWN
+    ActsAsTenant.with_tenant(@tenant) do
+      (shown - 1).times { FactoryBot.create(:person, tenant: @tenant, name: format("Zed %03d", it), external_id: "bob-z#{it}", hris_source: "hibob") }
+    end
+    sign_in_as(@admin_user)
+
+    visit tenant_integration_path("hris")
+
+    within("#people-to-review-hibob") do
+      assert_selector "li[data-person-to-review]", count: shown
+      assert_no_link "Zed #{format('%03d', shown - 2)}"
+      assert_text "And 1 more person."
+    end
   end
 
   { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |viewport, size|

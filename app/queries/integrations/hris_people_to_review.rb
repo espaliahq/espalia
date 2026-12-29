@@ -14,23 +14,27 @@ class Integrations::HrisPeopleToReview
   #     {OrgGraph::StructureAggregate::FACTS} order, read from the structure
   #     stream as the refusal of a change by hand reads them, so a Structure
   #     rebuild can't empty the list while that refusal stands.
+  # @!attribute [r] count
+  #   @return [Integer] everyone in the group
   # @!attribute [r] people
-  #   @return [Array<Person>] by name
-  Group = Data.define(:provider, :held_facts, :people)
+  #   @return [Array<Person>] by name, from the offset asked for, at most the limit
+  Group = Data.define(:provider, :held_facts, :count, :people)
 
   # @param tenant [Tenant]
+  # @param limit [Integer] the most people to name in each group
+  # @param offset [Integer] how many to skip in each group
   # @return [Array<Group>] one per provider, by provider; empty when nobody waits
-  def self.for(tenant)
+  def self.for(tenant, limit:, offset: 0)
     people = ::Person.admitted.hris_managed.where.not(external_id: nil)
     people = people.where.not(hris_source: tenant.hris_config.provider) if tenant.hris_config.connected?(tenant)
-
-    groups = people.order(:name, :id).pluck(:hris_source, :id, :name).group_by(&:first).sort
-    return [] if groups.empty?
+    counts = people.group(:hris_source).count.sort
+    return [] if counts.empty?
 
     providers = OrgGraph::Repository.new.fact_providers
-    groups.map do |provider, rows|
-      held_facts = OrgGraph::StructureAggregate::FACTS.select { providers[it] == provider }
-      Group.new(provider:, held_facts:, people: rows.map { |_, id, name| Person.new(id:, name:) })
+    counts.map do |provider, count|
+      rows = people.where(hris_source: provider).order(:name, :id).offset(offset).limit(limit).pluck(:id, :name)
+      Group.new(provider:, count:, held_facts: OrgGraph::StructureAggregate::FACTS.select { providers[it] == provider },
+                people: rows.map { |id, name| Person.new(id:, name:) })
     end
   end
 end

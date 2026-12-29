@@ -33,8 +33,8 @@ class Operations::Integrations::HrisPeopleToReviewTest < ActiveSupport::TestCase
     setup { @tenant.disconnect_hris! }
 
     should "list the active people it supplied by id and name, by name, with the facts it still supplies" do
-      assert_equal({ count: 2, groups: [ { provider: "hibob", held_facts: %w[employment_status],
-                                           people: [ person(:brook), person(:dot) ] } ] }, call)
+      assert_equal({ count: 2, groups: [ { provider: "hibob", held_facts: %w[employment_status], count: 2,
+                                           people: [ person(:brook), person(:dot) ], next_offset: nil } ] }, call)
     end
 
     should "leave out someone who left, someone added by hand and someone forgotten" do
@@ -65,10 +65,22 @@ class Operations::Integrations::HrisPeopleToReviewTest < ActiveSupport::TestCase
     assert_equal %w[employment_status], call[:groups].sole[:held_facts]
   end
 
+  should "name at most a page of people in each group, from the offset, with the offset for the rest" do
+    @tenant.disconnect_hris!
+    in_tenant { 99.times { create(:person, tenant: @tenant, name: format("Zed %03d", it), external_id: "bob-z#{it}", hris_source: "hibob") } }
+
+    first = call[:groups].sole
+    assert_equal [ 101, 100, 100 ], [ first[:count], first[:people].size, first[:next_offset] ]
+    assert_equal [ person(:brook), person(:dot) ], first[:people].first(2)
+
+    last = call(offset: 100)[:groups].sole
+    assert_equal [ [ "Zed 098" ], nil ], [ last[:people].pluck(:person_name), last[:next_offset] ]
+  end
+
   should "list someone another HRIS supplied while HiBob is connected" do
     in_tenant { @org[:ezra].update_columns(external_id: "bhr-1", hris_source: "bamboohr") }
 
-    assert_equal({ count: 1, groups: [ { provider: "bamboohr", held_facts: [], people: [ person(:ezra) ] } ] }, call)
+    assert_equal({ count: 1, groups: [ { provider: "bamboohr", held_facts: [], count: 1, people: [ person(:ezra) ], next_offset: nil } ] }, call)
   end
 
   private
@@ -84,10 +96,10 @@ class Operations::Integrations::HrisPeopleToReviewTest < ActiveSupport::TestCase
     end
   end
 
-  def call(tenant_user: @admin)
+  def call(tenant_user: @admin, **params)
     in_tenant do
       Operations::Integrations::HrisPeopleToReview.call(
-        context: AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: tenant_user.person), params: {}
+        context: AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: tenant_user.person), params:
       )
     end
   end
