@@ -94,6 +94,22 @@ class AssessmentsHistorySystemTest < ApplicationSystemTestCase
         assert_level_chosen @target_stable_id, 2
       end
 
+      should "keep the category in the URL when the matrix reloads itself" do
+        open_assessment_by_link
+        click_inside_assessment
+        assert_includes current_url, "category=#{@target_category}"
+
+        execute_script(<<~JS)
+          const frame = document.querySelector("turbo-frame#assessment-matrix")
+          frame.firstElementChild.dataset.stale = "true"
+          frame.reload()
+        JS
+        assert_no_selector "turbo-frame#assessment-matrix [data-stale]", visible: :all
+        await_matrix
+
+        assert_includes current_url, "category=#{@target_category}"
+      end
+
       should "open on the same category, card and level after a reload" do
         open_assessment_by_link
         click_inside_assessment
