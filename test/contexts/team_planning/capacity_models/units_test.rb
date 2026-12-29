@@ -332,6 +332,36 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     assert_not_includes graph.span("v").map(&:id), "d"
   end
 
+  should "keep a leaver backfilled in their own seat in it while in post, and their backfill off their span" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("lead", "squad")
+    @open["lead"] = 1r
+    @people.map! do
+      case it.id
+      when "c" then member("c", "squad", manager_id: "a", position_id: "lead", departure: { leaves_in_id: "s1", position_id: "lead", leaves_on: "2027-06-30" })
+      when "d" then member("d", "squad", manager_position_id: "lead")
+      else it
+      end
+    end
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_includes graph.span("c").map(&:id), "d"
+    assert_not graph.manager?("lead")
+    assert_not_includes graph.span("c").map(&:id), "lead"
+    assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "lead"
+  end
+
+  should "never count a backfill against the leaver it replaces while they are in post" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "squad")
+    @open["bf"] = 1r
+    @people.map! { it.id == "c" ? it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }) : it }
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_not_includes graph.span("c").map(&:id), "bf"
+    assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "bf"
+  end
+
   should "price a seat whose level resolves to none as nothing, with a reason" do
     figure = price("x", ordinal: nil)
 

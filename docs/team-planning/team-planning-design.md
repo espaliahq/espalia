@@ -818,8 +818,8 @@ ownership says who may edit a unit, not who manages it. One principle runs throu
 rules: a vacant seat and a filled one must stay comparable, so leaving a seat empty never
 flatters a scenario.
 
-- **A manager seat** is one with line reports, or a backfill of a leaver who had them, or a
-  role in `manager_role_ids`.
+- **A manager seat** is one with line reports, or a backfill of a leaver gone by the step's
+  last day who had them, or a role in `manager_role_ids`.
 - **A line to a position** goes to the one person in it, and to the open seat only while
   nobody is. A position two people share sends it to neither, and the report reads as
   unmanaged. So does a closed position, though someone still fills it. Otherwise a part-filled position would take every report and leave the person
@@ -843,7 +843,8 @@ flatters a scenario.
 - **A leaver gone by the step's last day is never a report.** Their reports pass to their
   backfill, or to nobody, whether the line names the leaver or a position only the leaver
   fills. A leaver still in post on that day keeps their line and their reports, as the seat
-  count keeps their seat.
+  count keeps their seat. That holds when they are backfilled in their own seat, and their
+  not-yet-started backfill never counts as their report.
 - **A leaver keeps the positions they fill filled for the step**, so their capacity goes to
   their backfill or nowhere. Reopening those positions too would count the seat twice
   whenever a backfill exists.

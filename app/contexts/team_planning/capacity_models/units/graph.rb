@@ -116,7 +116,7 @@ class TeamPlanning::CapacityModels::Units::Graph
   def seat_of(position_id, seen = Set.new)
     return unless @positions.key?(position_id) && seen.add?(position_id)
 
-    filled, leaving = @occupants.fetch(position_id, []).map(&:first).uniq(&:id).partition { !@map.gone_by_end?(it) }
+    filled, leaving = occupants_of(position_id).uniq(&:id).partition { !@map.gone_by_end?(it) }
     return filled.first.id if filled.one?
     return unless filled.empty?
 
@@ -125,6 +125,15 @@ class TeamPlanning::CapacityModels::Units::Graph
 
     position_id if leaving.empty? && @open.key?(position_id)
   end
+
+  # A leaver backfilled in their own seat still fills it while in post.
+  def occupants_of(position_id)
+    @occupants.fetch(position_id, []).map(&:first) +
+      @people.values.select { it.backfill_id == position_id && it.memberships.any? { |membership| membership.position_id == position_id } }
+  end
+
+  # A backfill never counts against the leaver it replaces, nor they against it.
+  def replaced_by(position_id) = @people.values.select { it.backfill_id == position_id }.map(&:id)
 
   def manager_ids
     seats = @people.keys + @open.keys
@@ -144,7 +153,7 @@ class TeamPlanning::CapacityModels::Units::Graph
     @map.positions.each do |position|
       next if !@open.key?(position.id) || manager?(position.id) != manager
 
-      above, note = nearest_manager(position.unit_id, except: position.id)
+      above, note = nearest_manager(position.unit_id, except: [ position.id, *replaced_by(position.id) ])
       next @notes[position.id] = [ note ] unless above
       next if manages?(position.id, above)
 
@@ -155,7 +164,7 @@ class TeamPlanning::CapacityModels::Units::Graph
   def attach_unmanaged
     @unmanaged.each do |person|
       unit_id = TeamPlanning::Baseline::Membership.shares(person.memberships).min_by { |membership, share, _| [ -share, membership.unit_id.to_s ] }&.first&.unit_id
-      manager, = nearest_manager(unit_id, except: person.id)
+      manager, = nearest_manager(unit_id, except: [ person.id, person.backfill_id ])
       next unless manager && !@people.key?(manager)
       next if manages?(person.id, manager) || owns_above?(person.id, @positions[manager]&.unit_id)
 
@@ -178,7 +187,7 @@ class TeamPlanning::CapacityModels::Units::Graph
   def nearest_manager(unit_id, except:)
     seen = Set.new
     while unit_id && seen.add?(unit_id)
-      seats = @seats_in.fetch(unit_id, []) - [ except ]
+      seats = @seats_in.fetch(unit_id, []) - except
       return seats.one? ? [ seats.first, nil ] : [ nil, "unattributed_several_managers" ] if seats.any?
 
       unit_id = @units[unit_id]&.parent_id
