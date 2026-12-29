@@ -1501,7 +1501,8 @@ class OrgGraph::PersonAggregate
 
   # A leaving dated before a return, or the day before it, withdraws that
   # return, and hides the starts recorded in its time back: those recorded
-  # after the return and before the leaving that closed it. The start
+  # since the absence it ended began, which the return took, and before the
+  # leaving that closed it. The start
   # History showed for that time back stays with the withdrawn return, as
   # the floor of a leaving that would bring it back. A later leaving dated
   # on or after a withdrawn return brings it back, with its starts, the last
@@ -1527,10 +1528,13 @@ class OrgGraph::PersonAggregate
     show_latest_start
   end
 
-  # The status-event positions after a return and before the leaving that closed its time back.
+  # The status-event positions after the leaving that began the absence a
+  # return ended, and before the leaving that closed its time back.
   def time_back_span(since)
+    returned = @status_events.first(since).rindex { it.is_a?(OrgGraph::Events::PersonReturned) }
+    began = (returned.to_i...since).find { leaving_event?(@status_events[it]) }
     closed = (since + 1...@status_events.size).find { @status_events[it].is_a?(OrgGraph::Events::PersonLeft) }
-    (since + 1)...closed
+    (began ? began + 1 : since + 1)...closed
   end
 
   def note_start(started_on)

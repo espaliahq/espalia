@@ -93,6 +93,30 @@ class OrgGraph::LeavingFloorsTest < ActiveSupport::TestCase
     end
   end
 
+  context "a leaving that withdraws a return whose start was recorded while they were away" do
+    setup do
+      as_tenant do
+        OrgGraph::Repository.new.with_person(@ada.id) { it.change_start_date("2026-06-01", **ESPALIA, today: "2026-05-10") }
+        @handler.return_to_work(@ada.id, **ESPALIA, effective_on: "2026-06-01")
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-08-31")
+        @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-05-31")
+      end
+    end
+
+    should "settle the recorded start to the one History shows" do
+      assert_equal Date.new(2025, 6, 1), person.recorded_start
+      assert_equal person.shown_start, person.recorded_start
+      assert_not person.left_before_held_start?
+    end
+
+    should "bring the start back with the return a later leaving restores" do
+      as_tenant { @handler.leave(@ada.id, **ESPALIA, effective_on: "2026-07-15") }
+
+      assert_equal Date.new(2026, 6, 1), person.returned_on
+      assert_equal Date.new(2026, 6, 1), person.recorded_start
+    end
+  end
+
   context "a leaving after a return whose time back starts later (#1178)" do
     setup do
       as_tenant do
