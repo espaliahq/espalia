@@ -80,11 +80,12 @@ module Operations::TeamPlanning::WithinScope
     kind.refers_to(end_state.to_h.symbolize_keys).any? { map.known_unit_ids.include?(it) }
   end
 
-  # A seat brings someone in only through a unit the plan covers. The scope cut
-  # keeps a seat with no unit, though no write makes one today.
+  # A seat brings someone in only through a live unit the plan covers: a
+  # retired one takes no new people. The scope cut keeps a seat with no unit,
+  # though no write makes one today.
   def brings_in?(map, end_state)
     unit_of = map.position_units
-    units = map.known_unit_ids
+    units = map.units.to_set(&:id)
     Array(end_state[:placements]).any? do |placement|
       placement = placement.to_h.symbolize_keys
       units.include?(placement[:unit_id]) || units.include?(unit_of[placement[:position_id]])
