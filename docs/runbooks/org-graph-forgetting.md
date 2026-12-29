@@ -64,7 +64,7 @@ The row keeps an HMAC of its external id, so a later sync recognises the person 
 
 The schedule ships off for every tenant. `OrgGraph::ForgetDueLeaversJob` runs daily at 02:17 and acts only in tenants that turned it on.
 
-1. Check the tenant's retention period in its `tenant_retention_settings` row, or on the panel ([where the settings live](#where-the-settings-live)). No row means seven years. A tenant set to never can't turn the schedule on.
+1. Check the tenant's retention period in its `tenant_retention_settings` row, or on the panel ([where the settings live](#where-the-settings-live), which says what a missing row means). A tenant set to never can't turn the schedule on.
 2. Run the dry run. It applies the same HRIS check as a real run and erases nothing:
 
    ```bash
@@ -89,7 +89,7 @@ The old keys of `tenants.org_graph_config` are gone. A migration deletes them, a
 
 - **c2** stopped reading the JSON and kept writing it, once c1, which put the settings on the stream, served on every web and worker instance.
 - **c2b** stopped writing the JSON, removed the reconciler and deleted the keys, once c2 served everywhere.
-- **Once c2b is deployed, NO rollback to c1.** c1 reads the JSON alone, and would read the missing keys as the defaults: seven years, off, with any "never" lost. Roll back to c2 instead. Every c2b settings command removes the keys in the same transaction as its events. So a tenant that still has keys has run no c2b command since c2 wrote them, and they equal the stream. Its reconciler then records nothing new: not from a JSON holding none of the keys, and not from keys that match.
+- **Once c2b is deployed, NO rollback to c1.** c1 still reads the JSON keys alongside the stream, and would read the missing keys as the defaults: seven years, off, with any "never" lost. Roll back to c2 instead. Every c2b settings command removes the keys in the same transaction as its events. So a tenant that still has keys has run no c2b command since c2 wrote them, and they equal the stream. Its reconciler then records nothing new: not from a JSON holding none of the keys, and not from keys that match.
 
 A run holds the stream's lock shared, then the tenant row, for each person. A change from either release waits for that person to finish, or the run sees it before the next one.
 

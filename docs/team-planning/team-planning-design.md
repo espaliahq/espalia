@@ -191,11 +191,16 @@ plans projection keeps the list in `scope_unit_ids`.
   never as the units it is spent in. A manager outside reads as `manager_outside: true`.
   A change that places someone inside brings them in; undoing it lets them go.
 - **A plan changes only the people, units and positions it covers.** A change about someone
-  outside is refused unless it is the assignment that places them in a covered unit, and the
-  refusal says nothing about them. A reporting line from someone inside to a manager outside
+  outside is refused unless it is the assignment that places them in a live covered unit, and
+  the refusal says nothing about them. A unit the scenario has retired brings no one in: in
+  the step written, a write that newly leaves someone from outside placed only in retired units
+  is refused, whether it sets, moves, pins, undoes or redoes a change or settles a conflict,
+  until the unit comes back. Someone brought in before their unit was retired stays, like the
+  people already there, and their placement can still change. A reporting line from someone inside to a manager outside
   is allowed. A change about a unit or position outside is refused unless it places that unit
   or position under a covered unit, and no change may place one outside. A unit a scenario
-  created inside and later moved out is treated like any other unit outside. A succession that
+  created inside and later moved out is treated like any other unit outside. No seat may move
+  into a unit the scenario has retired, or reopen there; a seat already there can still change. A succession that
   names a unit outside is refused.
 - **A plan covering some units holds only the budget lines its seats can draw on**
   ([#378](https://github.com/espaliahq/espalia/issues/378)). A budget line sits under no
