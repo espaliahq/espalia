@@ -289,13 +289,14 @@ class User < ApplicationRecord
     end
   end
 
-  # Sends nothing, and says so, while the address is disputed.
+  # Sends nothing while the address is disputed. The reset form gives its usual
+  # answer, so it never says an account holds the address; the person learns
+  # why at sign-in, after a correct password.
   #
   # @return [String, nil] the raw token, nil when nothing was sent
   def send_reset_password_instructions
     return super unless address_disputed?
 
-    errors.add(:base, :needs_attention)
     nil
   end
 
