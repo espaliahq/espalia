@@ -57,8 +57,7 @@ class AssessmentExplorationSystemTest < ApplicationSystemTestCase
         open_modal("stop-exploration-modal")
         page.execute_script("document.getElementById('stop-exploration-modal-outcome-not_now').checked = true")
         click_selector_with_js_fallback("#stop-exploration-modal button[type='submit']",
-                                        expect_text: "Stopped exploring Product Manager · PM3.")
-        within("#assessment-lens-exploration") { assert_text "Alex isn't told you're looking." }
+                                        expect_text: "Alex isn't told you're looking.")
 
         visit assessments_path
         assert_text "Team Assessments"

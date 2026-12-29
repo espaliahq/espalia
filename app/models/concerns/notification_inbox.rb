@@ -5,8 +5,10 @@
 #
 #   - resolve the originating notifier's NotificationType key,
 #   - decide whether the recipient surfaces this notification in-app,
-#   - nudge the recipient's notification Turbo stream on create so the bell /
-#     inbox refresh live.
+#   - nudge the recipient's notification Turbo stream so the bell / inbox
+#     refresh live. Noticed writes rows with insert_all!, which runs no model
+#     callbacks, so {ApplicationNotifier} calls {#signal_bell} once the rows
+#     commit (#673).
 #
 # The live update follows the app's signal-element convention (see
 # broadcast_assessment_sync): we replace a tiny per-user signal element and let
@@ -17,10 +19,6 @@ module NotificationInbox
 
   # Signal target shared with the navbar/bell view.
   SIGNAL_DOM_ID = "notifications-sync-signal"
-
-  included do
-    after_create_commit :broadcast_inbox_signal
-  end
 
   # The NotificationType key of the notifier that produced this notification,
   # or nil for notifications not produced by an ApplicationNotifier.
@@ -44,9 +42,12 @@ module NotificationInbox
     recipient.notifies_via?(key, :in_app)
   end
 
-  private
-
-  def broadcast_inbox_signal
+  # Tells the recipient's own bell to reload, when they surface this
+  # notification in-app. The signal carries a timestamp and nothing of the
+  # notification itself.
+  #
+  # @return [void]
+  def signal_bell
     return unless surfaced_in_app?
 
     Live::NotificationsChannel.broadcast_replace(
