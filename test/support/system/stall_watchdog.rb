@@ -16,6 +16,10 @@ class StallWatchdog
   # Stops counting while the machine sleeps; macOS's CLOCK_MONOTONIC does not.
   AWAKE_CLOCK = defined?(Process::CLOCK_UPTIME_RAW) ? Process::CLOCK_UPTIME_RAW : Process::CLOCK_MONOTONIC
 
+  # How long the report may take to write before the run ends without it, so a
+  # stderr nobody reads can't hold the stall it reports.
+  WRITE_SECONDS = 5
+
   # The process that loads the tests, before Rails forks any parallel worker.
   RUN_PID = Process.pid
 
@@ -42,7 +46,8 @@ class StallWatchdog
 
     # @return [void]
     def before_setup
-      @stall_watchdog = StallWatchdog.new("#{self.class.name}##{name}").start
+      @stall_watchdog = StallWatchdog.new("#{self.class.name}##{name}")
+      @stall_watchdog.start
       super
     end
   end
@@ -50,11 +55,13 @@ class StallWatchdog
   # @param name [String] the test's name, for the report
   # @param limit [Numeric] seconds before the watchdog ends the run
   # @param out [IO] where the report goes
+  # @param write_seconds [Numeric] the most the report may take to write
   # @param exit [#call] ends the run
-  def initialize(name, limit: LIMIT, out: $stderr, exit: -> { StallWatchdog.end_run })
+  def initialize(name, limit: LIMIT, out: $stderr, write_seconds: WRITE_SECONDS, exit: -> { StallWatchdog.end_run })
     @name = name
     @limit = limit
     @out = out
+    @write_seconds = write_seconds
     @exit = exit
     @lock = Mutex.new
     @done = Thread::Queue.new
@@ -99,17 +106,18 @@ class StallWatchdog
   def awake_seconds = Process.clock_gettime(AWAKE_CLOCK)
 
   def end_run
-    @lock.synchronize do
-      next if @stopped
+    @lock.synchronize { @ending = !@stopped }
+    return unless @ending
 
-      begin
+    begin
+      Thread.new do
         @out.puts(report)
         @out.flush
       rescue StandardError
         nil
-      ensure
-        @exit.call
-      end
+      end.join(@write_seconds)
+    ensure
+      @exit.call
     end
   end
 end

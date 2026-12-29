@@ -24,6 +24,13 @@ class StallWatchdogTest < ActiveSupport::TestCase
     assert @exits.pop(timeout: 2)
   end
 
+  should "end the run when the report can't be written in time" do
+    out = Class.new(StringIO) { def puts(*) = sleep }.new
+    watchdog("SomeSystemTest#test_stuck", limit: 0.05, out:, write_seconds: 0.1).start
+
+    assert @exits.pop(timeout: 2)
+  end
+
   should "stay silent for a test that finishes inside the limit" do
     out = StringIO.new
     watchdog("SomeSystemTest#test_fast", limit: 0.2, out:).start.stop
