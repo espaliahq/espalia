@@ -128,7 +128,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.test_shards || vars.CI_TEST_SHARDS || '[1, 2, 3, 4]') }}
+        shard: ${{ fromJSON(inputs.test_shards || vars.CI_TEST_SHARDS || '[1, 2, 3]') }}
 
     services:
       postgres:
@@ -303,7 +303,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.system_shards || vars.CI_SYSTEM_TEST_SHARDS || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+        shard: ${{ fromJSON(inputs.system_shards || vars.CI_SYSTEM_TEST_SHARDS || '[1, 2, 3, 4]') }}
 
     services:
       postgres:
@@ -331,7 +331,7 @@ jobs:
         env:
           RAILS_ENV: test
           DB_HOST: localhost
-          SYSTEM_TEST_WORKERS: ${{ inputs.system_workers || vars.CI_SYSTEM_TEST_SHARD_WORKERS || '1' }}
+          SYSTEM_TEST_WORKERS: ${{ inputs.system_workers || vars.CI_SYSTEM_TEST_SHARD_WORKERS || '2' }}
           TEST_SHARD: ${{ strategy.job-index }}/${{ strategy.job-total }}
           # Records every write, for the next step to check (docs/architecture/direct-writes.md).
           WRITE_CATALOGUE: "1"
