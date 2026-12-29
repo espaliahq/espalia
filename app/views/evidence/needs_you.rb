@@ -73,7 +73,13 @@ class Views::Evidence::NeedsYou < Views::Base
         about = item.person_id == @viewer_id ? "about you" : "about #{first_name(@needs[:people][item.person_id])}"
         removed = item.author&.forgotten?
         span(class: "block text-sm font-medium text-default") do
-          removed ? "Place feedback #{about}" : "Place #{first_name(item.author)}'s feedback #{about}"
+          if item.author_id == @viewer_id
+            "Place your own feedback"
+          elsif removed
+            "Place feedback #{about}"
+          else
+            "Place #{first_name(item.author)}'s feedback #{about}"
+          end
         end
         span(class: "block text-xs text-muted") do
           parts = [ *(Person::FORMER_MEMBER if removed), "Given #{time_ago_in_words(item.recorded_at)} ago" ]
