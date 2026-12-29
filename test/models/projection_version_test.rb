@@ -708,30 +708,35 @@ class ProjectionVersionCommitTest < ActiveSupport::TestCase
     should "make the held-back release even when an interrupt lands as the last hold ends" do
       pool = ActiveRecord::Base.connection_pool
       armed = Queue.new
+      never_signalled = Queue.new
       connection = nil
-      thread = Thread.new do
-        ProjectionVersion.holding do
-          connection = ActiveRecord::Base.connection
-          pool.release_connection
-          locks = ProjectionVersion.send(:session_locks, connection)
-          gate = locks.mutex
-          locks.mutex = Object.new.tap do |slow|
-            slow.define_singleton_method(:synchronize) do |&block|
-              armed << true
-              sleep 0.2
-              gate.synchronize(&block)
-            end
-          end
-        end
-      rescue Interrupt
-        connection
-      end
+      interrupted = false
+      thread = nil
       # The reaper leases idle connections to itself and checks in those of dead threads, so either
       # would hide or fake the release this asserts; keep it out until the assertion has run.
       pool.reaper_lock do
+        thread = Thread.new do
+          ProjectionVersion.holding do
+            connection = ActiveRecord::Base.connection
+            pool.release_connection
+            locks = ProjectionVersion.send(:session_locks, connection)
+            gate = locks.mutex
+            locks.mutex = Object.new.tap do |slow|
+              slow.define_singleton_method(:synchronize) do |&block|
+                armed << true
+                never_signalled.pop(timeout: 5)
+                gate.synchronize(&block)
+              end
+            end
+          end
+        rescue Interrupt
+          interrupted = true
+        end
         armed.pop
         thread.raise(Interrupt)
         thread.join
+
+        assert interrupted, "the hold ended before the interrupt landed, so nothing tested the release under one"
 
         locks = ProjectionVersion.send(:session_locks, connection)
         assert_not connection.in_use?,
