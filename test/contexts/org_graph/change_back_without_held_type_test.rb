@@ -159,6 +159,30 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     end
   end
 
+  context "with a unit of the held type retired before its parent" do
+    setup do
+      @basket = SecureRandom.uuid_v7
+      declare_structure(@checkout, @group, also: team_level)
+      declare_structure(@hub, SecureRandom.uuid_v7, name: "Band")
+      as_tenant do
+        @system.create_unit(@basket, "Basket", level_id: @group, parent_id: @checkout, effective_on: @start)
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "earlier").retire_unit(@basket, effective_on: @retired_on - 3)
+        OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply").retire_unit(@checkout, effective_on: @retired_on)
+        @admin.add_level(@group, "Group", effective_on: @retired_on + 1, structure_unit_id: @hub)
+        @admin.remove_level(@group, effective_on: @today, structure_unit_id: @hub)
+        OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply", held_kinds: { @group => :new_id })
+      end
+    end
+
+    should "bring it back later, under the new id from the day that id began" do
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("earlier") }
+
+      renamed = as_tenant { OrgTaxonomyLevel.find_by!(structure_unit_id: @checkout, name: "Group").id }
+      assert_equal renamed, as_tenant { OrgUnit.find(@basket).level_id }
+      assert_equal [ [ @start, @retired_on, @group ], [ @retired_on, nil, renamed ] ], basket_kinds
+    end
+  end
+
   context "from the unit's activity, with a unit of the held type retired in the same change" do
     setup do
       @people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)

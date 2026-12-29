@@ -115,6 +115,7 @@ class OrgGraph::StructureAggregate
     @structure_changed_on = {}
     @withdrawals = {}
     @renamed_level_ids = {}
+    @renamed_on = {}
     @kind_events = []
     @changes = {}
     @changed_back = {}
@@ -913,6 +914,7 @@ class OrgGraph::StructureAggregate
     levels, renamed = withdrawn_levels!(unit, levels, withdrawal_id, held_kinds:, returning:) if withdrawal_id
 
     level_id = returning_kind(unit)
+    retyped_on = [ on, @renamed_on.fetch(level_id, on) ].max
     ensure_placeable!(unit.provider, level_id, unit.parent_id, on:, unit_id: unit.unit_id,
                                      returning_as: (level_id unless level_id == unit.level_id))
     apply(OrgGraph::Events::UnitReinstated.new(data: {
@@ -921,7 +923,7 @@ class OrgGraph::StructureAggregate
             superseded_cap_ids.any? ? { superseded_cap_ids: } : {})))
     unless level_id == unit.level_id
       apply(OrgGraph::Events::UnitKindChanged.new(data: {
-        unit_id: unit.unit_id, level_id:, previous_level_id: unit.level_id, provider: unit.provider, effective_on: on,
+        unit_id: unit.unit_id, level_id:, previous_level_id: unit.level_id, provider: unit.provider, effective_on: retyped_on,
         kind_changed_by_id: reinstated_by_id
       }))
     end
@@ -1034,7 +1036,10 @@ class OrgGraph::StructureAggregate
     levels = event.data[:levels].map { |level| level.to_h.symbolize_keys }
     if (structure_unit_id = event.data[:structure_unit_id])
       define_declared_structure(structure_unit_id, levels, event.data[:effective_on])
-      (@renamed_level_ids[structure_unit_id] ||= {}).merge!(event.data[:renamed_level_ids].to_h) if event.data[:renamed_level_ids]
+      if event.data[:renamed_level_ids]
+        (@renamed_level_ids[structure_unit_id] ||= {}).merge!(event.data[:renamed_level_ids].to_h)
+        event.data[:renamed_level_ids].to_h.each_value { @renamed_on[it] = iso_date(event.data[:effective_on]) }
+      end
       @withdrawals[event.event_id] = { unit_id: structure_unit_id, on: event.data[:effective_on].to_s } if levels.empty?
     else
       define_top_structure(levels, event)
@@ -2963,14 +2968,15 @@ class OrgGraph::StructureAggregate
 
   # Each day reads the kinds the unit and its parent held then, so a back-dated
   # move answers to a type either has since changed. A unit `returning_as` a
-  # type takes it from the day it returns.
+  # type given a new id takes it from the day it returns, or from the day
+  # that id began if the unit returns earlier.
   def ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id: nil, returning_as: nil)
     later = [ *rule_days, *kind_change_days(unit_id, parent_id) ]
             .select { it > on && (until_on.nil? || it < until_on) }
     days = [ on, *later ].uniq.sort
     ensure_ruled_from_above!(structure_unit_id, days, until_on:)
     days.each do |day|
-      level_id = returning_as || kind_on(unit_id, day) if unit_id
+      level_id = returning_as && day >= @renamed_on.fetch(returning_as, day) ? returning_as : kind_on(unit_id, day) if unit_id
       seated = parent_id && !(parent_id == structure_unit_id && declared_on?(parent_id, day))
       parent_level_id = seated ? kind_on(parent_id, day) : nil
       rules = dated_rules(structure_unit_id, day)
