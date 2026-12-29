@@ -239,6 +239,33 @@ class EvidenceModalControllerTest < ActionDispatch::IntegrationTest
       assert_match "Author, their managers or their delegates and workspace admins can read it.", response.body
     end
 
+    {
+      "responded" => "It has already been answered.", "declined" => "It was declined.",
+      "cancelled" => "It was cancelled.", "closed" => "It was closed."
+    }.each do |status, reason|
+      should "refuse a #{status} request before any text can be typed" do
+        request_id = make_request!(requested_by: @author, requestee: @manager)
+        ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.find(request_id).update_columns(status: status) }
+        sign_in @manager_user
+        get evidence_modal_path(mode: "respond", request_id: request_id, return_to: "hub")
+        assert_response :success
+        assert_select "turbo-frame#evidence-modal [data-testid='evidence-modal-refusal']", text: /#{Regexp.escape(reason)}/
+        assert_select "form", count: 0
+        assert_select "textarea", count: 0
+      end
+    end
+
+    should "give someone other than the requestee the policy's refusal, not the request's status" do
+      request_id = make_request!(requested_by: @author, requestee: @manager)
+      ActsAsTenant.with_tenant(@tenant) { EvidenceRequest.find(request_id).update_columns(status: "cancelled") }
+      sign_in @author_user
+      get evidence_modal_path(mode: "respond", request_id: request_id, return_to: "hub")
+      assert_redirected_to root_path
+      assert_equal "You are not authorized to perform this action.", flash[:alert]
+      assert_no_match(/It was cancelled/, response.body)
+      assert_select "[data-testid='evidence-modal-refusal']", count: 0
+    end
+
     should "not disclose visibility when the requestee is the assessee" do
       request_id = make_request!(requested_by: @manager, requestee: @author)
       sign_in @author_user

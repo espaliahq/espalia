@@ -110,6 +110,8 @@ class EvidenceModalController < ApplicationController
 
   def render_respond
     request = find_authorized(EvidenceRequest, params.expect(:request_id), :respond?, policy_class: EvidenceRequestPolicy)
+    return render Views::Evidence::ModalRefusal.new(request: request), layout: false unless request.pending?
+
     render_modal(
       mode: :respond, assignment: assignment_for(request), request: request, content_editable: true,
       seed_cell: { capability_stable_id: request.capability_stable_id, level_ordinal: request.level_ordinal }
