@@ -172,6 +172,22 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       assert_empty result[:errors]
     end
 
+    should "keep no proposal for a unit whose new parent reading could not be stored" do
+      proposing_platform
+      failed = false
+      failing_once = lambda do |**options, &write|
+        raise ActiveRecord::Deadlocked, "deadlock detected" if options[:skipped_as] == :mirror_rows && !failed && (failed = true)
+
+        write.call
+      end
+
+      result = mirror_with({ @staff[0] => { division: "d3", team: "t1" } }, writing: failing_once)
+
+      assert_equal [ "deadlock detected" ], result[:errors].map { it[:error] }
+      assert_not HrisUnitParentProposal.exists?
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
     should "keep the one proposal another run stored after a save forgot this run's" do
       proposing_platform
       theirs = nil

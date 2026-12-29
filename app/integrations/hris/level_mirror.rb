@@ -199,6 +199,7 @@ class Hris::LevelMirror
     reparent(unit, placed)
     @result[:units_in_structures] << in_structure if in_structure
   rescue => e
+    @read_parents.delete(unit.id)
     report(e, unit_id: unit.id)
     @result[:errors] << { unit: ref, error: e.message }
   end
