@@ -267,14 +267,16 @@ class PersonDevelopment::Projections::EvidenceCollection
   # unplaced has none, and one a publish stranded still names the retired cell,
   # which stays on its removed link as history. Every reader anchored on the
   # origin columns (the feed, the hub, the reporting joins) then sees the cell
-  # the item now lives in. It also moves the item's `updated_at`: the exchange
+  # the item now lives in. The author chose neither cell, so the item is marked
+  # `recorded_unplaced` and the feed says it was placed later; the person who
+  # placed it shows on the link entry. It also moves the item's `updated_at`: the exchange
   # feed pages on it and the record's `source_url` names this cell.
   # Deterministic on replay: the first EvidenceLinkAdded while no link is
   # active always wins.
   def adopt_origin(event)
     EvidenceItem.where(id: event.data[:evidence_id])
       .update_all(capability_stable_id: event.data[:capability_stable_id], level_ordinal: event.data[:level_ordinal],
-                  updated_at: Time.current)
+                  recorded_unplaced: true, updated_at: Time.current)
   end
 
   def handle_link_revalenced(event)

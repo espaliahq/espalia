@@ -520,6 +520,7 @@ class PersonDevelopment::Projections::EvidenceCollectionTest < ActiveSupport::Te
         item = EvidenceItem.find(@ev_id)
         assert_not item.stranded?
         assert_equal [ @to_stable_id, 2 ], [ item.capability_stable_id, item.level_ordinal ], "the new cell becomes the origin"
+        assert item.recorded_unplaced, "its author never chose the new cell, so the feed says it was placed later"
         assert_equal [ [ @to_stable_id, 2 ] ], EvidenceLink.active.where(evidence_id: @ev_id).pluck(:capability_stable_id, :level_ordinal)
         assert_equal [ [ @from_stable_id, 3, "framework_migration_archived" ] ],
           item.evidence_links.archived_by_publish.pluck(:capability_stable_id, :level_ordinal, :removal_reason),

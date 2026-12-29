@@ -16,7 +16,8 @@
 # scope); until then it appears on the hub, never in a cell. The first
 # placement becomes the origin, so a placed-later item reads like any other;
 # `recorded_unplaced` keeps the fact that someone else chose the cell, for
-# the feed to say so.
+# the feed to say so. Feedback a publish stranded and someone placed again is
+# marked the same way, though its author did pick its first cell.
 #
 # Materialised from PersonDevelopment evidence events
 # ({EvidenceRecorded}, {EvidenceUpdated}, {EvidenceWithdrawn}, and the
