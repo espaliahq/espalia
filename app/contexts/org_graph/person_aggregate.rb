@@ -949,7 +949,7 @@ class OrgGraph::PersonAggregate
            .sort_by(&:first).to_h
   end
 
-  def lifts?(unit_id, period, cap) = !forgotten? && (lift_target(unit_id, period, cap) > cap[:on] || cancelled_end_on(unit_id, period, cap).present?)
+  def lifts?(unit_id, period, cap) = !forgotten? && (lift_target(unit_id, period, cap) > cap[:on] || cancelled_end_lifted?(unit_id, cap))
 
   def lift_target(unit_id, period, cap)
     periods = @periods.fetch(unit_id, [])
@@ -959,7 +959,7 @@ class OrgGraph::PersonAggregate
     bounds = [ cap[:uncapped_on] ]
     bounds << [ @left_on.to_s, @leaving_ends.dig(unit_id, :last_change) ].max if owned
     bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on] && !(owned && @left_on.to_s > returned_on.iso8601)
-    bounds << cancelled_end_on(unit_id, period, cap) if cancelled_end_on(unit_id, period, cap)
+    bounds << @left_on.to_s if left? && cancelled_end_lifted?(unit_id, cap)
     bounds << next_entry.to_s if next_entry
     bounds.min
   end
@@ -967,16 +967,10 @@ class OrgGraph::PersonAggregate
   def day_before(on) = (Date.iso8601(on.to_s) - 1).iso8601
 
   # A withdrawn return that cancelled its leaving gives back that leaving's
-  # end, which never took effect, so the leaving that withdrew it holds it,
-  # no earlier than the membership's last change, as {#move_leaving_ends} holds a correction.
-  def cancelled_end_on(unit_id, period, cap)
-    return unless left? && @periods.fetch(unit_id, []).last && period_key(@periods[unit_id].last) == period
-
-    _, cleared, = @withdrawn.find { |pair, cleared, _| before_its_leaving?(pair) && cleared[:ends].key?(unit_id) && cleared[:capped]&.key?(cap[:cap_id]) }
-    cleared && cancelled_end_from(cleared[:ends][unit_id])
+  # end, which never took effect, so the leaving that withdrew it holds it.
+  def cancelled_end_lifted?(unit_id, cap)
+    @withdrawn.any? { |pair, cleared, _| before_its_leaving?(pair) && cleared[:ends].key?(unit_id) && cleared[:capped]&.key?(cap[:cap_id]) }
   end
-
-  def cancelled_end_from(held) = [ @left_on.to_s, held[:last_change].to_s ].max
 
   def own_leaving_ends
     leaving_ends.select { |unit_id, _ends| @leaving_ids.include?(@leaving_ends.dig(unit_id, :caused_by)) && @held_ends.exclude?(unit_id) }
@@ -1017,7 +1011,7 @@ class OrgGraph::PersonAggregate
     earlier = lifted && lifted[:entered_by] != @periods.fetch(unit_id, []).last&.fetch(:entered_by, nil)
     [ *@returns.zip(@return_ends), *@withdrawn ].each do |pair, cleared, restored|
       held = cleared[:ends][unit_id]
-      as_cleared = earlier || (held && [ cleared_end_on(pair, held), (cancelled_end_from(held) if restored && before_its_leaving?(pair)) ].include?(lifted_on))
+      as_cleared = earlier || (held && [ cleared_end_on(pair, held), (@left_on.to_s if restored && before_its_leaving?(pair)) ].include?(lifted_on))
       next if as_cleared && !cleared[:capped]&.key?(cap_id)
 
       next cleared[:touched] << unit_id unless as_cleared

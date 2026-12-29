@@ -109,17 +109,6 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     assert_equal [ day(-25), day(-25).iso8601 ], [ person.left_on, ends[@unit] ]
   end
 
-  should "keep a change-back's end for a cancelled leaving on or after the membership it ends" do
-    start_sequence
-    in_tenant do
-      OrgGraph::CommandHandler.new(actor: SYSTEM).set_membership(@person.id, @unit, provider: "espalia", effective_on: day(-20).iso8601, allocation: 0.5)
-      append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601)
-    end
-    [ [ :sync_return, 0 ], [ :retire, 0 ], [ :leave, -30 ], [ :change_back, nil ] ].each { assert attempt(it), it.inspect }
-
-    assert_operator ends[@unit], :>=, day(-20).iso8601
-  end
-
   should "hold a sync's backdated leaving to the return the sync recorded, their only one, so it withdraws nothing" do
     start_sequence
     in_tenant { append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601) }
