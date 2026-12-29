@@ -35,6 +35,43 @@ class PersonDevelopment::EvidenceRequestsTest < ActiveSupport::TestCase
     request_id
   end
 
+  context "the assessment sync ping" do
+    should "go out once for a response, which stores two events (#638)" do
+      id = request!
+      pings = []
+      Live::AssessmentChannel.stub(:broadcast_replace, ->(*names, **) { pings << names }) do
+        @handler.record_evidence_for_request(@assessee.id, @framework_id, id, SecureRandom.uuid_v7,
+          responded_by_id: @requestee.id, capability_stable_id: @cap, level_ordinal: 3, source: "peer",
+          evidence_type: "peer_feedback", content: "Shipped it", author_id: @requestee.id, valence: "demonstrated")
+      end
+
+      assert_equal [ [ @tenant.id, @framework_id, @assessee.id ] ], pings
+    end
+
+    should "not go out for a response the aggregate refuses" do
+      id = request!
+      respond = lambda do
+        @handler.record_evidence_for_request(@assessee.id, @framework_id, id, SecureRandom.uuid_v7,
+          responded_by_id: @requestee.id, capability_stable_id: @cap, level_ordinal: 3, source: "peer",
+          evidence_type: "peer_feedback", content: "Shipped it", author_id: @requestee.id, valence: "demonstrated")
+      end
+      respond.call
+      pings = []
+      Live::AssessmentChannel.stub(:broadcast_replace, ->(*names, **) { pings << names }) do
+        assert_raises(PersonDevelopment::Aggregate::CommandError) { respond.call }
+      end
+
+      assert_empty pings
+    end
+
+    should "go out once for a write that stores one event" do
+      pings = []
+      Live::AssessmentChannel.stub(:broadcast_replace, ->(*names, **) { pings << names }) { request! }
+
+      assert_equal [ [ @tenant.id, @framework_id, @assessee.id ] ], pings
+    end
+  end
+
   context "request_evidence" do
     should "project a pending request anchored to the cell" do
       id = request!

@@ -41,9 +41,11 @@ class PersonDevelopment::Repository
     raise ArgumentError, "No tenant context available" unless tenant
 
     store = lambda do
-      ProjectionVersion.writing_stream(stream, what: "This assessment") do
-        @event_store.with_metadata(tenant_id: tenant.id, person_id: person_id, framework_id: framework_id) do
-          @repository.with_aggregate(PersonDevelopment::Aggregate.new, stream, &block)
+      Live::AssessmentChannel.coalescing do
+        ProjectionVersion.writing_stream(stream, what: "This assessment") do
+          @event_store.with_metadata(tenant_id: tenant.id, person_id: person_id, framework_id: framework_id) do
+            @repository.with_aggregate(PersonDevelopment::Aggregate.new, stream, &block)
+          end
         end
       end
     end

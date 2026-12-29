@@ -14,9 +14,34 @@ class Live::AssessmentChannel < Live::TenantChannel
   def self.broadcast_sync(event)
     return if Projections::Replayer.replay_mode?
 
+    names = event.metadata.values_at(:tenant_id, :framework_id, :person_id)
+    pending = ActiveSupport::IsolatedExecutionState[:assessment_sync_pending]
+    pending ? pending << names : schedule_sync(names)
+  end
+
+  # Sends one signal per assessment for everything the block writes, however
+  # many events it stores. The signals are scheduled even when the block
+  # raises: a transaction that rolls back drops them, and a write outside one
+  # has already stored its events.
+  #
+  # @yield the write
+  # @return [Object] the block's value
+  def self.coalescing
+    return yield if ActiveSupport::IsolatedExecutionState[:assessment_sync_pending]
+
+    pending = ActiveSupport::IsolatedExecutionState[:assessment_sync_pending] = Set.new
+    yield
+  ensure
+    if pending
+      ActiveSupport::IsolatedExecutionState[:assessment_sync_pending] = nil
+      pending.each { schedule_sync(it) }
+    end
+  end
+
+  def self.schedule_sync(names)
     ActiveRecord.after_all_transactions_commit do
       broadcast_replace(
-        event.metadata[:tenant_id], event.metadata[:framework_id], event.metadata[:person_id],
+        *names,
         target: SIGNAL_ID,
         html: %(<div id="#{SIGNAL_ID}" class="hidden" data-assessment-sync-target="signal" ) +
               %(data-updated-at="#{Time.current.to_f}"></div>)
@@ -27,6 +52,8 @@ class Live::AssessmentChannel < Live::TenantChannel
       Rails.logger.warn("[#{name}] Broadcast failed: #{e.class}")
     end
   end
+
+  private_class_method :schedule_sync
 
   private
 
