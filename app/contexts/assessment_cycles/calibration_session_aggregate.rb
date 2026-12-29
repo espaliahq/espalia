@@ -213,7 +213,7 @@ class AssessmentCycles::CalibrationSessionAggregate
     ensure_started!
     cell = [ capability_stable_id, level_ordinal, illustration_id ]
     if @flagged_cells.include?(cell)
-      raise(illustration_id ? "Example already flagged in this session" : "Cell already flagged in this session")
+      raise DomainRefusal, (illustration_id ? "Example already flagged in this session" : "Cell already flagged in this session")
     end
 
     apply(AssessmentCycles::Events::CalibrationExpectationFlagged.new(data: {

@@ -6,7 +6,8 @@ require "test_helper"
 # reaches an MCP client as -32602. A bare `raise "..."` would reach it as an
 # internal error.
 class DomainRefusalTest < ActiveSupport::TestCase
-  BARE_RAISE = /\b(?:raise|fail)\b\s*\(?\s*["']/
+  # A quoted message, or one picked in place, such as raise(flag ? "a" : "b").
+  BARE_RAISE = /\b(?:raise|fail)\b\s*(?:\(?\s*["']|\(\s*[a-z_][^"']*["'])/
 
   # Not converted yet: two changes are editing its aggregate.
   NOT_YET = %r{\Aapp/contexts/org_graph/}
