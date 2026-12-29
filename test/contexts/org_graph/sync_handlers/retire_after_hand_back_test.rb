@@ -54,13 +54,29 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
 
     ended, set = person_events.last(2)
     assert_kind_of OrgGraph::Events::MembershipEnded, ended
-    assert_equal [ @payments, "hibob", "2026-06-30" ], ended.data.values_at(:unit_id, :provider, :effective_on)
+    assert_equal [ @payments, "hibob", "2026-06-29" ], ended.data.values_at(:unit_id, :provider, :effective_on)
     assert_kind_of OrgGraph::Events::MembershipSet, set
     assert_equal [ @billing, "espalia", 0.5, "Tech lead", "2026-06-30" ],
                  set.data.values_at(:unit_id, :provider, :allocation, :role, :effective_on)
     as_tenant do
       assert_equal [ [ @billing, Date.new(2026, 6, 30) ] ], OrgMembership.where(person_id: @ada.id).pluck(:unit_id, :member_since)
+      periods = OrgFactPeriod.current.where(subject_id: @ada.id, fact: "membership").where.not(value: nil).order(:effective_from)
+      assert_equal [ [ @payments, Date.new(2026, 2, 1), Date.new(2026, 6, 30) ], [ @billing, Date.new(2026, 6, 30), nil ] ],
+                   periods.pluck(:key, :effective_from, :effective_to)
     end
+  end
+
+  should "end on the move's own day a membership that last changed then, and place them from the day after" do
+    hand_back_with_held_membership do
+      @people.set_membership(@ada.id, @payments, provider: "hibob", allocation: 0.8, role: "Tech lead", effective_on: "2026-06-30")
+    end
+    as_tenant do
+      @admin.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ @billing ],
+                                                     effective_on: "2026-06-30", retire_predecessors: true)
+    end
+
+    ended, set = person_events.last(2)
+    assert_equal [ "2026-06-30", "2026-07-01", 0.8 ], [ ended.data[:effective_on], set.data[:effective_on], set.data[:allocation] ]
   end
 
   should "keep a person's own place in the successor, ending only the HRIS's membership" do
