@@ -2,8 +2,9 @@
 
 require "test_helper"
 
-# How the level mirror batches a large unit's people. Each batch commits
-# for real, so the test runs outside a transaction of its own.
+# How the level mirror groups a unit's writes: a large unit's people in
+# batches, and an unchanged unit in no group at all. Each group commits for
+# real, so the test runs outside a transaction of its own.
 class Hris::LevelMirrorBatchTest < ActiveSupport::TestCase
   include TwoConnectionRace
 
@@ -73,12 +74,40 @@ class Hris::LevelMirrorBatchTest < ActiveSupport::TestCase
     assert_equal (@staff.first(20) + @staff.last(5)).map(&:id).sort, held.sort
   end
 
+  should "take no structure lock for a unit with nothing to write, and take it to rename one" do
+    @staff = @staff.first(2)
+    mirror
+
+    with_structure_held do
+      assert_empty mirror[:errors]
+      assert_match(/lock timeout/, mirror(name: "Ledger")[:errors].sole[:error])
+    end
+  end
+
   private
 
-  def mirror
+  # Another connection holds the structure lock exclusively, and the mirror
+  # waits at most a second for it.
+  def with_structure_held
+    held, release = Queue.new, Queue.new
+    holder = in_thread do
+      OrgGraph::Repository.new.lock_structure
+      held << true
+      release.pop(timeout: 15)
+    end
+    held.pop(timeout: 15) or flunk("the structure was never held: #{holder.join(1)&.value.inspect}")
+    ActiveRecord::Base.connection.execute("SET lock_timeout = '1s'")
+    yield
+  ensure
+    ActiveRecord::Base.connection.execute("RESET lock_timeout")
+    release << true
+    holder&.join(15)
+  end
+
+  def mirror(name: "Payments")
     Thread.current.thread_variable_set(:watch_people, @watch)
     ActsAsTenant.with_tenant(@tenant) do
-      catalogue = [ Hris::Field.new(id: "work.department", name: "Department", kind: :list, values: [ Hris::Field::Value.new(id: "t1", name: "Payments") ]) ]
+      catalogue = [ Hris::Field.new(id: "work.department", name: "Department", kind: :list, values: [ Hris::Field::Value.new(id: "t1", name:) ]) ]
       readings = @staff.to_h { [ it, Reading.new({ "work.department" => Hris::FieldValue.new(state: :value, id: "t1", label: "t1") }) ] }
       adapter = Hris::Hibob::Adapter.new(@tenant)
       result = { errors: [], split_units: [], units_in_structures: [], org_graph_events: 0 }

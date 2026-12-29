@@ -156,12 +156,16 @@ class Hris::LevelMirror
 
     level_plan.held.each do |key, values|
       ref = reference(level_plan, key)
-      held_before = units.key?(ref)
-      in_group(unit_id: units[ref]&.id, level_id: level_plan.level.id, listed_as: { unit: ref }, undo: -> { units.delete(ref) unless held_before }) do
-        name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
-        parent = parent_reading(level_plan, key)
+      name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
+      parent = parent_reading(level_plan, key)
+      if (unit = units[ref]) && !commands?(level_plan, unit, name, parent)
+        mirror_rows(unit, ref, parent)
+        next
+      end
 
-        if (unit = units[ref])
+      held_before = units.key?(ref)
+      in_group(unit_id: unit&.id, level_id: level_plan.level.id, listed_as: { unit: ref }, undo: -> { units.delete(ref) unless held_before }) do
+        if unit
           rename(unit, name) if level_plan.field.list?
           placed, in_structure = outside_structures(unit.id, unit.name, parent)
           reparent(unit, placed)
@@ -180,6 +184,23 @@ class Hris::LevelMirror
       end
     end
     rename_unheld(level_plan, units) if level_plan.field.list?
+  end
+
+  # A unit that is neither renamed nor moved writes no Org Graph event, so it
+  # needs no moment and no group: only its parent reading, if any, is written.
+  # It is decided from the same reads the group decides on.
+  def commands?(level_plan, unit, name, parent)
+    placed, = outside_structures(unit.id, unit.name, parent)
+    (level_plan.field.list? && unit.name != name) || (placed.is_a?(String) && placed != unit.parent_id && @proposals[unit.id]&.parent_id == placed)
+  end
+
+  def mirror_rows(unit, ref, parent)
+    placed, in_structure = outside_structures(unit.id, unit.name, parent)
+    reparent(unit, placed)
+    @result[:units_in_structures] << in_structure if in_structure
+  rescue => e
+    report(e, unit_id: unit.id)
+    @result[:errors] << { unit: ref, error: e.message }
   end
 
   # A list item can be renamed while nobody holds it; its unit stays, so it
@@ -282,9 +303,10 @@ class Hris::LevelMirror
   end
 
   # A save of another account or a level's handback can delete the loaded
-  # proposal mid-run. The group holds the structure lock, so a handback is
-  # wholly before this or wholly after.
+  # proposal mid-run. The structure lock, shared here and exclusive in a
+  # group, keeps a handback wholly before this or wholly after.
   def store_reading(unit, proposal, parent)
+    OrgGraph::Repository.new.lock_structure(shared: true)
     reading = { parent_id: parent, first_seen_on: @today, updated_at: Time.current }
     return if proposal && HrisUnitParentProposal.where(id: proposal.id).update_all(reading) == 1
     return unless OrgTaxonomyLevel.exists?(id: unit.level_id, provider: @provider, provider_field: @plans.fetch(unit.level_id).level.provider_field)
