@@ -50,17 +50,17 @@ class HrisLeavingsConfirmationSystemTest < ApplicationSystemTestCase
         assert_no_sideways_overflow
       end
 
-      should "say a new API token voids the confirmation, then void it and clear the hold on save" do
+      should "say another service user voids the confirmation, then void it and clear the hold on save" do
         ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.confirm!(HrisSyncIssue.leavings_held, user_id: @admin_user.id) }
 
         visit tenant_integration_path("hris")
         within("#connection-voids-confirmation") do
-          assert_text "The held leavings are confirmed for the next sync. Saving another provider, service user id or " \
-                      "API token voids that confirmation, and you confirm again after the next sync."
+          assert_text "The held leavings are confirmed for the next sync. Saving another provider or service user id " \
+                      "voids that confirmation, and you confirm again after the next sync. A new API token keeps it."
         end
         assert_no_sideways_overflow
 
-        fill_in "API token", with: "tok-new"
+        fill_in "Service user id", with: "svc-new"
         click_button_with_js_fallback "Save connection", expect_text: "HRIS connection saved."
         assert_no_selector "#leavings-held"
         assert_no_selector "#connection-voids-confirmation"

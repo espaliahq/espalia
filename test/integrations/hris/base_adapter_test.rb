@@ -534,7 +534,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
       10.times { |i| create(:person, tenant: @tenant, hris_source: "hibob", external_id: "syn-#{i}", status: "active") }
     end
     stale = AbsenceOnlyAdapter.new(@tenant)
-    @tenant.update_hris!(api_token: "another-token")
+    @tenant.update_hris!(service_user_id: "another-service-user")
     next_sync
     absent(%w[syn-0 syn-1 syn-2 syn-3])
     confirmation, = ActsAsTenant.with_tenant(@tenant) { HrisLeavingsConfirmation.confirm!(held_issue, user_id: create(:user).id) }
@@ -588,7 +588,7 @@ class Hris::BaseAdapterTest < ActiveSupport::TestCase
         @adapter.stub(:org_graph_writable?, false) { absent(%w[syn-0 syn-1 syn-2 syn-3 syn-4 syn-5 syn-6 syn-7 syn-8]) && absent(%w[syn-0]) }
       }
     }
-    changes = { "another account" => -> { @tenant.update_hris!(api_token: "another-token") },
+    changes = { "another account" => -> { @tenant.update_hris!(service_user_id: "another-service-user") },
                 "the sync turned off and on" => lambda {
                   @tenant.update_hris!(settings: { sync_enabled: false })
                   @tenant.update_hris!(settings: { sync_enabled: true })
