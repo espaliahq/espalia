@@ -459,7 +459,7 @@ class OrgGraph::ChangeBackHandler
 
     entries.each do |entry|
       next if cap?(entry, retirements)
-      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && touches?(entry, it.unit_id) }
+      if retirements.none? && retired_in_cause.any? { it.cause_id == entry.cause_id && (touches?(entry, it.unit_id) || placed_by?(entry, it)) }
         raise whole_refusal(entry.cause_id, WHOLE_RETIREMENT)
       end
       raise ALREADY if entry.changed_back? && !entry.redone?
@@ -474,7 +474,7 @@ class OrgGraph::ChangeBackHandler
       raise created_with_refusal(entry) if created_kind?(entry) && entries.none? { it.event_id == recorded(entry).data[:created_id] }
       raise STATUS if entry.status? || status_causes.include?(entry.cause_id)
       raise "#{part_name(entry)} can't be changed back" unless withdrawn.include?(entry) || entry.reversible?
-      raise supplied_elsewhere(entry, retirements.any?) unless espalia?(entry)
+      raise supplied_elsewhere(entry, retirements.any?) unless espalia?(entry) || retirement_end_espalia_restores?(entry, retirements)
     end
     passing_over = passed_over(entries, apart_from:)
     replaced = entries.reject { cap?(it, retirements) }.lazy.filter_map { it.next_change(apart_from:, passing_over:) }.first
@@ -604,7 +604,7 @@ class OrgGraph::ChangeBackHandler
     succeeded = retirements.find { it.after.to_h["succession_id"] }
     raise "#{unit_name(unit_for(succeeded.unit_id))} was retired through a succession, so it can't come back" if succeeded
     # Named before any reason a provider's own part would give, which no one in Espalia can act on.
-    supplied = entries.select { !espalia?(it) && !cap?(it, retirements) }
+    supplied = entries.select { !espalia?(it) && !cap?(it, retirements) && !retirement_end_espalia_restores?(it, retirements) }
     raise supplied_elsewhere(supplied.find(&:person_id) || supplied.first, true) if supplied.any?
     raise whole_refusal(retirements.first.cause_id, WHOLE_RETIREMENT) unless apart_from
     retirements.each do |retirement|
@@ -917,6 +917,12 @@ class OrgGraph::ChangeBackHandler
   # A change that can't come back while the unit stays retired.
   def touches?(entry, unit_id) = entry.unit_id == unit_id || entry.before&.dig("parent_id") == unit_id
 
+  # The place a merge gave someone in its successor when their HRIS couldn't
+  # follow is part of the retirement: alone, its change back leaves them in no team.
+  def placed_by?(entry, retirement)
+    entry.event_type == "MembershipSet" && Array(recorded(retirement).data[:successor_ids]).include?(entry.unit_id)
+  end
+
   def alongside(entries, retirements) = entries.reject { |entry| retirements.any? { retired_with?(entry, it) } }
 
   # A part changed back alone, and not redone since, is passed over; one redone is due like any other.
@@ -1161,6 +1167,14 @@ class OrgGraph::ChangeBackHandler
   end
 
   def espalia?(entry) = (entry.provider || ESPALIA) == ESPALIA
+
+  # A retirement ends each membership as its holder, whoever supplies the unit
+  # ([#1246](https://github.com/espaliahq/espalia/issues/1246)). Once Espalia
+  # supplies it the HRIS can't place them again, so Espalia restores the ends
+  # the retirement itself wrote; any other end stays the HRIS's to change.
+  def retirement_end_espalia_restores?(entry, retirements)
+    entry.event_type == "MembershipEnded" && retirements.any? { retired_with?(entry, it) } && unit_for(entry.unit_id)&.provider == ESPALIA
+  end
 
   # A member an HRIS supplies comes back only through it. Anyone who sees the unit's activity reads the refusal,
   # so it names only someone still employed.

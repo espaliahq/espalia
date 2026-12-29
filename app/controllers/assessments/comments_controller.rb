@@ -65,7 +65,7 @@ class Assessments::CommentsController < ApplicationController
     else
       respond_with_thread(attrs[:capability_stable_id], level_ordinal, "Comment posted", focus: comment_id)
     end
-  rescue PersonDevelopment::Aggregate::CommandError => e
+  rescue PersonDevelopment::Aggregate::CommandError, PersonDevelopment::Repository::VersionConflict => e
     comment_error(evidence_id, attrs&.[](:capability_stable_id), level_ordinal,
       "Could not post comment: #{e.message}")
   end
@@ -96,7 +96,7 @@ class Assessments::CommentsController < ApplicationController
     end
   rescue ActiveRecord::RecordNotFound
     head :not_found
-  rescue PersonDevelopment::Aggregate::CommandError => e
+  rescue PersonDevelopment::Aggregate::CommandError, PersonDevelopment::Repository::VersionConflict => e
     redirect_back fallback_location: assessment_path(@assignment),
       alert: "Could not update comment: #{e.message}"
   end
@@ -121,7 +121,7 @@ class Assessments::CommentsController < ApplicationController
     end
   rescue ActiveRecord::RecordNotFound
     head :not_found
-  rescue PersonDevelopment::Aggregate::CommandError => e
+  rescue PersonDevelopment::Aggregate::CommandError, PersonDevelopment::Repository::VersionConflict => e
     redirect_back fallback_location: assessment_path(@assignment),
       alert: "Could not delete comment: #{e.message}"
   end
