@@ -67,13 +67,18 @@ class OrgGraph::MembershipFold
     @events = []
     @applied = {}
     @held = {}
+    @withdrawn = Set.new
   end
 
   # The ended period an end move names, by the first of these it carries:
-  # the event that began the period; the cap it changes back, as the period
-  # that cap moved; or, as end moves written before either, the day it ended.
+  # the cap it changes back, as the period that cap moved; the event that
+  # began the period; or, as end moves written before either, the day it ended.
   # A withdrawal of a withdrawal began a period of its own before the refold,
-  # so an end move naming one that no period carries goes by the day it ended.
+  # always the latest, and now brings back the change it restores. So an end
+  # move naming one that no period carries moves the period of that change
+  # if it ends on the day the move gives, or else, unless the withdrawal it
+  # names is itself withdrawn, the latest that does. An end move naming nothing
+  # moves the first ending on that day, as the fold that wrote it did.
   #
   # @param event [RubyEventStore::Event] a MembershipEndMoved
   # @return [Hash, nil]
@@ -82,22 +87,27 @@ class OrgGraph::MembershipFold
 
     data = event.data
     unit_periods = @periods.fetch(data[:unit_id], [])
+    ending = unit_periods.select { it[:last] == data[:was_on].to_s } if data[:was_on].present?
     entered_by = period_name(event)
     if entered_by
       period = unit_periods.find { it[:entered_by] == entered_by }
       return period if period || !brought_back_by?(entered_by)
+
+      restored = brought_back(entered_by)
+      return ending&.find { it[:entered_by] == restored } || (ending&.last unless @withdrawn.include?(entered_by))
     end
 
-    unit_periods.find { it[:last] == data[:was_on].to_s } if data[:was_on].present?
+    ending&.first
   end
 
   # The id of the event that began the period an end move names, when it
-  # names one by that or by the cap it changes back.
+  # names one: the period the cap it changes back moved, as a cap and its
+  # lift move one period, or else the one it names by that id.
   #
   # @param event [RubyEventStore::Event] a MembershipEndMoved
   # @return [String, nil]
   def period_name(event)
-    event.data[:period_entered_by].presence || @moved_periods[event.data[:changed_back_id]]
+    @moved_periods[event.data[:changed_back_id]] || event.data[:period_entered_by].presence
   end
 
   # @param event [RubyEventStore::Event] a membership event
@@ -162,7 +172,7 @@ class OrgGraph::MembershipFold
   # [id, day, changed-back id].
   def refold(pending: nil)
     log = @events.map { [ it.event_id, it.data[:effective_on].to_s, it.data[:changed_back_id] ] }
-    withdrawn = OrgGraph::Withdrawal.withdrawn(pending ? log << pending : log, itself: false)
+    withdrawn = @withdrawn = OrgGraph::Withdrawal.withdrawn(pending ? log << pending : log, itself: false)
     [ @memberships, @ends, @periods, @moved_periods ].each(&:clear)
     @log = []
     @events.each do |event|
@@ -175,6 +185,11 @@ class OrgGraph::MembershipFold
       step(event)
     end
     self
+  end
+
+  def brought_back(id)
+    id = @applied.dig(@applied.dig(id, :changed_back_id), :changed_back_id) while brought_back_by?(id)
+    id
   end
 
   def brought_back_by?(id) = withdrawn_by_id?(id) && withdrawn_by_id?(@applied.dig(id, :changed_back_id))

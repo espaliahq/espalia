@@ -553,7 +553,8 @@ class Views::Integrations::HrisView < Views::Base
       render Components::Kit::SectionHeading.new(
         "Leaving dates held",
         subtitle: "The HRIS gives these people a leaving date before their latest return or the start that " \
-                  "followed it, so the Org Graph keeps a later one. Their retention period counts from the Org " \
+                  "followed it, so the Org Graph keeps a later one, or inside a return an earlier leaving " \
+                  "withdrew, so it keeps that earlier one. Their retention period counts from the Org " \
                   "Graph's date. Each row clears once a sync no longer holds the HRIS's date back."
       )
 
