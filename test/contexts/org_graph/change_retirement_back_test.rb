@@ -825,7 +825,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_empty as_tenant { OrgMembership.where(unit_id: @checkout, person_id: @ada.id) }
     end
 
-    should "name the HRIS that supplies a retirement, before the absence since of a member it took out (#784)" do
+    should "name the HRIS that supplies a retirement, not the member it took out who has left since (#784)" do
       lab = SecureRandom.uuid_v7
       as_tenant do
         @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department")
@@ -837,7 +837,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       cause_id = latest_cause(lab)
       mark_left(@ada, on: @retired_on + 1)
 
-      assert_change_back_refused(cause_id, "#{HrisConfig.provider_label('hibob')} supplies #{@ada.name}'s membership; change it there")
+      assert_change_back_refused(cause_id, "#{HrisConfig.provider_label('hibob')} supplies a former member's membership; change it there")
     end
 
     should "refuse a retirement whose member was away since, even when a sync later dates a leaving before it" do
@@ -1617,7 +1617,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(child_cause, "#{HrisConfig.provider_label('hibob')} retired Engineering, so it can't come back")
     end
 
-    should "refuse a member an HRIS supplies, naming them" do
+    should "refuse a member an HRIS supplies, naming them while they are still employed (#784)" do
       as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department") }
       engineering = SecureRandom.uuid_v7
       as_tenant do

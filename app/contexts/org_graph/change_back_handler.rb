@@ -1085,12 +1085,18 @@ class OrgGraph::ChangeBackHandler
 
   def espalia?(entry) = (entry.provider || ESPALIA) == ESPALIA
 
-  # A member an HRIS supplies comes back only through it.
+  # A member an HRIS supplies comes back only through it. Anyone who sees the unit's activity reads the refusal,
+  # so it names only someone still employed.
   def supplied_elsewhere(entry, in_retirement)
     return "#{HrisConfig.provider_label(entry.provider)} supplies this; change it there" unless in_retirement && entry.person_id
 
-    "#{HrisConfig.provider_label(entry.provider)} supplies #{entry.person&.name || Person::FORMER_MEMBER}'s membership; " \
-      "change it there"
+    member = (name = entry.person&.name) && employed_now?(entry.person_id) ? "#{name}'s" : "a former member's"
+    "#{HrisConfig.provider_label(entry.provider)} supplies #{member} membership; change it there"
+  end
+
+  def employed_now?(person_id)
+    latest = @repository.employment_timeline(person_id).reject { |on, _| on.nil? }.max_by(&:first)
+    latest.nil? || latest.last == "employed"
   end
 
   def withdrawal_of(retirement)
