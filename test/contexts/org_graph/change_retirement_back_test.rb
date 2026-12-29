@@ -759,7 +759,9 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_includes descriptions, "Brought the unit back without one member"
       assert_includes descriptions, "Removed #{@ada.name}"
       assert descriptions.none? { it.include?("every day since") || it.include?("stayed out") }, descriptions.inspect
-      assert as_tenant { feed.items.flat_map(&:parts) }.none?(&:stayed_out), "the MCP part flag stays hidden from them too"
+      parts = as_tenant { feed.items.flat_map(&:parts) }
+      assert parts.none?(&:stayed_out), "the MCP part flag stays hidden from them too"
+      assert parts.any?(&:left_in_place), "the removal still reads as standing, so MCP reports it as not changed back"
     end
 
     should "name who the change back will leave out, and then who it left, a forgotten person only as a former member" do

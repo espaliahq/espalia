@@ -94,8 +94,10 @@ class OrgGraph::ActivityFeed
   # @!attribute stayed_out [Boolean] whether it is a member's removal that the
   #   retirement's change back left in place, as they weren't here on every day
   #   since; only a reader who may change things back learns it
-  Part = Data.define(:entry, :description, :by, :refusal, :end_kept, :stayed_out) do
-    def initialize(end_kept: false, stayed_out: false, **) = super
+  # @!attribute left_in_place [Boolean] as stayed_out, for every reader: the
+  #   removal still stands, though the change back marked it
+  Part = Data.define(:entry, :description, :by, :refusal, :end_kept, :stayed_out, :left_in_place) do
+    def initialize(end_kept: false, stayed_out: false, left_in_place: false, **) = super
 
     # @return [Boolean]
     def changeable? = refusal.nil?
@@ -323,13 +325,14 @@ class OrgGraph::ActivityFeed
 
   def item(group, unit_counts)
     kept = kept_ends(group)
-    stayed = change_back? ? stayed_out(group) : Set.new
+    stayed = stayed_out(group)
     parts = group.parts.map do |entry|
       end_kept = kept.include?(entry.event_id)
-      stayed_out = stayed.include?(entry.event_id)
+      left_in_place = stayed.include?(entry.event_id)
+      stayed_out = left_in_place && change_back?
       description = describe(entry, end_kept:)
       description += ", who stayed out when the unit came back" if stayed_out
-      Part.new(entry:, description:, by: self.class.by(entry), refusal: refusal(entry), end_kept:, stayed_out:)
+      Part.new(entry:, description:, by: self.class.by(entry), refusal: refusal(entry), end_kept:, stayed_out:, left_in_place:)
     end
     unit_count = unit_counts.fetch(group.cause_id, 1)
     whole = Item.whole_cause?(parts, unit_count)

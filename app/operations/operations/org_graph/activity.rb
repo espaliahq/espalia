@@ -19,8 +19,8 @@ class Operations::OrgGraph::Activity < Operations::Base
               "anyone it took out who wasn't here on every day since: they stay out, and their memberships stay ended. " \
               "It is null when no one would. Once it is changed back, a part with " \
               "end_kept true is such a last day: it reads as changed back, but the day it moved to stayed. " \
-              "A part with stayed_out true is a removal it left in place: that person stayed out, and its changed_back is false; " \
-              "only an admin or an Org Graph editor sees the flag. " \
+              "A part with stayed_out true is a removal it left in place: that person stayed out. " \
+              "Only an admin or an Org Graph editor sees the flag; for everyone, such a removal's changed_back is false. " \
               "Only an admin or an Org Graph editor can change " \
               "anything back. A unit's activity is for anyone org_graph_units admits, whichever unit it is; " \
               "the organisation's is for admins and Org Graph editors. A unit's feed also shows when a " \
@@ -100,7 +100,7 @@ class Operations::OrgGraph::Activity < Operations::Base
       person_name: entry.person_id && (entry.person&.name || Person::FORMER_MEMBER),
       effective_on: entry.effective_on&.iso8601,
       learned_at: entry.learned_at.iso8601,
-      changed_back: entry.changed_back? && !entry.redone? && !part.stayed_out,
+      changed_back: entry.changed_back? && !entry.redone? && !part.left_in_place,
       end_kept: part.end_kept,
       stayed_out: part.stayed_out,
       can_change_back: part.changeable?,
