@@ -44,6 +44,10 @@ class FilterParameterLoggingTest < ActiveSupport::TestCase
                  filtered("role_id" => "id", "name_order" => "last_first", "titles_count" => 2, "body_id" => "id", "nameOrder" => "x"))
   end
 
+  should "keep a list cursor out of the log, by exact key" do
+    assert_equal({ "cursor" => "[FILTERED]", "cursor_kind" => "x" }, filtered("cursor" => "abc", "cursor_kind" => "x"))
+  end
+
   should "keep a feedback draft's token out of the log, in the params and in the request line's address" do
     assert_equal({ "draft" => "[FILTERED]", "form" => { "draft" => "[FILTERED]" }, "draft_status" => "open" },
                  filtered("draft" => "tok", "form" => { "draft" => "tok" }, "draft_status" => "open"))
