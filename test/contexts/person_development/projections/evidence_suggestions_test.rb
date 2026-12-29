@@ -50,11 +50,11 @@ class PersonDevelopment::Projections::EvidenceSuggestionsTest < ActiveSupport::T
 
   def row_at(capability, level) = rows.find { it.capability_stable_id == capability.stable_id && it.level_ordinal == level }
 
-  def migrate(from, to)
+  def migrate(from, to, mapping_type: "evolved")
     event_store.with_metadata(tenant_id: @tenant.id, person_id: @alex.id, framework_id: @framework_id) do
       event_store.publish(PersonDevelopment::Events::FrameworkVersionMigrated.new(data: {
         framework_id: @framework_id, old_version: 1, new_version: 2,
-        mappings: [ { from_stable_id: from.stable_id, to_stable_id: to.stable_id, mapping_type: "evolved" } ]
+        mappings: [ { from_stable_id: from.stable_id, to_stable_id: to&.stable_id, mapping_type: mapping_type } ]
       }), stream_name: stream)
     end
   end
@@ -119,6 +119,16 @@ class PersonDevelopment::Projections::EvidenceSuggestionsTest < ActiveSupport::T
     migrate(@ownership, @collaboration)
 
     assert_equal [ [ dismissed, @collaboration.stable_id, "dismissed" ] ], rows.map { [ it.id, it.capability_stable_id, it.status ] }
+  end
+
+  should "close the pending suggestions on an archived capability and keep the decided ones" do
+    suggest(proposal(@ownership, 3), proposal(@ownership, 4), proposal(@collaboration, 3))
+    dismiss(row_at(@ownership, 4).id)
+    migrate(@ownership, nil, mapping_type: "archived")
+
+    assert_equal [ [ @collaboration.stable_id, 3, "pending" ], [ @ownership.stable_id, 3, "closed" ],
+                   [ @ownership.stable_id, 4, "dismissed" ] ].sort,
+      rows.map { [ it.capability_stable_id, it.level_ordinal, it.status ] }.sort
   end
 
   should "rebuild the same rows from the stream" do

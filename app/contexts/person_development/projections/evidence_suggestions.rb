@@ -16,7 +16,7 @@
 # ([#590](https://github.com/espaliahq/espalia/issues/590)).
 class PersonDevelopment::Projections::EvidenceSuggestions
   PROJECTION_NAME = "person_development/evidence_suggestions"
-  CODE_VERSION = 1
+  CODE_VERSION = 2
 
   # @return [Array<Class>] event classes this projection handles
   def self.handled_events
@@ -124,18 +124,22 @@ class PersonDevelopment::Projections::EvidenceSuggestions
   # Moves suggestions on a retiring capability onto its survivor, so a
   # dismissal keeps blocking the cell it was about. Where the item already has
   # a suggestion at the survivor's cell, {PersonDevelopment::SuggestionCollision}
-  # picks the one that stays, as the aggregate does. A suggestion on an archived
-  # or split capability is left as it is; accepting it is refused, as its cell
-  # is gone.
+  # picks the one that stays, as the aggregate does. A pending suggestion on an
+  # archived or split capability is closed, as its cell is gone; a decided one
+  # stays as history.
   def handle_framework_version_migrated(event)
     event.data[:mappings].each do |mapping|
+      on_retiring = EvidencePlacementSuggestion.where(person_id: event.metadata[:person_id],
+                                                      framework_id: event.data[:framework_id],
+                                                      capability_stable_id: mapping[:from_stable_id])
       to_stable_id = mapping[:to_stable_id]
-      next unless %w[same evolved].include?(mapping[:mapping_type])
-      next if to_stable_id.nil? || to_stable_id == mapping[:from_stable_id]
+      case mapping[:mapping_type]
+      when "archived", "split"
+        on_retiring.pending.update_all(status: "closed", updated_at: Time.current)
+      when "same", "evolved"
+        next if to_stable_id.nil? || to_stable_id == mapping[:from_stable_id]
 
-      EvidencePlacementSuggestion.where(person_id: event.metadata[:person_id], framework_id: event.data[:framework_id],
-                                        capability_stable_id: mapping[:from_stable_id]).find_each do |retiring|
-        rekey(retiring, to_stable_id)
+        on_retiring.find_each { |retiring| rekey(retiring, to_stable_id) }
       end
     end
   end

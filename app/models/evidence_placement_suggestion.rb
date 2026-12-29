@@ -12,8 +12,9 @@
 # proposes the same cell again; a cell someone decided on is never proposed
 # again.
 #
-# Forgetting the person the feedback is about closes their pending rows, and
-# nobody decides a closed row
+# Forgetting the person the feedback is about closes their pending rows, as
+# does a publish that archives or splits a pending row's capability. Nobody
+# decides a closed row
 # ([#590](https://github.com/espaliahq/espalia/issues/590)).
 class EvidencePlacementSuggestion < ApplicationRecord
   STATUSES = %w[pending accepted edited dismissed superseded closed].freeze
