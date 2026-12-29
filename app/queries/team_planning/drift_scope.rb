@@ -64,8 +64,7 @@ class TeamPlanning::DriftScope
     @parents = parents.merge([ base, *maps ].flat_map { it.units + it.retired_units }.to_h { [ it.id, it.parent_id ] })
     @shown = based | @pinned | base.known_unit_ids | @roots
     @unseen = Set.new
-    @step = 0
-    @renames = Hash.new { |renames, id| renames[id] = [] }
+    @names = base.units.to_h { [ it.id, it.name ] }
     @inside = (@parents.keys | @roots.to_a).select { covered_unit?(it) }.to_set
     @left = {}
     @known = Set.new
@@ -113,10 +112,7 @@ class TeamPlanning::DriftScope
   # @return [Symbol, String, nil] :current for a unit the plan covers once {#call} has walked every known change, the
   #   last name one that ends outside had while the plan covered it, or nil for one it never covered from the base on
   def name_of(unit_id)
-    return :current if covered_unit?(unit_id)
-    return unless @left.key?(unit_id)
-
-    @renames[unit_id].find { it.first > @left[unit_id] }&.last || :current
+    covered_unit?(unit_id) ? :current : @left[unit_id]
   end
 
   private
@@ -194,26 +190,23 @@ class TeamPlanning::DriftScope
     when :membership_started then place(change.person_id) { it << change.unit_id }
     when :membership_ended then place(change.person_id) { it.delete(change.unit_id) }
     when :moved then place(change.person_id) { it.delete(change.from_unit_id) << change.unit_id }
-    when :unit_created, :unit_moved then regroup { @parents[change.unit_id] = change.after&.dig("parent_id") }
+    when :unit_created, :unit_moved then regroup(change)
     when :unit_renamed then renamed(change)
     end
   end
 
-  # Marks when each unit the plan covered stops being covered, its own move or
-  # one above it.
-  def regroup
-    yield
-    @step += 1
+  # Holds the name each unit had as it stopped being covered, by its own move
+  # or one above it.
+  def regroup(change)
+    @names[change.unit_id] = change.after&.dig("name") if change.kind == :unit_created
+    @parents[change.unit_id] = change.after&.dig("parent_id")
     now = (@parents.keys | @roots.to_a).select { covered_unit?(it) }.to_set
-    (@inside - now).each { @left[it] = @step }
+    (@inside - now).each { @left[it] = @names[it] }
     @inside = now
   end
 
-  # The name each rename replaced, in order, so a unit's name as it left is the one the next rename replaced.
   def renamed(change)
-    return unless change.kind == :unit_renamed
-
-    @renames[change.unit_id] << [ @step += 1, change.before&.dig("name") ]
+    @names[change.unit_id] = change.after&.dig("name") if change.kind == :unit_renamed
   end
 
   # Someone the plan covers who loses their last place stays, as unassigned,

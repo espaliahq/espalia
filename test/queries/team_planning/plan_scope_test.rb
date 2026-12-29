@@ -465,7 +465,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     assert_equal [ @payments, @engineering, @sales ], whole.map { it[:unit_id] }, "the control proves drift would carry them"
   end
 
-  should "not name a unit that has left the plan, whose name now may have been set outside it" do
+  should "name a unit that has left the plan by its last name inside, never one set outside it" do
     travel_to Time.utc(2026, 2, 1, 9)
     as_tenant do
       structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM)
@@ -475,11 +475,11 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     drift = call(Operations::TeamPlanning::Drift, plan_id: @plan_id)
 
     assert_equal [ [ "unit_moved", @payments ] ], drift[:changes].map { [ it[:kind], it[:unit_id] ] }
-    assert_not_includes drift[:names].keys, @payments
+    assert_equal "Payments", drift[:names][@payments]
     assert_not_includes drift.to_json, "Revenue Ops"
   end
 
-  should "not name a unit that enters the plan only after today, by a name set while it was outside" do
+  should "name a unit that enters the plan only after today by its current name, though it was set outside" do
     structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM)
     field = SecureRandom.uuid_v7
     as_tenant { structure.create_unit(field, "Field", level_id: @teams, parent_id: @sales, effective_on: "2025-01-01") }
@@ -491,11 +491,10 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     drift = call(Operations::TeamPlanning::Drift, plan_id: @plan_id)
 
     assert_includes drift[:changes].map { [ it[:kind], it[:unit_id] ] }, [ "unit_moved", field ]
-    assert_not_includes drift[:names].keys, field
-    assert_not_includes drift.to_json, "Revenue Ops"
+    assert_equal "Revenue Ops", drift[:names][field]
   end
 
-  should "not name a unit a move known before the base takes out after the window's last change" do
+  should "name a unit a move known before the base takes out after the window's last change by its last name inside" do
     structure = OrgGraph::StructureCommandHandler.new(actor: SYSTEM)
     as_tenant do
       structure.move_unit(@payments, @sales, **on(10))
@@ -506,7 +505,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     drift = call(Operations::TeamPlanning::Drift, plan_id: @plan_id)
 
     assert_equal [ [ "unit_renamed", @payments ] ], drift[:changes].map { [ it[:kind], it[:unit_id] ] }
-    assert_not_includes drift[:names].keys, @payments
+    assert_equal "Ledger", drift[:names][@payments]
     assert_not_includes drift.to_json, "Revenue Ops"
   end
 

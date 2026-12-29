@@ -5,7 +5,9 @@ require "test_helper"
 class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
   Place = Data.define(:unit_id)
   Someone = Data.define(:id, :memberships)
-  Unit = Data.define(:id, :parent_id)
+  Unit = Data.define(:id, :parent_id, :name) do
+    def initialize(id:, parent_id:, name: id.capitalize) = super
+  end
   Map = Data.define(:people, :outside, :units, :scope_ids) do
     def base_on = Date.new(2026, 1, 1)
     def departed = []
