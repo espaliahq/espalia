@@ -36,7 +36,7 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
   def position(id, unit_id) = Baseline::Position.new(id:, role_id: nil, level_id: nil, unit_id:, fte: 1, basis: "new", role_name: nil, level_name: nil)
 
   def map = Baseline::Map.new(base_on: nil, known_on: nil, units: @units, successions: [], people: @people, unassigned_ids: [],
-                              positions: @positions, names: {}, rules: nil)
+                              positions: @positions, names: {}, rules: nil, step: @step)
 
   def facts
     @facts ||= Model::Facts.new(level_of: @levels, ordinal_of: (1..99).to_h { [ "L#{it}", it ] }, role_ids_of: @roles, open_fte: @open)
@@ -295,6 +295,41 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     part_filled = Units::Graph.new(map:, facts:, manager_role_ids: [])
     assert_includes part_filled.span("v").map(&:id), "d"
     assert_not part_filled.manager?("lead")
+  end
+
+  should "keep the lines of a leaver still in post on the step's last day, and pass on those of one gone by then" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    leave = ->(leaves_on) { @people.map! { it.id == "c" ? it.with(departure: { leaves_in_id: "s1", position_id: "v", leaves_on: }) : it } }
+    graph = -> { Units::Graph.new(map:, facts:, manager_role_ids: []) }
+
+    leave.("2027-03-31")
+    in_post = graph.()
+    assert in_post.manager?("c")
+    assert_includes in_post.span("a").map(&:id), "c"
+    assert_not_includes in_post.span("v").map(&:id), "d"
+
+    [ "2027-03-30", nil ].each do |leaves_on|
+      leave.(leaves_on)
+      gone = graph.()
+      assert_not gone.manager?("c"), leaves_on.inspect
+      assert_includes gone.span("v").map(&:id), "d"
+    end
+  end
+
+  should "keep a line to a position its leaver still fills on the step's last day with them" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("lead", "squad")
+    @people.map! do
+      case it.id
+      when "c" then member("c", "squad", manager_id: "a", position_id: "lead", departure: { leaves_in_id: "s1", position_id: "v", leaves_on: "2027-06-30" })
+      when "d" then member("d", "squad", manager_position_id: "lead")
+      else it
+      end
+    end
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_includes graph.span("c").map(&:id), "d"
+    assert_not_includes graph.span("v").map(&:id), "d"
   end
 
   should "price a seat whose level resolves to none as nothing, with a reason" do

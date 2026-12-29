@@ -16,8 +16,10 @@
 #   is anyone who owns the seat's unit or a unit above it
 #   ([#341](https://github.com/espaliahq/espalia/issues/341)).
 #
-# A leaver is never a report, and their reports, by name or by position,
-# pass to the position backfilling them, or to nobody.
+# A leaver gone by the step's last day is never a report, and their reports,
+# by name or by position, pass to the position backfilling them, or to nobody.
+# One still in post that day keeps their lines, as the seat count keeps them
+# ([#645](https://github.com/espaliahq/espalia/issues/645)).
 class TeamPlanning::CapacityModels::Units::Graph
   # @!attribute id [String] a person or a position
   # @!attribute kind [String] "person" or "position"
@@ -40,7 +42,7 @@ class TeamPlanning::CapacityModels::Units::Graph
     @open = facts.open_fte
     @role_ids_of = facts.role_ids_of
     @manager_role_ids = manager_role_ids.to_set
-    @people = map.people.reject(&:leaving?).index_by(&:id)
+    @people = map.people.reject { map.gone_by_end?(it) }.index_by(&:id)
     @units = map.units.index_by(&:id)
     @positions = map.positions.index_by(&:id)
     @lines = Hash.new { |hash, key| hash[key] = [] }
@@ -114,7 +116,7 @@ class TeamPlanning::CapacityModels::Units::Graph
   def seat_of(position_id, seen = Set.new)
     return unless @positions.key?(position_id) && seen.add?(position_id)
 
-    filled, leaving = @occupants.fetch(position_id, []).map(&:first).uniq(&:id).partition { !it.leaving? }
+    filled, leaving = @occupants.fetch(position_id, []).map(&:first).uniq(&:id).partition { !@map.gone_by_end?(it) }
     return filled.first.id if filled.one?
     return unless filled.empty?
 

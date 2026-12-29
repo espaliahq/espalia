@@ -840,8 +840,10 @@ flatters a scenario.
   sits above the seat even when the seat has no line to them, so they count against nobody,
   as the head of the tree does. A line-less member who owns nothing up the tree is still
   taken ([#341](https://github.com/espaliahq/espalia/issues/341)).
-- **A leaver is never a report.** Their reports pass to their backfill, or to nobody,
-  whether the line names the leaver or a position only the leaver fills.
+- **A leaver gone by the step's last day is never a report.** Their reports pass to their
+  backfill, or to nobody, whether the line names the leaver or a position only the leaver
+  fills. A leaver still in post on that day keeps their line and their reports, as the seat
+  count keeps their seat.
 - **A leaver keeps the positions they fill filled for the step**, so their capacity goes to
   their backfill or nowhere. Reopening those positions too would count the seat twice
   whenever a backfill exists.
