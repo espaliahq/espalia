@@ -146,10 +146,13 @@ new one. The maintainer asked for these to be folded in and closed.
   only when one of these fits.** Take the first that fits. Anything else is
   fixed or folded in as above.
   - a security fault no one has reported: describe it in no issue, PR, commit
-    or comment. Tell the
-    maintainer privately, or report it as [SECURITY.md](../../SECURITY.md)
-    says. On the PR, count it as one finding reported privately, answer any
-    public thread on it with only that, and leave the fix to the maintainer;
+    or comment. Tell the maintainer privately, or report it as
+    [SECURITY.md](../../SECURITY.md) says. On the PR, count it as one finding
+    reported privately, answer any public thread on it with only that, and
+    leave the fix to the maintainer;
+  - a security fault already reported: its fix ships alone once the
+    maintainer schedules it, as
+    [Grouping](#grouping-related-issues-into-one-pr) says;
   - tracked by an open issue that another branch has in progress, or that is a
     P3 without the coordinator's agreement (see
     [Issue priorities](#issue-priorities)): leave the issue to wait, with a
