@@ -734,6 +734,15 @@ class Operations::Base
 
   protected
 
+  # Who acted, as a grant event names them: their person here, or their login
+  # when they have none, as a platform admin may not.
+  #
+  # @param verb [Symbol] the field's verb, e.g. :added for added_by_id
+  # @return [Hash{Symbol => String, nil}] `{ <verb>_by_id: }` or `{ <verb>_by_user_id: }`
+  def acted_by(verb)
+    context.person ? { "#{verb}_by_id": context.person.id } : { "#{verb}_by_user_id": context.user&.id }
+  end
+
   # Pundit policy check against the AuthorizationContext.
   #
   # Mirrors `Pundit::Authorization#authorize` but works outside a controller:
