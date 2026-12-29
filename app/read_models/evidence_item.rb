@@ -124,6 +124,10 @@ class EvidenceItem < ApplicationRecord
     active.where.not(EvidenceLink.active.where("evidence_links.evidence_id = evidence_items.id").arel.exists)
   }
 
+  # Unplaced items a publish left there by archiving the capability that held
+  # their last link: they keep that cell as their origin (see {#stranded?}).
+  scope :stranded, -> { unplaced.where.not(capability_stable_id: nil) }
+
   # Whether the recipient wrote it. Answers to a request about one's own
   # assessment were recorded with a peer source until October 2026, and their
   # events cannot be corrected, so readers that bucket by source check this too.

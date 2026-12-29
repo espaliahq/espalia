@@ -336,4 +336,11 @@ Rails.configuration.to_prepare do
     PersonDevelopment::AsyncHandlers::PlacementSuggester,
     to: PersonDevelopment::AsyncHandlers::PlacementSuggester.handled_events
   )
+
+  # Asks where feedback a publish stranded on an archived capability belongs
+  # now. Calls an outside service, so it MUST NOT be registered as a projection.
+  event_store.subscribe(
+    PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggester,
+    to: PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggester.handled_events
+  )
 end
