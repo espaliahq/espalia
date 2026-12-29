@@ -95,9 +95,16 @@ class TeamPlanning::Attention
     structures = TeamPlanning::PlannedStructures.unless_rebuilding(map)
     items = new(map, changes, left_ids: resolution.left_since(map), closed_units: resolution.closed_position_units(aggregate, changes),
                               unclassified: capacity.configured? ? capacity.unclassified : [], priced: capacity.seats, budget:,
-                              structures:).call
+                              structures:, base_parents: base_parents(shared.base, map)).call
     Report.new(items:, names: items.empty? ? {} : names_of(resolution.named(map), items), unchecked: structures ? [] : %i[misfits])
   end
+
+  # @return [Hash{String => String, nil}] the parent each scoped root has in the plan's baseline
+  def self.base_parents(base, map)
+    roots = map.scope_ids.to_a.to_set
+    base.units.select { roots.include?(it.id) }.to_h { [ it.id, it.parent_id ] }
+  end
+  private_class_method :base_parents
 
   PERSON_FACETS = [ ASSIGNMENT, LINE, LEVEL, DEPARTURE ].freeze
   REMOVED_UNIT = "A removed unit"
@@ -153,7 +160,8 @@ class TeamPlanning::Attention
   #   root, which has no period, and for a scenario with no budget lines, which has no budget to check
   # @param structures [TeamPlanning::PlannedStructures, nil] the unit types in force at each unit, and where each may sit; nil checks no fit
   # @param today [Date, nil] the day a target start must be before to be late; the current tenant's today when nil
-  def initialize(map, changes, left_ids: [], closed_units: {}, unclassified: [], priced: [], budget: nil, structures: nil, today: nil)
+  # @param base_parents [Hash{String => String, nil}] each scoped root's parent in the plan's baseline
+  def initialize(map, changes, left_ids: [], closed_units: {}, unclassified: [], priced: [], budget: nil, structures: nil, today: nil, base_parents: {})
     @map = map
     @structures = structures
     @today = today
@@ -169,6 +177,7 @@ class TeamPlanning::Attention
     @outside = map.outside_ids
     @roots = map.scope_ids.to_a.to_set
     @cut = map.cut_positions.to_set(&:id)
+    @base_parents = base_parents
   end
 
   # @return [Array<Item>] in {CHECKS} order, then by subject id and reason
@@ -229,14 +238,21 @@ class TeamPlanning::Attention
 
   # A root of a scoped plan sits under a unit the plan doesn't cover, so that
   # parent is never gone. Once the plan puts the root under a unit the
-  # scenario retires, its parent is one the plan covers, and gone like any.
+  # scenario retires or no longer has, its parent is one the plan covered, and
+  # gone like any. A parent that is the root's baseline one, or any unit
+  # outside the scope, stays unjudged even once the Org Graph retires it.
   def units
     parted = @map.units.filter_map do |unit|
-      next if unit.parent_id.nil? || @live.include?(unit.parent_id) || (@roots.include?(unit.id) && !@retired.include?(unit.parent_id))
+      next if unit.parent_id.nil? || @live.include?(unit.parent_id) || (@roots.include?(unit.id) && !covered_parent_gone?(unit))
 
       item(unit.id, UNIT, "Its parent is #{gone(unit.parent_id)}", broken_by: [ [ unit.parent_id, UNIT ] ])
     end
     parted + (@roots - @live - @retired).map { item(it, UNIT, "The plan covers it, but the organisation no longer has it") }
+  end
+
+  def covered_parent_gone?(root)
+    @retired.include?(root.parent_id) ||
+      (@base_parents.fetch(root.id, root.parent_id) != root.parent_id && !@map.cut_unit_ids.include?(root.parent_id))
   end
 
   # A unit type's rules can narrow after the plan placed a unit, so the plan

@@ -473,6 +473,24 @@ class TeamPlanning::AttentionTest < ActiveSupport::TestCase
     assert_equal [ "Its parent is a retired unit" ], reasons(map(units:, scope_ids: [ LIVE, other_root, RETIRED ]))
   end
 
+  should "mark a scoped plan's root once the covered unit the plan put it under leaves the scenario" do
+    covered_gone, outside = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+    units = [ unit(ROOT, nil), unit(LIVE, covered_gone) ]
+    scoped = map(units:, retired_units: [], scope_ids: [ LIVE ], cut_unit_ids: Set[outside])
+
+    assert_equal [ "Its parent is a unit no longer in this scenario" ],
+                 TeamPlanning::Attention.new(scoped, {}, base_parents: { LIVE => outside }).call.map(&:reason)
+  end
+
+  should "never judge a scoped plan's root under its baseline parent, though the Org Graph no longer has it, nor under another outside unit" do
+    gone_outside, other_outside = SecureRandom.uuid_v7, SecureRandom.uuid_v7
+    kept = map(units: [ unit(ROOT, nil), unit(LIVE, gone_outside) ], retired_units: [], scope_ids: [ LIVE ])
+    moved = map(units: [ unit(ROOT, nil), unit(LIVE, other_outside) ], retired_units: [], scope_ids: [ LIVE ], cut_unit_ids: Set[other_outside])
+
+    assert_empty TeamPlanning::Attention.new(kept, {}, base_parents: { LIVE => gone_outside }).call
+    assert_empty TeamPlanning::Attention.new(moved, {}, base_parents: { LIVE => gone_outside }).call
+  end
+
   should "tell a retired unit from one no longer in the scenario" do
     units = [ unit(ROOT, nil), unit(LIVE, GONE) ]
     person = B::Member.new(id: PERSON, title: nil, level: nil, manager_id: nil, cost_centre: nil, site: nil, country: nil, fte: 1,
