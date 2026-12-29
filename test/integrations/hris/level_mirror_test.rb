@@ -142,6 +142,50 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
     end
 
+    should "store a different parent as the first of two when a save mid-run forgot the proposal" do
+      proposing_platform
+      data = { division: "d3", team: "t1" }
+
+      mirror_with({ @staff[0] => data }, writing: once { HrisUnitParentProposal.delete_all })
+
+      proposal = HrisUnitParentProposal.sole
+      assert_equal [ unit("work.division/d3").id, TODAY ], [ proposal.parent_id, proposal.first_seen_on ]
+      assert_equal unit("work.division/d1").id, unit("work.department/t1").parent_id
+    end
+
+    should "store no parent for a level handed back mid-run that held a proposal" do
+      proposing_platform
+
+      result = mirror_with({ @staff[0] => { division: "d3", team: "t1" } }, writing: before_group(2) { hand_back_team })
+
+      assert_not HrisUnitParentProposal.exists?
+      assert_empty result[:errors]
+    end
+
+    should "store no first parent reading for a level handed back mid-run" do
+      @catalogue = [ division_field(%w[d1 Product], %w[d2 Platform], %w[d3 Data]), team_field(%w[t1 Payments], %w[t2 Search]) ]
+      mirror(@staff[0] => { division: "d1", team: "t1" })
+
+      result = mirror_with({ @staff[0] => { division: "d3", team: "t1" } }, writing: before_group(2) { hand_back_team })
+
+      assert_not HrisUnitParentProposal.exists?
+      assert_empty result[:errors]
+    end
+
+    should "keep the one proposal another run stored after a save forgot this run's" do
+      proposing_platform
+      theirs = nil
+      stored_by_another = once do
+        HrisUnitParentProposal.delete_all
+        theirs = HrisUnitParentProposal.create!(unit_id: unit("work.department/t1").id, parent_id: unit("work.division/d2").id, first_seen_on: TODAY)
+      end
+
+      mirror_with({ @staff[0] => { division: "d3", team: "t1" } }, writing: stored_by_another)
+
+      assert_equal [ theirs ], HrisUnitParentProposal.all
+      assert_equal unit("work.division/d2").id, HrisUnitParentProposal.sole.parent_id
+    end
+
     should "replace no in-structure issue once another account is saved" do
       replaced = false
 
@@ -655,6 +699,40 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
   end
 
   def mirror(readings) = mirror_with(readings)
+
+  # Leaves t1 under Product with a proposal to move it under Platform, and
+  # adds a third division for a later run to read.
+  def proposing_platform
+    @catalogue = [ division_field(%w[d1 Product], %w[d2 Platform], %w[d3 Data]), team_field(%w[t1 Payments], %w[t2 Search]) ]
+    mirror(@staff[0] => { division: "d1", team: "t1" })
+    mirror(@staff[0] => { division: "d2", team: "t1" })
+    assert HrisUnitParentProposal.sole
+  end
+
+  # Runs the block before the mirror's first write, then writes as usual.
+  def once(&before)
+    done = false
+    lambda do |**_options, &write|
+      before.call unless done
+      done = true
+      write.call
+    end
+  end
+
+  # Runs the block as the run's nth unit group begins, after it has read the
+  # group's level and units.
+  def before_group(number, &before)
+    groups = 0
+    lambda do |**options, &write|
+      before.call if options[:skipped_as] == :mirror_groups && (groups += 1) == number
+      write.call
+    end
+  end
+
+  def hand_back_team
+    @structure.hand_back_level(@team, effective_on: TODAY)
+    Hris::LevelMirror.forget_parent_readings([ OrgTaxonomyLevel.find(@team) ])
+  end
 
   # Saves another account before the mirror's first write, by the block given
   # or by writing the credentials straight to the row.
