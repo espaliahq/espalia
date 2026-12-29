@@ -102,6 +102,7 @@ class Hris::LevelMirror
     ProjectionVersion.unless_rebuilding(*PLANNED_FROM) { mirror }
   end
 
+  PEOPLE_PER_GROUP = 20
   PLANNED_FROM = [ OrgGraph::Projections::Structure::PROJECTION_NAME, OrgGraph::Projections::Members::PROJECTION_NAME ].freeze
 
   private
@@ -309,15 +310,24 @@ class Hris::LevelMirror
     changes = plans.flat_map { |level_plan| membership_changes(level_plan) }
     ends, others = changes.partition { |change| change[:action] == :end }
     held = OrgMembership.where(unit_id: OrgUnit.where(level_id: plans.map { it.level.id })).count
-    written = others.group_by { it[:to] }.flat_map do |unit_id, joining|
+    written = in_batches(others, :to).flat_map do |unit_id, joining|
       in_group(unit_id:, people: true) { joining.select { write_membership(it) } } || []
     end
 
     leaving = (written + ends).filter_map { |change| [ change[:person].id, change[:from] ] if change[:from] }.to_set
     retired_with = OrgMembership.where(unit_id: retiring.map(&:id)).pluck(:person_id, :unit_id).count { !leaving.include?(it) }
     braked = braked?(ends.size + retired_with, held, "memberships would end", "no membership was ended and no unit retired")
-    ends.group_by { it[:from] }.each { |unit_id, leaving| in_group(unit_id:, people: true) { leaving.each { write_membership(it) } } } unless braked
+    in_batches(ends, :from).each { |unit_id, leaving| in_group(unit_id:, people: true) { leaving.each { write_membership(it) } } } unless braked
     !braked
+  end
+
+  # Each person in a group takes three subtransactions, and Postgres caches
+  # 64 per transaction before every snapshot slows, so a unit's people are
+  # written PEOPLE_PER_GROUP at a time.
+  #
+  # @return [Array<Array(String, Array<Hash>)>] each unit's id with one batch of its changes
+  def in_batches(changes, unit)
+    changes.group_by { it[unit] }.flat_map { |unit_id, of_unit| of_unit.each_slice(PEOPLE_PER_GROUP).map { [ unit_id, it ] } }
   end
 
   def membership_changes(level_plan)
@@ -415,8 +425,8 @@ class Hris::LevelMirror
 
   def counted = @result[:org_graph_events] += 1
 
-  # One unit's own writes, or the people one unit gains or loses, are
-  # learned at one time. Each statement in a group runs in a savepoint of its
+  # One unit's own writes, or a batch of the people one unit gains or loses,
+  # are learned at one time. Each statement in a group runs in a savepoint of its
   # own, so one that fails is rescued and the rest of its unit's writes still
   # stand. A failure that ends the group's transaction, such as a deadlock,
   # a lock that times out or a failed commit, undoes the whole group and what
