@@ -34,6 +34,9 @@
 #
 # Every unit-level change and every person's membership change is its own
 # cause, written by SYSTEM with the HRIS as provider, dated the sync's day.
+# A unit's own writes share one learning time, and so do the people one unit
+# gains, or loses, in a sync; a new unit can be read for a moment before its
+# people join it.
 #
 class Hris::LevelMirror
   # @param provider [String]
@@ -152,23 +155,28 @@ class Hris::LevelMirror
 
     level_plan.held.each do |key, values|
       ref = reference(level_plan, key)
-      name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
-      parent = parent_reading(level_plan, key)
+      held_before = units.key?(ref)
+      in_group(unit_id: units[ref]&.id, level_id: level_plan.level.id, listed_as: { unit: ref }, undo: -> { units.delete(ref) unless held_before }) do
+        name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
+        parent = parent_reading(level_plan, key)
 
-      if (unit = units[ref])
-        rename(unit, name) if level_plan.field.list?
-        placed, in_structure = outside_structures(unit.id, unit.name, parent)
-        reparent(unit, placed)
-      else
-        unit_id = SecureRandom.uuid_v7
-        placed, in_structure = outside_structures(unit_id, name, parent)
-        created = create(level_plan, unit_id, ref, name, placed)
-        created ? units[ref] = created : in_structure = nil
+        if (unit = units[ref])
+          rename(unit, name) if level_plan.field.list?
+          placed, in_structure = outside_structures(unit.id, unit.name, parent)
+          reparent(unit, placed)
+        else
+          unit_id = SecureRandom.uuid_v7
+          placed, in_structure = outside_structures(unit_id, name, parent)
+          created = create(level_plan, unit_id, ref, name, placed)
+          created ? units[ref] = created : in_structure = nil
+        end
+        @result[:units_in_structures] << in_structure if in_structure
+      rescue ActiveRecord::TransactionRollbackError
+        raise
+      rescue => e
+        report(e, unit_id: unit&.id || unit_id)
+        @result[:errors] << { unit: ref, error: e.message }
       end
-      @result[:units_in_structures] << in_structure if in_structure
-    rescue => e
-      report(e, unit_id: unit&.id || unit_id)
-      @result[:errors] << { unit: ref, error: e.message }
     end
     rename_unheld(level_plan, units) if level_plan.field.list?
   end
@@ -229,15 +237,17 @@ class Hris::LevelMirror
   def create(level_plan, unit_id, ref, name, parent)
     split = parent == :split
     parent = nil if split
+    created = nil
     return unless written do
       structure.create_unit(unit_id, name, level_id: level_plan.level.id, parent_id: parent, provider: @provider,
                             external_ref: ref, effective_on: @today)
+      created = OrgUnit.find(unit_id)
     end
 
     @result[:split_units] << { unit_id:, name: } if split
     @parent_ids[unit_id] = parent
     counted
-    OrgUnit.find(unit_id)
+    created
   end
 
   def rename(unit, name)
@@ -257,14 +267,29 @@ class Hris::LevelMirror
         @result[:split_units] << { unit_id: unit.id, name: unit.name }
       end
     elsif proposal&.parent_id == parent
-      return unless written { structure.move_unit(unit.id, parent, provider: @provider, effective_on: @today) }
+      # A save of another account since this run loaded its proposals forgot them, even once the account is back.
+      forgotten = false
+      return unless written { (forgotten = !HrisUnitParentProposal.exists?(id: proposal.id)) || structure.move_unit(unit.id, parent, provider: @provider, effective_on: @today) }
+      return if forgotten
 
       @parent_ids[unit.id] = parent
-      proposal.destroy!
+      writing_row { proposal.destroy! }
       counted
     else
-      writing_row { (proposal || HrisUnitParentProposal.new(unit_id: unit.id)).update!(parent_id: parent, first_seen_on: @today) }
+      writing_row { store_reading(unit, proposal, parent) }
     end
+  end
+
+  # A save of another account or a level's handback can delete the loaded
+  # proposal mid-run. The group holds the structure lock, so a handback is
+  # wholly before this or wholly after.
+  def store_reading(unit, proposal, parent)
+    reading = { parent_id: parent, first_seen_on: @today, updated_at: Time.current }
+    return if proposal && HrisUnitParentProposal.where(id: proposal.id).update_all(reading) == 1
+    return unless OrgTaxonomyLevel.exists?(id: unit.level_id, provider: @provider, provider_field: @plans.fetch(unit.level_id).level.provider_field)
+
+    HrisUnitParentProposal.insert({ id: SecureRandom.uuid_v7, tenant_id: ActsAsTenant.current_tenant.id, unit_id: unit.id, **reading },
+                                  unique_by: %i[tenant_id unit_id])
   end
 
   # A proposal waits for the very next sync's reading; a sync that read no
@@ -284,12 +309,14 @@ class Hris::LevelMirror
     changes = plans.flat_map { |level_plan| membership_changes(level_plan) }
     ends, others = changes.partition { |change| change[:action] == :end }
     held = OrgMembership.where(unit_id: OrgUnit.where(level_id: plans.map { it.level.id })).count
-    written = others.select { |change| write_membership(change) }
+    written = others.group_by { it[:to] }.flat_map do |unit_id, joining|
+      in_group(unit_id:, people: true) { joining.select { write_membership(it) } } || []
+    end
 
     leaving = (written + ends).filter_map { |change| [ change[:person].id, change[:from] ] if change[:from] }.to_set
     retired_with = OrgMembership.where(unit_id: retiring.map(&:id)).pluck(:person_id, :unit_id).count { !leaving.include?(it) }
     braked = braked?(ends.size + retired_with, held, "memberships would end", "no membership was ended and no unit retired")
-    ends.each { |change| write_membership(change) } unless braked
+    ends.group_by { it[:from] }.each { |unit_id, leaving| in_group(unit_id:, people: true) { leaving.each { write_membership(it) } } } unless braked
     !braked
   end
 
@@ -326,6 +353,8 @@ class Hris::LevelMirror
 
     counted
     true
+  rescue ActiveRecord::TransactionRollbackError
+    raise
   rescue => e
     # A person's error can quote their own membership dates, so it is reported without its message.
     report(e.exception(""), person_id:)
@@ -386,10 +415,50 @@ class Hris::LevelMirror
 
   def counted = @result[:org_graph_events] += 1
 
+  # One unit's own writes, or the people one unit gains or loses, are
+  # learned at one time. Each statement in a group runs in a savepoint of its
+  # own, so one that fails is rescued and the rest of its unit's writes still
+  # stand. A failure that ends the group's transaction, such as a deadlock,
+  # a lock that times out or a failed commit, undoes the whole group and what
+  # it tallied, and is reported against its unit; the other groups go on.
+  #
+  # Locks go tenant, structure, people, as every other sync write takes
+  # them: the account check takes the tenant first, so a save of another
+  # account that then writes the structure can't deadlock with the group, and
+  # a group begun after that save writes nothing, each of its writes counted
+  # as skipped. A group of people holds the structure lock exclusively too:
+  # its one time is read when the group starts, so a person write let in
+  # beside it could be learned later yet land earlier.
+  #
+  # @param people [Boolean] whether the group writes only memberships
+  # @param undo [Proc] puts back what the group set aside of its own
+  # @param listed_as [Hash, nil] what names the group in the run's errors, in
+  #   place of the ids it is reported with
+  # @return [Object, nil] the block's value, nil when the group failed
+  def in_group(people: false, undo: nil, listed_as: nil, **ids, &)
+    tally = [ @result[:org_graph_events], @result[:split_units].size, @result[:units_in_structures].size, @parent_ids.dup, @read_parents.dup ]
+    committed = false
+    ActiveRecord::Base.transaction do
+      ActiveRecord::Base.current_transaction.after_commit { committed = true }
+      @writing.call(skipped_as: :mirror_groups) { true }
+      structure.at_one_moment(&)
+    end
+  rescue => e
+    unless committed
+      @result[:org_graph_events], split, inside, @parent_ids, @read_parents = tally
+      @result[:split_units].pop(@result[:split_units].size - split)
+      @result[:units_in_structures].pop(@result[:units_in_structures].size - inside)
+      undo&.call
+    end
+    report(people ? e.exception("") : e, **ids)
+    @result[:errors] << { **(listed_as || ids), error: people ? "This unit's people could not be written" : e.message }
+    nil
+  end
+
   # @return [Boolean] false when the sync skipped the write
-  def written(&write) = !@writing.call { write.call; true }.nil?
+  def written(&write) = !@writing.call { ActiveRecord::Base.transaction(requires_new: true) { write.call }; true }.nil?
 
   # A proposal or issue the mirror keeps, which a sync whose account changed
   # writes no more of either.
-  def writing_row(&write) = @writing.call(skipped_as: :mirror_rows, &write)
+  def writing_row(&write) = @writing.call(skipped_as: :mirror_rows) { ActiveRecord::Base.transaction(requires_new: true, &write) }
 end

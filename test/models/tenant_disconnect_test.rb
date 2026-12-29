@@ -46,6 +46,27 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       assert_equal 0, held.()
     end
 
+    should "drop the parents the HRIS sync read when another account is saved or the HRIS is disconnected, and keep them otherwise" do
+      tenant = create(:tenant)
+      other = create(:tenant)
+      tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
+      read_parent = ->(at) { HrisUnitParentProposal.create!(tenant: at, unit_id: SecureRandom.uuid_v7, parent_id: SecureRandom.uuid_v7, first_seen_on: Date.current) }
+      held = -> { HrisUnitParentProposal.unscoped.where(tenant:).count }
+      ActsAsTenant.with_tenant(other) { read_parent.(other) }
+      ActsAsTenant.with_tenant(tenant) { read_parent.(tenant) }
+
+      tenant.update_hris!(settings: { sync_enabled: false, role_mappings: [] })
+      assert_equal 1, held.()
+
+      tenant.update_hris!(service_user_id: "svc-2", api_token: "tok-other")
+      assert_equal 0, held.()
+
+      ActsAsTenant.with_tenant(tenant) { read_parent.(tenant) }
+      tenant.disconnect_hris!
+      assert_equal 0, held.()
+      assert_equal 1, HrisUnitParentProposal.unscoped.where(tenant: other).count
+    end
+
     should "clear the held leavings, voiding a pending confirmation, when the sync is turned off or back on" do
       tenant = create(:tenant)
       tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")

@@ -366,10 +366,11 @@ class HrisSyncIssue < ApplicationRecord
       end
       # Touched even when nothing changed, so a run that read the hold before can tell it was recorded since.
       issue.lock!.update!(provider:, counts:, last_seen_on: today, updated_at: Time.current) unless issue.previously_new_record?
-      # They were of the last sync that let leavings through, and this one held them.
-      where(tenant:, kind: "leaving_unwritten").delete_all
       send_notice(issue)
       void_unanswering_confirmation(issue)
+      # They were of the last sync that let leavings through, and this one held them.
+      # After the confirmation: a confirmed leaving holds it while it deletes its person's row.
+      where(tenant:, kind: "leaving_unwritten").delete_all
       issue
     end
   end

@@ -51,7 +51,7 @@ class OrgGraph::Projections::UnitActivity
   # @param event [RubyEventStore::Event]
   def call(event)
     ActsAsTenant.with_tenant(Tenant.find(event.metadata[:tenant_id])) do
-      position = Rails.configuration.event_store.global_position(event.event_id)
+      position = Projections::Replayer.event_store.global_position(event.event_id)
       entries(event, event.data, position).each { |unit_id, attributes| record(event, position, unit_id, attributes) }
       mark_changed_back(event)
       drop_replaced_returns(event.data[:person_id]) if event.is_a?(OrgGraph::Events::PersonForgotten)
@@ -143,7 +143,7 @@ class OrgGraph::Projections::UnitActivity
   def replaced_return(event_id)
     return {} unless event_id
 
-    replaced = Rails.configuration.event_store.read.event(event_id)&.data
+    replaced = Projections::Replayer.event_store.read.event(event_id)&.data
     return {} unless replaced
 
     { before: (replaced.slice(:effective_on) if marked?(replaced)), after: { replaces_return: event_id } }

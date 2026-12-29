@@ -44,13 +44,13 @@ module Projections::GlobalReplayer
 
     ProjectionVersion.with_tenant_streams_locked(tenant) do
       # Outside the transaction: see Projections::Replayer::EXCEPTIONS.
-      own_reset.each { |klass| klass.reset!(tenant: tenant) }
+      Projections::Replayer.with_event_store(event_store) { own_reset.each { |klass| klass.reset!(tenant: tenant) } }
 
       # One transaction for the tenant, so readers see the old rows until the
       # new ones commit. A full recovery is rare enough to afford its size.
       # Writes to the tenant's assessments and frameworks refuse until then.
       ActiveRecord::Base.transaction do
-        Projections::Replayer.with_replay_mode do
+        Projections::Replayer.with_replay_mode(event_store:) do
           ActsAsTenant.with_tenant(tenant) do
             # Truncate every projection's read models first. Order doesn't
             # matter — no projection's `reset!` cascades into another

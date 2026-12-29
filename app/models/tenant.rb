@@ -399,8 +399,9 @@ class Tenant < ApplicationRecord
   # service user or token) voids a pending leavings confirmation and clears
   # the hold, as {#disconnect_hris!} does, so a run in flight writes no more
   # confirmed leavings, and drops the upcoming leaving dates the old account
-  # sent. Turning the sync on or off clears the hold too, so a
-  # sync turned back on never shows an old one. Each of those saves moves
+  # sent and the parents its syncs read ({Hris::LevelMirror}), so the new
+  # account's first reading moves no unit. Turning the sync on or off clears
+  # the hold too, so a sync turned back on never shows an old one. Each of those saves moves
   # +hris_settings_generation+ on, so a run that began before it records no
   # hold ({#hris_syncs_as?}), even once the same account is back on.
   #
@@ -433,6 +434,7 @@ class Tenant < ApplicationRecord
       ActsAsTenant.with_tenant(self) do
         if hris_account != account
           HrisSyncIssue.clear_held_by_hris
+          Hris::LevelMirror.forget_every_parent_reading
           drop_upcoming_leavings_from(account.first)
         elsif hris_config.sync_enabled? != sync_was_enabled
           HrisSyncIssue.clear_leavings_held
@@ -459,9 +461,9 @@ class Tenant < ApplicationRecord
   end
 
   # Sever the HRIS connection: credentials gone, sync off, and the upcoming
-  # leaving dates the HRIS sent dropped. The config —
-  # provider, role mappings, level column — is months of accumulated work and
-  # is kept intact for a reconnect.
+  # leaving dates the HRIS sent and the parents its syncs read dropped. The
+  # config — provider, role mappings, level column — is months of accumulated
+  # work and is kept intact for a reconnect.
   #
   # Severing must not be blockable by a config that no longer validates (the
   # case where disconnecting matters most), so this writes columns directly.
@@ -476,7 +478,10 @@ class Tenant < ApplicationRecord
         hris_settings_generation: hris_settings_generation + 1,
         updated_at: Time.current
       )
-      ActsAsTenant.with_tenant(self) { HrisSyncIssue.clear_held_by_hris }
+      ActsAsTenant.with_tenant(self) do
+        HrisSyncIssue.clear_held_by_hris
+        Hris::LevelMirror.forget_every_parent_reading
+      end
       drop_upcoming_leavings_from(hris_config.provider)
     end
     true

@@ -1,0 +1,30 @@
+{
+  "name": "tenants_link_account",
+  "description": "Link an account with no person yet (account_id) to a person in the active tenant (person_id), so the account signs in as them. Use it for an account the tenant refuses since the person it stood for left, or one that never found its person. The person must be here, not have left, have no account, and have no other account tied to them. Refused unless the caller is a tenant admin. Returns the account and its person.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "account_id": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      },
+      "person_id": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "\\S"
+      }
+    },
+    "required": [
+      "account_id",
+      "person_id"
+    ],
+    "additionalProperties": false
+  },
+  "annotations": {
+    "readOnlyHint": false,
+    "destructiveHint": false,
+    "idempotentHint": false
+  },
+  "approval": "in_app"
+}
