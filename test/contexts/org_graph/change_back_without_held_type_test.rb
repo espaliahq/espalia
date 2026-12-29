@@ -98,18 +98,90 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     assert_raises(ArgumentError) { change_back(retirement_id, withdrawal, { @group => :rename }) }
   end
 
-  should "refuse either choice while a unit coming back in the same change holds the type" do
-    basket = SecureRandom.uuid_v7
-    retirement_id, withdrawal = retire_after_hub_held_group(also: team_level) do
-      as_tenant do
-        @system.create_unit(basket, "Basket", level_id: @group, parent_id: @checkout, effective_on: @start)
-        @system.retire_unit(basket, effective_on: @retired_on)
+  context "with a unit of the held type coming back in the same change" do
+    setup do
+      @basket = SecureRandom.uuid_v7
+      @retirement_id, @withdrawal = retire_after_hub_held_group(also: team_level) do
+        as_tenant do
+          @system.create_unit(@basket, "Basket", level_id: @group, parent_id: @checkout, effective_on: @start)
+          @system.retire_unit(@basket, effective_on: @retired_on)
+        end
       end
     end
 
-    %i[leave_out new_id].each do |choice|
-      assert_refused("Basket comes back in the same change and is a Group, so Group can't be left out or given a new id") do
-        change_back(retirement_id, withdrawal, { @group => choice }, returning: [ basket ])
+    should "bring that unit back under the new id" do
+      structure = change_back(@retirement_id, @withdrawal, { @group => :new_id }, returning: [ @basket ])
+      basket_retirement = structure_events.of_type([ OrgGraph::Events::UnitRetired ]).to_a.find { it.data[:unit_id] == @basket }
+      structure.change_retirement_back(@basket, changed_back_id: basket_retirement.event_id, effective_on: @retired_on)
+
+      renamed = structure.declared_structures.fetch(@checkout).kinds.find { it.name == "Group" }
+      assert_not_equal @group, renamed.id
+      assert_equal renamed.id, structure.unit(@basket).level_id
+    end
+
+    should "refuse to leave the type out, saying to give it a new id" do
+      assert_refused("Basket comes back in the same change and is a Group, so bring Group back under a new id instead") do
+        change_back(@retirement_id, @withdrawal, { @group => :leave_out }, returning: [ @basket ])
+      end
+    end
+  end
+
+  context "from the unit's activity, with a unit of the held type retired in the same change" do
+    setup do
+      @people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      @ada = as_tenant { create(:person, tenant: @tenant) }
+      @basket = SecureRandom.uuid_v7
+      declare_structure(@checkout, @group, also: team_level)
+      declare_structure(@hub, SecureRandom.uuid_v7, name: "Band")
+      as_tenant do
+        @people.record_person(@ada.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "employed")
+        @people.set_membership(@ada.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 1.0)
+        @system.create_unit(@basket, "Basket", level_id: @group, parent_id: @checkout, effective_on: @start)
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.retire_unit(@basket, effective_on: @retired_on)
+        planned.retire_unit(@checkout, effective_on: @retired_on)
+        @admin.add_level(@group, "Group", effective_on: @retired_on + 1, structure_unit_id: @hub)
+        @admin.remove_level(@group, effective_on: @today, structure_unit_id: @hub)
+      end
+    end
+
+    should "bring both units and the member back, with that unit's History under the new id only from its return" do
+      assert_equal [ [ @start, nil, @group ] ], basket_kinds
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply", held_kinds: { @group => :new_id }) }
+
+      renamed = as_tenant { OrgTaxonomyLevel.find_by!(structure_unit_id: @checkout, name: "Group").id }
+      assert_not_equal @group, renamed
+      assert_equal [ @ada.id ], as_tenant { OrgMembership.where(unit_id: @checkout).pluck(:person_id) }
+      assert_equal renamed, as_tenant { OrgUnit.find(@basket).level_id }
+      assert_equal [ [ @start, @retired_on, @group ], [ @retired_on, nil, renamed ] ], basket_kinds
+    end
+
+    should "send either part on its own to the whole change, where the type is chosen" do
+      as_tenant do
+        OrgUnitActivity.caused_by("plan-apply").where(event_type: "UnitRetired").find_each do |entry|
+          handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+          assert_equal OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT, handler.refusal(entry)
+          assert_refused(OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT) { handler.change_back(entry, held_kinds: { @group => :new_id }) }
+        end
+      end
+    end
+
+    should "refuse to leave the type out, writing nothing" do
+      as_tenant do
+        handler = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+        assert_no_difference -> { structure_events.count } do
+          assert_refused("Basket comes back in the same change and is a Group, so bring Group back under a new id instead") do
+            handler.change_back_group("plan-apply", held_kinds: { @group => :leave_out })
+          end
+        end
+      end
+    end
+
+    should "refuse a choice for a type the change brings back none of" do
+      as_tenant do
+        assert_refused("Only a type of a structure this brings back can be left out or given a new id") do
+          OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply", held_kinds: { @team => :new_id, SecureRandom.uuid_v7 => :new_id })
+        end
       end
     end
   end
@@ -154,6 +226,13 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
 
       repository.with_structure { it.change_retirement_back(@checkout, **options) }
       repository.load_structure
+    end
+  end
+
+  def basket_kinds
+    as_tenant do
+      OrgFactPeriod.current.where(subject_type: "unit", subject_id: @basket, fact: "level").order(:effective_from)
+                   .map { [ it.effective_from, it.effective_to, it.value&.dig("level_id") ] }
     end
   end
 
