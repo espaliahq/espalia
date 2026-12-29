@@ -128,7 +128,7 @@ names the succession and its successors, and its members move rather than leave:
   right over either structure ([#521](https://github.com/espaliahq/espalia/issues/521)).
   A membership whose provider can't place people in the successor ends as that
   provider's, and Espalia places the person there on the same terms, so nobody drops
-  out of every team.
+  out of every team. Their time in the team counts from the succession date.
 - **Several successors (a split):** whoever issues the split may name a successor per
   person, and those people move. Anyone not named has their membership ended on that
   date, so they appear in the "in no team" tray for someone to place. The handler never

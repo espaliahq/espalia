@@ -58,7 +58,9 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
     assert_kind_of OrgGraph::Events::MembershipSet, set
     assert_equal [ @billing, "espalia", 0.5, "Tech lead", "2026-06-30" ],
                  set.data.values_at(:unit_id, :provider, :allocation, :role, :effective_on)
-    as_tenant { assert_equal [ @billing ], OrgMembership.where(person_id: @ada.id).pluck(:unit_id) }
+    as_tenant do
+      assert_equal [ [ @billing, Date.new(2026, 6, 30) ] ], OrgMembership.where(person_id: @ada.id).pluck(:unit_id, :member_since)
+    end
   end
 
   should "keep a person's own place in the successor, ending only the HRIS's membership" do
