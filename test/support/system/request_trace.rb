@@ -1,0 +1,139 @@
+# frozen_string_literal: true
+
+# Records the requests the app server handles after a guarded click, so a
+# failed click's timeline can say which request carried the flash and which
+# response wrote the session back without it (#241). The session lives in a
+# cookie, so a request that began before a write and ends after it can hand
+# the browser its older copy. Records no cookie value, no flash text and no
+# person: only whether each cookie held a flash.
+class RequestTrace
+  Entry = Struct.new(:seq, :verb, :action, :request_id, :status, :started_at, :finished_at,
+                     :flash_in, :read_flash, :wrote, keyword_init: true)
+
+  SKIPPED_PATHS = %r{\A/(assets|cable)(/|\z)}
+  MAX_ENTRIES = 100
+
+  @lock = Mutex.new
+  @entries = nil
+
+  class << self
+    # Starts a fresh record.
+    #
+    # @return [void]
+    def arm!
+      @lock.synchronize { @entries = [] }
+    end
+
+    # @return [Array<Array(Integer, String)>] the record's [ms, event] pairs, on SignalTimeline's clock
+    def marks
+      describe(@lock.synchronize { @entries&.map(&:dup) || [] })
+    end
+
+    # @param entries [Array<Entry>]
+    # @return [Array<Array(Integer, String)>]
+    def describe(entries)
+      writes = entries.reject { |e| e.verb == "GET" || e.finished_at.nil? }
+      entries.flat_map do |entry|
+        marks = [ [ entry.started_at, "request #{entry.seq} started: #{entry.verb} #{entry.action}" ] ]
+        next marks unless entry.finished_at
+
+        marks << [ entry.finished_at, finished_line(entry, writes) ]
+      end
+    end
+
+    # @param env [Hash]
+    # @return [Entry, nil] nil when the record isn't armed or is full
+    def start(env)
+      @lock.synchronize do
+        next if @entries.nil? || @entries.size >= MAX_ENTRIES
+
+        entry = Entry.new(seq: @entries.size + 1, verb: env["REQUEST_METHOD"], action: "(not routed)",
+                          started_at: SignalTimeline.now)
+        @entries << entry
+        entry
+      end
+    end
+
+    # @param entry [Entry]
+    # @return [void]
+    def finish(entry, **facts)
+      @lock.synchronize do
+        entry.finished_at = SignalTimeline.now
+        facts.each { |name, value| entry[name] = value }
+      end
+    end
+
+    private
+
+    def finished_line(entry, writes)
+      line = "request #{entry.seq} finished #{entry.status}: #{entry.verb} #{entry.action}, id #{entry.request_id || 'none'}; " \
+             "flash in its cookie: #{yes_no(entry.flash_in)}; read the flash: #{yes_no(entry.read_flash)}; " \
+             "wrote the session: #{wrote_phrase(entry.wrote)}"
+      spans = writes.select { |w| w.seq != entry.seq && entry.started_at < w.started_at && entry.finished_at > w.finished_at }
+      spans.empty? ? line : "#{line} (began before request #{spans.map(&:seq).join(', ')} and ended after it)"
+    end
+
+    def yes_no(value) = value ? "yes" : "no"
+
+    def wrote_phrase(wrote)
+      case wrote
+      when :with_flash then "yes, with a flash"
+      when :without_flash then "yes, without a flash"
+      else "no"
+      end
+    end
+  end
+
+  # @param app [#call]
+  def initialize(app)
+    @app = app
+  end
+
+  # @param env [Hash]
+  # @return [Array] the app's response
+  def call(env)
+    return @app.call(env) if env["PATH_INFO"].to_s.match?(SKIPPED_PATHS)
+
+    entry = self.class.start(env)
+    return @app.call(env) unless entry
+
+    flash_in = flash_in?(env["HTTP_COOKIE"])
+    status, headers, body = @app.call(env)
+    self.class.finish(entry, **outcome(env, status, headers), flash_in:)
+    [ status, headers, body ]
+  end
+
+  private
+
+  def outcome(env, status, headers)
+    params = env["action_dispatch.request.path_parameters"] || {}
+    {
+      status:,
+      action: params[:controller] ? "#{params[:controller]}##{params[:action]}" : "(not routed)",
+      request_id: env["action_dispatch.request_id"],
+      read_flash: env.key?("action_dispatch.request.flash_hash"),
+      wrote: written_session(headers)
+    }
+  rescue StandardError
+    { status:, action: "(could not be read)" }
+  end
+
+  def written_session(headers)
+    cookie = Array(headers["set-cookie"]).flat_map { it.to_s.split("\n") }.find { it.start_with?("#{session_key}=") }
+    return unless cookie
+
+    flash_in?(cookie.split(";").first) ? :with_flash : :without_flash
+  end
+
+  def flash_in?(cookie_header)
+    return false if cookie_header.blank?
+
+    env = Rails.application.env_config.merge("HTTP_COOKIE" => cookie_header)
+    session = ActionDispatch::Request.new(env).cookie_jar.signed_or_encrypted[session_key]
+    session.is_a?(Hash) && session.dig("flash", "flashes").present?
+  rescue StandardError
+    false
+  end
+
+  def session_key = Rails.application.config.session_options[:key]
+end
