@@ -181,10 +181,58 @@ class OrgGraph::Projections::PeopleColumnsTest < ActiveSupport::TestCase
     end
   end
 
+  context "a rebuild from another event store" do
+    setup do
+      @tenant.update!(org_graph_people_projected_at: Time.current)
+      @elsewhere = RubyEventStore::Client.new(repository: RubyEventStore::InMemoryRepository.new)
+      as_tenant do
+        @handler.record_person(@ada.id, **PROVENANCE, employment_status: "employed", title: "Designer", manager_id: @grace.id)
+        @handler.record_person(@grace.id, **PROVENANCE, employment_status: "employed", title: "Lead")
+      end
+      copy_streams(@tenant, @ada, @grace)
+      as_tenant { @handler.change_title(@ada.id, "Senior designer", **PROVENANCE) }
+    end
+
+    should "write the columns that store's streams end on, through Replayer.rebuild" do
+      Projections::Replayer.rebuild(projection_class: OrgGraph::Projections::PeopleColumns, tenant: @tenant, event_store: @elsewhere)
+
+      assert_equal [ "Designer", @grace.id, "active" ], columns(@ada)
+      assert_same Rails.configuration.event_store, Projections::Replayer.event_store
+    end
+
+    should "write the columns that store's streams end on, through GlobalReplayer.replay_all" do
+      Projections::GlobalReplayer.replay_all(tenant: @tenant, event_store: @elsewhere)
+
+      assert_equal [ "Designer", @grace.id, "active" ], columns(@ada)
+    end
+
+    should "find each tenant's people by the event's own tenant, with two tenants in the store" do
+      other = create(:tenant, org_graph_people_projected_at: Time.current)
+      bob = ActsAsTenant.with_tenant(other) do
+        create(:person, tenant: other, job_title: "Engineer").tap do
+          @handler.record_person(it.id, **PROVENANCE, employment_status: "employed", title: "Analyst")
+        end
+      end
+      copy_streams(other, bob)
+
+      found = -> { [ @tenant, other ].map { OrgGraph::Projections::PeopleColumns.recorded_person_ids(it).sort } }
+
+      assert_equal [ [ @ada.id, @grace.id ].sort, [ bob.id ] ], Projections::Replayer.with_event_store(@elsewhere, &found)
+      assert_equal found.call, Projections::Replayer.with_event_store(@elsewhere, &found)
+    end
+  end
+
   private
 
   def as_tenant(&block)
     ActsAsTenant.with_tenant(@tenant, &block)
+  end
+
+  def copy_streams(tenant, *people)
+    people.each do |person|
+      stream = EventStreamNaming.person_stream(person.id, tenant:)
+      @elsewhere.append(Rails.configuration.event_store.read.stream(stream).to_a, stream_name: stream)
+    end
   end
 
   def columns(person)

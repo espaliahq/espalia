@@ -58,6 +58,13 @@ module Projections::Replayer
     Thread.current[EVENT_STORE_KEY] || Rails.configuration.event_store
   end
 
+  # Whether {.event_store} is the app's own, whose tables a projection may query directly.
+  #
+  # @return [Boolean]
+  def self.app_store?
+    event_store.equal?(Rails.configuration.event_store)
+  end
+
   # Resets and replays one projection for one tenant, as {EXCEPTIONS} says.
   # Call it holding the projection's {ProjectionVersion.with_operation_lock}.
   # Stops at the first failure: every transaction already committed keeps
@@ -71,7 +78,7 @@ module Projections::Replayer
   def self.rebuild(projection_class:, tenant:, event_store: Rails.configuration.event_store)
     case EXCEPTIONS[projection_class::PROJECTION_NAME]
     when :own_reset
-      projection_class.reset!(tenant:)
+      with_event_store(event_store) { projection_class.reset!(tenant:) }
       replay(projection_class:, tenant:, event_store:)
     when :per_stream
       rebuild_each_stream(projection_class, tenant, event_store)
@@ -176,15 +183,24 @@ module Projections::Replayer
 
   # @api private
   # @param event_store [RailsEventStore::Client] what {.event_store} returns until the block ends
-  def self.with_replay_mode(event_store: Rails.configuration.event_store)
+  def self.with_replay_mode(event_store: Rails.configuration.event_store, &)
     previous = Thread.current[REPLAY_MODE_KEY]
-    previous_store = Thread.current[EVENT_STORE_KEY]
     Thread.current[REPLAY_MODE_KEY] = true
+    with_event_store(event_store, &)
+  ensure
+    Thread.current[REPLAY_MODE_KEY] = previous
+  end
+
+  # Without replay mode, since an own reset is what writes.
+  #
+  # @api private
+  # @param event_store [RailsEventStore::Client] what {.event_store} returns until the block ends
+  def self.with_event_store(event_store)
+    previous = Thread.current[EVENT_STORE_KEY]
     Thread.current[EVENT_STORE_KEY] = event_store
     yield
   ensure
-    Thread.current[REPLAY_MODE_KEY] = previous
-    Thread.current[EVENT_STORE_KEY] = previous_store
+    Thread.current[EVENT_STORE_KEY] = previous
   end
 
   def self.rebuild_each_stream(projection_class, tenant, event_store)

@@ -316,5 +316,21 @@ class Projections::ReplayerTest < ActiveSupport::TestCase
       assert_same @default, Projections::Replayer.event_store
       assert_not Projections::Replayer.replay_mode?
     end
+
+    should "hand an own reset the store without replay mode, and give back the outer store when it fails" do
+      seen = nil
+      Projections::Replayer.with_replay_mode(event_store: @outer) do
+        assert_raises(RuntimeError) do
+          Projections::Replayer.with_event_store(@inner) do
+            seen = [ Projections::Replayer.event_store, Thread.current[Projections::Replayer::REPLAY_MODE_KEY] ]
+            raise "failed"
+          end
+        end
+        seen << Projections::Replayer.event_store
+      end
+
+      assert_equal [ @inner, true, @outer ], seen
+      assert_same @default, Projections::Replayer.event_store
+    end
   end
 end
