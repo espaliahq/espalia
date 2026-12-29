@@ -74,6 +74,20 @@ class Assessments::RecentActivityQueryTest < ActiveSupport::TestCase
       assert_equal [ "Strategic Thinking", true ], [ item.capability_name, item.capability_retired ]
     end
 
+    should "name the retired cell, not a live origin the stranded item was later unlinked from" do
+      item = EvidenceItem.last
+      item.evidence_links.update_all(link_status: "removed", removed_at: 1.hour.ago)
+      archived = create(:framework_capability, category_id: @cap.category_id, name: "Critical Thinking", status: "archived")
+      EvidenceLink.create!(
+        tenant: @tenant, evidence_item: item, person_id: @assessee.id, framework_id: @framework_id,
+        capability_stable_id: archived.stable_id, level_ordinal: 3, link_status: "removed", linked_by_id: @manager.id,
+        linked_at: 1.day.ago, removed_at: Time.current, removal_reason: "framework_migration_archived")
+
+      entry = items.find { |i| i.kind == "evidence_recorded" }
+      assert_equal [ archived.stable_id, 3, "Critical Thinking", true ],
+        [ entry.capability_stable_id, entry.level_ordinal, entry.capability_name, entry.capability_retired ]
+    end
+
     should "attribute the manager rating to the manager (actor differs from assessee)" do
       manager_item = items.find { |i| i.kind == "manager_rated" }
       assert_equal @manager.id, manager_item.actor_id

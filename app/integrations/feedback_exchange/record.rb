@@ -149,8 +149,8 @@ class FeedbackExchange::Record
     @cycles ||= AssessmentCycle.where(cycle_id: @items.filter_map(&:cycle_id).uniq).index_by(&:cycle_id)
   end
 
-  # Active items a publish left with no link: their origin names a retired
-  # cell, which the assessment no longer shows, so they link to the hub.
+  # Active items a publish left with no link have no cell the assessment
+  # shows, so they link to the hub.
   def stranded_ids
     @stranded_ids ||= EvidenceItem.stranded.where(id: @items.map(&:id)).pluck(:id).to_set
   end

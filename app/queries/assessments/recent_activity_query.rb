@@ -160,15 +160,25 @@ class Assessments::RecentActivityQuery
     rows = narrow(EvidenceItem.active.where(person_id: @person_ids), :recorded_at)
       .order(recorded_at: :desc).limit(@limit)
       .pluck(:id, :person_id, :framework_id, :capability_stable_id, :level_ordinal, :recorded_at, :author_id)
-    stranded = EvidenceItem.stranded.where(id: rows.map(&:first)).pluck(:id).to_set
+    retired_cells = retired_cells_of(rows.map(&:first))
     rows.map do |id, person_id, framework_id, stable_id, ordinal, occurred_at, author_id|
+      stable_id, ordinal = retired_cells[id] if retired_cells.key?(id)
       Candidate.new(
         kind: "evidence_recorded", occurred_at: occurred_at, person_id: person_id,
         actor_id: author_id, framework_id: framework_id,
         capability_stable_id: stable_id, level_ordinal: ordinal, detail: nil, reply: false,
-        retired: stranded.include?(id)
+        retired: retired_cells.key?(id)
       )
     end
+  end
+
+  # A stranded item's origin can be a live cell it was later unlinked from,
+  # so the retired cell is read from the link the publish archived.
+  def retired_cells_of(ids)
+    EvidenceLink.archived_by_publish.where(evidence_id: EvidenceItem.stranded.where(id: ids).select(:id))
+      .order(:evidence_id, removed_at: :desc)
+      .pluck(:evidence_id, :capability_stable_id, :level_ordinal)
+      .uniq(&:first).to_h { |id, stable_id, ordinal| [ id, [ stable_id, ordinal ] ] }
   end
 
   def comment_candidates
