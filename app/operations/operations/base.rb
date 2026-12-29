@@ -212,6 +212,15 @@ class Operations::Base
     end
   end
 
+  # One `exactly_one_of` group: the caller must supply one of `names`, and no more.
+  ExactlyOne = Struct.new(:names, :neither, :several, keyword_init: true) do
+    # @return [String] the ParameterError message when none of the group arrived
+    def neither_message = neither || "give one of: #{names.join(', ')}"
+
+    # @return [String] the ParameterError message when more than one arrived
+    def several_message = several || "give only one of: #{names.join(', ')}"
+  end
+
   # Self-register every concrete subclass into Operations::Registry so the
   # MCP server can list them without an explicit manifest. Anonymous test
   # subclasses are filtered inside the registry.
@@ -505,6 +514,34 @@ class Operations::Base
     # @return [Array<Exclusion>] one entry per `excludes`
     def exclusions
       @exclusions ||= []
+    end
+
+    # Declares that the caller must supply exactly one of `names`:
+    #
+    #   exactly_one_of :to_unit_id, :to_position_id
+    #
+    # Emitted as `oneOf`, one `required` branch per name. "Supplied" means the
+    # key arrived non-nil, as for `requires_any_of` and `excludes`, so a blank
+    # alongside another counts as two.
+    #
+    # @param names [Array<Symbol>] at least two declared parameter names
+    # @param message [String, nil] the refusal in the tool's own words, for neither and for several
+    # @param neither [String, nil] the refusal when none arrived, in place of `message`
+    # @param several [String, nil] the refusal when more than one arrived, in place of `message`
+    # @raise [ArgumentError] at load time for an unknown or too-short set
+    def exactly_one_of(*names, message: nil, neither: message, several: message)
+      names = names.map(&:to_sym).uniq
+      raise ArgumentError, "exactly_one_of needs at least two parameters" if names.size < 2
+
+      unknown = names - parameters.keys
+      raise ArgumentError, "exactly_one_of names undeclared parameter(s): #{unknown.join(', ')}" if unknown.any?
+
+      exactly_one_groups << ExactlyOne.new(names:, neither:, several:).freeze
+    end
+
+    # @return [Array<ExactlyOne>] one entry per `exactly_one_of`
+    def exactly_one_groups
+      @exactly_one_groups ||= []
     end
 
     # Convenience entry point. Forwards to a new instance's `#call`.
@@ -832,11 +869,22 @@ class Operations::Base
       out[name] = parameter.validate!(symbolised[name])
     end
     validate_parameter_constraints!(validated)
+    validate_exactly_one_groups!(validated)
     validate_conditional_requirements!(validated)
     validate_conditional_prohibitions!(validated)
     validate_dependent_requirements!(validated)
     validate_exclusions!(validated)
     validated
+  end
+
+  # @param validated [Hash{Symbol=>Object}]
+  # @raise [ParameterError] when a group has none or more than one supplied
+  def validate_exactly_one_groups!(validated)
+    self.class.exactly_one_groups.each do |group|
+      supplied = group.names.count { supplied_at_all?(validated[it]) }
+      raise ParameterError, group.neither_message if supplied.zero?
+      raise ParameterError, group.several_message if supplied > 1
+    end
   end
 
   # @param validated [Hash{Symbol=>Object}]
@@ -915,9 +963,10 @@ class Operations::Base
 
   # "Supplied" as JSON Schema's `required` / `dependentRequired` / `not:
   # required` all read it: the key arrived carrying anything other than nil.
-  # Shared by `requires_any_of`, `forbids_when`, and `dependent_required` —
-  # every declaration whose emitted schema asks about the property EXISTING, so
-  # a blank string counts as supplied for all three. `requires_when` is the odd
+  # Shared by `requires_any_of`, `exactly_one_of`, `forbids_when`,
+  # `dependent_required` and `excludes` — every declaration whose emitted
+  # schema asks about the property EXISTING, so a blank string counts as
+  # supplied for all of them. `requires_when` is the odd
   # one out and asks for a non-blank value instead (see
   # `ConditionalRequirement#satisfied_by?`), because its `then` branch carries
   # the non-blank keywords too.
