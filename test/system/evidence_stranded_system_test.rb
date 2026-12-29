@@ -48,6 +48,25 @@ class EvidenceStrandedSystemTest < ApplicationSystemTestCase
     end
   end
 
+  { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |name, size|
+    should "list stranded feedback in the assessment's activity as waiting to be placed, on no cell, on #{name}" do
+      resize_page_to(*size)
+      sign_in_as(@alex_user)
+      visit assessment_path(@assignment)
+      wait_for_stimulus "activity-pane"
+      toggle_activity_pane
+      assert_selector "turbo-frame#assessment-matrix[complete]", visible: :all
+      wait_for_stimulus "activity-feed"
+      page.execute_script(<<~JS)
+        const wrapper = document.querySelector("[data-controller~='activity-feed']");
+        window.Stimulus.getControllerForElementAndIdentifier(wrapper, "activity-feed").clearFocus();
+      JS
+
+      entry = find("#activity-entry-evidence_recorded-#{@item.id}", text: "not yet placed on a capability")
+      assert_not_includes entry[:"data-action"].to_s, "focusEntry"
+    end
+  end
+
   should "show the manager the same row about their report, and the retired capability in recent activity" do
     sign_in_as(@morgan_user)
     visit evidence_hub_path
