@@ -177,7 +177,7 @@ class Slack::IdentityTest < ActiveSupport::TestCase
 
       with_cache do
         resolve("U_SCOPED", fake)
-        travel(1.minute) { @tenant.connect_slack!(bot_token: "xoxb-new", team_id: TEAM_ID) }
+        travel(1.minute) { @tenant.connect_slack!(bot_token: "xoxb-test", team_id: TEAM_ID, team_name: "Acme") } # a reinstall: nothing changes
         fake.emails["U_SCOPED"] = "jordan@example.com"
 
         travel(2.minutes) { assert resolve("U_SCOPED", fake).member? }
