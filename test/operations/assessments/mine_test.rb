@@ -44,6 +44,18 @@ class Operations::Assessments::MineTest < ActiveSupport::TestCase
     end
   end
 
+  def call_page(**params)
+    ActsAsTenant.with_tenant(@tenant) do
+      Operations::Assessments::Mine.call(context: @context, params:)
+    end
+  end
+
+  def walk(limit:)
+    pages = [ call_page(limit:) ]
+    pages << call_page(limit:, cursor: pages.last[:next_cursor]) while pages.last[:next_cursor] && pages.size < 10
+    pages
+  end
+
   context "own" do
     should "include the caller's assignment with framework, role, level and current cycle" do
       result = call_op
@@ -123,6 +135,75 @@ class Operations::Assessments::MineTest < ActiveSupport::TestCase
 
       assert_includes result[:direct_reports].map { |r| r.dig(:assessee, :name) }, "Dave"
       assert_equal [], result[:skip_level_reports]
+    end
+  end
+
+  context "paging (#731)" do
+    setup do
+      ActsAsTenant.with_tenant(@tenant) do
+        @directs = [ PersonFrameworkAssignment.find_by!(person_id: @report.id) ]
+        @directs += Array.new(2) do |i|
+          create(:person_framework_assignment, tenant: @tenant, framework_id: @framework.framework_id,
+            person_id: create(:person, tenant: @tenant, manager_id: @person.id).id, created_at: (i + 1).minutes.from_now)
+        end
+        @skips = Array.new(2) do |i|
+          create(:person_framework_assignment, tenant: @tenant, framework_id: @framework.framework_id,
+            person_id: create(:person, tenant: @tenant, manager_id: @report.id).id, created_at: (i + 1).minutes.from_now)
+        end
+      end
+    end
+
+    should "return the line whole across pages, direct reports first, nothing repeated or missed" do
+      pages = walk(limit: 2)
+
+      assert_equal 3, pages.size
+      assert_equal @directs.map(&:id), pages.flat_map { |p| p[:direct_reports].map { it[:id] } }
+      assert_equal @skips.map(&:id), pages.flat_map { |p| p[:skip_level_reports].map { it[:id] } }
+      assert pages.all? { |p| p[:own].size == 1 }, "own is whole on every page"
+      assert_nil pages.last[:next_cursor]
+    end
+
+    should "return one page and a null cursor when the line fits" do
+      result = call_op
+
+      assert_equal 3, result[:direct_reports].size
+      assert_equal 2, result[:skip_level_reports].size
+      assert_nil result[:next_cursor]
+    end
+
+    should "refuse a cursor it did not give out" do
+      assert_raises(Operations::Base::ParameterError) { call_page(cursor: "not-a-cursor") }
+    end
+
+    should "list only the caller's own line from a cursor someone else made" do
+      stranger = ActsAsTenant.with_tenant(@tenant) do
+        create(:person_framework_assignment, tenant: @tenant, framework_id: @framework.framework_id,
+          person_id: create(:person, tenant: @tenant).id)
+      end
+      forged = Operations::KeysetCursor.encode("direct", [ "1970-01-01T00:00:00.000000Z", "00000000-0000-0000-0000-000000000000" ])
+
+      result = call_page(cursor: forged)
+      ids = result[:direct_reports].map { it[:id] } + result[:skip_level_reports].map { it[:id] }
+
+      assert_equal (@directs + @skips).map(&:id), ids
+      assert_not_includes ids, stranger.id
+    end
+
+    should "leave out a person who left the line before a later page" do
+      first = call_page(limit: 2)
+      ActsAsTenant.with_tenant(@tenant) { Person.find(@skips.first.person_id).update_columns(manager_id: nil) }
+
+      rest = call_page(limit: 2, cursor: first[:next_cursor])
+
+      assert_equal [ @directs.last.id ], rest[:direct_reports].map { it[:id] }
+      assert_equal [ @skips.last.id ], rest[:skip_level_reports].map { it[:id] }
+    end
+
+    should "use the default page for a limit that is not positive" do
+      result = call_page(limit: 0)
+
+      assert_equal 3, result[:direct_reports].size
+      assert_nil result[:next_cursor]
     end
   end
 
