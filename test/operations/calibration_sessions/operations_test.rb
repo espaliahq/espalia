@@ -216,7 +216,7 @@ class Operations::CalibrationSessions::OperationsTest < ActiveSupport::TestCase
       )
 
       extra = create(:person, tenant: @tenant, manager: @em_1)
-      err = assert_raises(RuntimeError) do
+      err = assert_raises(Operations::Base::ParameterError) do
         Operations::CalibrationSessions::AddCalibrant.call(
           context: @facilitator_context, params: { session_id: @session_id, person_id: extra.id }
         )

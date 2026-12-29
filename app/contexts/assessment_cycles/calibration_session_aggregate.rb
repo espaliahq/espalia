@@ -62,15 +62,15 @@ class AssessmentCycles::CalibrationSessionAggregate
   #   seeded population intersects the raters
   def define(session_id, cycle_id, framework_id, name, framework_version,
              facilitator_id:, participant_ids: [], calibrant_person_ids: [], defined_by: nil)
-    raise "Session already defined" unless @status == :new
-    raise "Name can't be blank" if name.to_s.strip.empty?
-    raise "Facilitator is required" if facilitator_id.to_s.strip.empty?
-    raise "Cycle is required" if cycle_id.to_s.strip.empty?
+    raise DomainRefusal, "Session already defined" unless @status == :new
+    raise DomainRefusal, "Name can't be blank" if name.to_s.strip.empty?
+    raise DomainRefusal, "Facilitator is required" if facilitator_id.to_s.strip.empty?
+    raise DomainRefusal, "Cycle is required" if cycle_id.to_s.strip.empty?
 
     participants = participant_ids.uniq
     calibrants = calibrant_person_ids.uniq
     overlap = calibrants & (participants + [ facilitator_id ])
-    raise "Calibrants can't include session raters: #{overlap.join(', ')}" if overlap.any?
+    raise DomainRefusal, "Calibrants can't include session raters: #{overlap.join(', ')}" if overlap.any?
 
     apply(AssessmentCycles::Events::CalibrationSessionDefined.new(data: {
       session_id: session_id,
@@ -95,7 +95,7 @@ class AssessmentCycles::CalibrationSessionAggregate
   # @raise [RuntimeError] if not in draft or already a participant
   def add_participant(participant_id, added_by: nil)
     ensure_draft!
-    raise "Already a participant" if @participant_ids.include?(participant_id)
+    raise DomainRefusal, "Already a participant" if @participant_ids.include?(participant_id)
 
     if @calibrant_ids.include?(participant_id)
       apply(AssessmentCycles::Events::CalibrationCalibrantRemoved.new(data: {
@@ -122,7 +122,7 @@ class AssessmentCycles::CalibrationSessionAggregate
   # @raise [RuntimeError] if not in draft or not a participant
   def remove_participant(participant_id, removed_by: nil)
     ensure_draft!
-    raise "Not a participant" unless @participant_ids.include?(participant_id)
+    raise DomainRefusal, "Not a participant" unless @participant_ids.include?(participant_id)
 
     apply(AssessmentCycles::Events::CalibrationParticipantRemoved.new(data: {
       session_id: @session_id,
@@ -139,9 +139,9 @@ class AssessmentCycles::CalibrationSessionAggregate
   #   person is a rater in this session (participant or facilitator)
   def add_calibrant(person_id, added_by: nil)
     ensure_draft!
-    raise "Already a calibrant" if @calibrant_ids.include?(person_id)
+    raise DomainRefusal, "Already a calibrant" if @calibrant_ids.include?(person_id)
     if @participant_ids.include?(person_id) || person_id == @facilitator_id
-      raise "Session raters can't be calibrated in their own session"
+      raise DomainRefusal, "Session raters can't be calibrated in their own session"
     end
 
     apply(AssessmentCycles::Events::CalibrationCalibrantAdded.new(data: {
@@ -158,7 +158,7 @@ class AssessmentCycles::CalibrationSessionAggregate
   # @raise [RuntimeError] if not in draft or not a calibrant
   def remove_calibrant(person_id, removed_by: nil)
     ensure_draft!
-    raise "Not a calibrant" unless @calibrant_ids.include?(person_id)
+    raise DomainRefusal, "Not a calibrant" unless @calibrant_ids.include?(person_id)
 
     apply(AssessmentCycles::Events::CalibrationCalibrantRemoved.new(data: {
       session_id: @session_id,
@@ -176,8 +176,8 @@ class AssessmentCycles::CalibrationSessionAggregate
   # @raise [RuntimeError] if not in draft, or no participants/calibrants
   def start(started_by_id: nil)
     ensure_draft!
-    raise "Session needs at least one participant" if @participant_ids.empty?
-    raise "Session needs at least one calibrant" if @calibrant_ids.empty?
+    raise DomainRefusal, "Session needs at least one participant" if @participant_ids.empty?
+    raise DomainRefusal, "Session needs at least one calibrant" if @calibrant_ids.empty?
 
     apply(AssessmentCycles::Events::CalibrationSessionStarted.new(data: {
       session_id: @session_id,
@@ -247,11 +247,11 @@ class AssessmentCycles::CalibrationSessionAggregate
   def request_rating_revisit(person_id:, capability_stable_id:, level_ordinal:,
                              rater_id:, note:, requested_by_id: nil)
     ensure_started!
-    raise "Person is not in this session's population" unless @calibrant_ids.include?(person_id)
-    raise "Rater is not a participant in this session" unless @participant_ids.include?(rater_id)
-    raise "Revisit note cannot be blank" if note.to_s.strip.empty?
+    raise DomainRefusal, "Person is not in this session's population" unless @calibrant_ids.include?(person_id)
+    raise DomainRefusal, "Rater is not a participant in this session" unless @participant_ids.include?(rater_id)
+    raise DomainRefusal, "Revisit note cannot be blank" if note.to_s.strip.empty?
     cell = [ person_id, capability_stable_id, level_ordinal ]
-    raise "Revisit already requested for this rating in this session" if @revisited_cells.include?(cell)
+    raise DomainRefusal, "Revisit already requested for this rating in this session" if @revisited_cells.include?(cell)
 
     apply(AssessmentCycles::Events::CalibrationRatingRevisitRequested.new(data: {
       session_id: @session_id,
@@ -282,9 +282,9 @@ class AssessmentCycles::CalibrationSessionAggregate
                              level_ordinal:, requestee_id:, message: nil,
                              requested_by_id: nil)
     ensure_started!
-    raise "Person is not in this session's population" unless @calibrant_ids.include?(person_id)
-    raise "Request id cannot be blank" if request_id.to_s.strip.empty?
-    raise "Request already recorded in this session" if @raised_request_ids.include?(request_id)
+    raise DomainRefusal, "Person is not in this session's population" unless @calibrant_ids.include?(person_id)
+    raise DomainRefusal, "Request id cannot be blank" if request_id.to_s.strip.empty?
+    raise DomainRefusal, "Request already recorded in this session" if @raised_request_ids.include?(request_id)
 
     apply(AssessmentCycles::Events::CalibrationEvidenceRequestRaised.new(data: {
       session_id: @session_id,
@@ -310,9 +310,9 @@ class AssessmentCycles::CalibrationSessionAggregate
   #   is in the population
   def record_note(body:, capability_stable_id: nil, person_id: nil, recorded_by_id: nil)
     ensure_started!
-    raise "Note cannot be blank" if body.to_s.strip.empty?
+    raise DomainRefusal, "Note cannot be blank" if body.to_s.strip.empty?
     if person_id && !@calibrant_ids.include?(person_id)
-      raise "Note anchor is not in this session's population"
+      raise DomainRefusal, "Note anchor is not in this session's population"
     end
 
     apply(AssessmentCycles::Events::CalibrationNoteRecorded.new(data: {
@@ -331,8 +331,8 @@ class AssessmentCycles::CalibrationSessionAggregate
   # @param closed_by_id [String, nil] person_id of the closer
   # @raise [RuntimeError] if never defined or invalid reason
   def close(reason: "facilitator", closed_by_id: nil)
-    raise "Session not defined" if @status == :new
-    raise "Invalid close reason: #{reason}" unless CLOSE_REASONS.include?(reason)
+    raise DomainRefusal, "Session not defined" if @status == :new
+    raise DomainRefusal, "Invalid close reason: #{reason}" unless CLOSE_REASONS.include?(reason)
     return if @status == :closed
 
     apply(AssessmentCycles::Events::CalibrationSessionClosed.new(data: {
@@ -348,8 +348,8 @@ class AssessmentCycles::CalibrationSessionAggregate
   # @param archived_by_id [String, nil] person_id of the actor
   # @raise [RuntimeError] if never defined, or not closed
   def archive(archived_by_id: nil)
-    raise "Session not defined" if @status == :new
-    raise "Only a closed session can be archived" unless @status == :closed
+    raise DomainRefusal, "Session not defined" if @status == :new
+    raise DomainRefusal, "Only a closed session can be archived" unless @status == :closed
     return if @archived
 
     apply(AssessmentCycles::Events::CalibrationSessionArchived.new(data: {
@@ -364,7 +364,7 @@ class AssessmentCycles::CalibrationSessionAggregate
   # @param unarchived_by_id [String, nil] person_id of the actor
   # @raise [RuntimeError] if never defined
   def unarchive(unarchived_by_id: nil)
-    raise "Session not defined" if @status == :new
+    raise DomainRefusal, "Session not defined" if @status == :new
     return unless @archived
 
     apply(AssessmentCycles::Events::CalibrationSessionUnarchived.new(data: {
@@ -380,10 +380,10 @@ class AssessmentCycles::CalibrationSessionAggregate
   # @param renamed_by_id [String, nil] person_id of the actor
   # @raise [RuntimeError] if never defined, or the name is blank
   def rename(name, renamed_by_id: nil)
-    raise "Session not defined" if @status == :new
+    raise DomainRefusal, "Session not defined" if @status == :new
 
     stripped = name.to_s.strip
-    raise "Name can't be blank" if stripped.empty?
+    raise DomainRefusal, "Name can't be blank" if stripped.empty?
     return if stripped == @name
 
     apply(AssessmentCycles::Events::CalibrationSessionRenamed.new(data: {
@@ -397,17 +397,17 @@ class AssessmentCycles::CalibrationSessionAggregate
   private
 
   def ensure_draft!
-    raise "Session not defined" if @status == :new
-    raise "Session already started — participants and population are frozen" if @status == :started
-    raise "Session is closed" if @status == :closed
+    raise DomainRefusal, "Session not defined" if @status == :new
+    raise DomainRefusal, "Session already started — participants and population are frozen" if @status == :started
+    raise DomainRefusal, "Session is closed" if @status == :closed
   end
 
   # Outcomes are live-session acts: a draft session has no room to speak
   # for, and a closed one is history.
   def ensure_started!
-    raise "Session not defined" if @status == :new
-    raise "Session hasn't started" if @status == :draft
-    raise "Session is closed" if @status == :closed
+    raise DomainRefusal, "Session not defined" if @status == :new
+    raise DomainRefusal, "Session hasn't started" if @status == :draft
+    raise DomainRefusal, "Session is closed" if @status == :closed
   end
 
   # ── Event handlers ──
