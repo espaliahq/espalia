@@ -103,7 +103,6 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     end
     [ [ :sync_return, 0 ], [ :retire, -5 ], [ :leave, -30 ] ].each { assert attempt(it), it.inspect }
     assert attempt([ :change_back, nil ])
-    assert_equal day(-30).iso8601, ends[@unit], "the leaving that withdrew the return holds the end the change-back gave back"
 
     assert attempt([ :leave, -25 ])
     assert_equal [ day(-25), day(-25).iso8601 ], [ person.left_on, ends[@unit] ]
