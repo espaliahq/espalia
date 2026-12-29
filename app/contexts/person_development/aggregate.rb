@@ -1786,6 +1786,10 @@ class PersonDevelopment::Aggregate
     # with the survivor stable_id and fail the ever-linked / parent-cell
     # checks against the pre-migration id still held here.
     (event.data[:mappings] || []).each do |mapping|
+      if %w[archived split].include?(mapping[:mapping_type])
+        drop_retired_links(mapping[:from_stable_id])
+        next
+      end
       next unless %w[same evolved].include?(mapping[:mapping_type])
       next if mapping[:to_stable_id].nil?
 
@@ -1808,6 +1812,14 @@ class PersonDevelopment::Aggregate
       rekey_suggestions(from, to) unless from == to
       rekey_ratings(from, to) unless from == to || @ratings_frozen
       rekey_alignment_cells(from, to) unless from == to
+    end
+  end
+
+  # The projection removes an evidence link on an archived or split
+  # capability, so the last-link guard counts only the links still live.
+  def drop_retired_links(stable_id)
+    @evidence.each_value do |evidence|
+      evidence[:links] = evidence[:links].reject { |(cap, _ordinal), _valence| cap == stable_id }
     end
   end
 
