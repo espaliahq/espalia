@@ -203,6 +203,21 @@ class Slack::IdentityTest < ActiveSupport::TestCase
       assert_equal 2, fake.email_lookups
     end
 
+    should "ask Slack again once a leaver's row changes, as it may have held a membership back" do
+      fake = CountingClient.new(emails: { "U_GONE" => "gone@example.com" })
+      leaver = ActsAsTenant.with_tenant(@tenant) do
+        create(:person, tenant: @tenant, email: "gone@example.com", status: "inactive", updated_at: 1.hour.ago)
+      end
+
+      with_cache do
+        resolve("U_GONE", fake)
+        travel(1.second) { ActsAsTenant.with_tenant(@tenant) { leaver.update!(email: "moved-on@example.com") } }
+        travel(2.seconds) { resolve("U_GONE", fake) }
+      end
+
+      assert_equal 2, fake.email_lookups
+    end
+
     should "resolve to a person added with their address, with no wait" do
       fake = CountingClient.new(emails: { "U_GHOST" => "ghost@example.com" })
 

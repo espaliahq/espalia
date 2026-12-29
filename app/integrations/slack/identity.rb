@@ -95,11 +95,12 @@ class Slack::Identity
   # Any change since the miss that could let the Slack user resolve: a
   # reconnect (which rewrites the tenant row), or a person, membership or
   # account created or changed. Then they resolve on a fresh `users.info`.
+  # Not only admitted rows: a leaver's address can hold a membership back.
   def self.changed_since?(tenant, missed_at)
     tenant.updated_at >= missed_at ||
-      Person.admitted.where(updated_at: missed_at..).exists? ||
-      TenantUser.admitted.where(updated_at: missed_at..).exists? ||
-      User.where(id: TenantUser.admitted.select(:user_id), updated_at: missed_at..).exists?
+      Person.where(updated_at: missed_at..).exists? ||
+      TenantUser.where(updated_at: missed_at..).exists? ||
+      User.where(id: TenantUser.select(:user_id), updated_at: missed_at..).exists?
   end
   private_class_method :changed_since?
 
