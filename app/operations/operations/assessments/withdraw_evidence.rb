@@ -6,17 +6,20 @@
 # same {EvidencePolicy#withdraw?} authorisation (author + tenant admin) and
 # {PersonDevelopment::CommandHandler#withdraw_evidence} dispatch.
 #
+# The item names its stream, so a withdrawal needs no assignment: leaving the
+# framework deletes the assignment, and the feedback must stay withdrawable.
+# A given `assignment_id` must match the item; one that no longer exists is
+# ignored.
+#
 # Feedback about a forgotten person takes the one exception their stream
 # allows: only its author may withdraw it, and with no reason, since a reason
-# would be new text about someone the erase removed. Most forgotten people
-# were offboarded first, which deleted their assignment. So that path reads
-# the stream from the item, and ignores an `assignment_id` that is stale.
+# would be new text about someone the erase removed.
 #
 # Write — :mcp_client approval. Withdrawal is a soft, audited, primarily
 # author-scoped action and is recoverable by recording the evidence again;
 # the same friction as recording it is appropriate.
 class Operations::Assessments::WithdrawEvidence < Operations::Base
-  description "Withdraw a feedback / evidence item (soft delete — hides it everywhere, preserves history). assignment_id is required, except for feedback about a forgotten person, where it may be left out or stale. Only the author can withdraw that feedback, and without a reason."
+  description "Withdraw a feedback / evidence item (soft delete — hides it everywhere, preserves history). assignment_id is optional; if given, it must be the item's. Works after the person has left the framework. For feedback about a forgotten person, only the author can withdraw it, and without a reason."
   category :write
   approval :mcp_client
 
@@ -37,11 +40,8 @@ class Operations::Assessments::WithdrawEvidence < Operations::Base
     if Person.find(evidence_item.person_id).forgotten?
       withdraw_about_former_member
     else
-      raise Operations::Base::ParameterError, "missing required parameter: assignment_id" if params[:assignment_id].blank?
-      raise ActiveRecord::RecordNotFound, "Couldn't find PersonFrameworkAssignment" if assignment.nil?
-
       PersonDevelopment::CommandHandler.new.withdraw_evidence(
-        assignment.person_id, assignment.framework_id, params[:evidence_id],
+        evidence_item.person_id, evidence_item.framework_id, params[:evidence_id],
         withdrawn_by_id: context.person.id,
         reason: params[:reason].presence
       )
