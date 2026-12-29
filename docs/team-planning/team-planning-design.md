@@ -536,8 +536,10 @@ winning change and the change that broke it, such as its unit's `UnitRetired`.
 
 It marks a placement in a closed position, or in a retired unit or one gone from the scenario;
 a position in such a unit, or overfilled; a unit under a retired parent; anyone in
-`unresolved`; a change about someone a scoped plan no longer covers, other than the
-assignment that moved them out, unnamed and under the change's own facet; and a succession
+`unresolved`; a scoped plan's root the plan put under a unit it made that has since left the
+scenario ([#488](https://github.com/espaliahq/espalia/issues/488)), while a root under a unit
+the Org Graph holds or retired, which may be outside the scope, is never judged or named; a change about
+someone a scoped plan no longer covers, other than the assignment that moved them out, unnamed and under the change's own facet; and a succession
 that lost a predecessor or whose successor is no longer live. A
 position in a retired unit is the position's item, not each occupant's.
 

@@ -238,6 +238,36 @@ class Operations::TeamPlanning::AttentionTest < ActiveSupport::TestCase
     end
   end
 
+  should "mark a scoped plan's root once the unit the plan put it under leaves the scenario, and clear it once that unit is back" do
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                      .set_kind_parents(@squad, parent_ids: [ @department, @team ], top: false, effective_on: "2026-02-01")
+    end
+    call(Operations::TeamPlanning::SetPlanScope, plan_id: @plan_id, unit_ids: [ @payments, @growth ])
+    platform = write(Operations::TeamPlanning::SetUnit, @q1, name: "Platform", parent_id: @growth, level_id: @team)[:unit_id]
+    write(Operations::TeamPlanning::SetUnit, @q2, unit_id: @payments, name: "Payments", parent_id: platform, level_id: @squad)
+    assert_empty items.select { it[1] == "unit" }
+
+    write(Operations::TeamPlanning::UndoChange, @q1)
+    payload = attention
+    assert_equal [ [ @payments, "unit", "Its parent is a unit no longer in this scenario" ] ], items.select { it[1] == "unit" }
+    assert_equal({ kind: "UnitSet", scenario_id: @q2 }, change_of(@payments).except(:event_id))
+    assert_equal "Payments", payload[:names][@payments]
+    [ @engineering, "Engineering" ].each { assert_not_includes payload.to_json, it }
+
+    write(Operations::TeamPlanning::RedoChange, @q1)
+    assert_empty items.select { it[1] == "unit" }
+  end
+
+  should "never judge a scoped plan's root the plan renamed under its baseline parent, nor name that parent" do
+    call(Operations::TeamPlanning::SetPlanScope, plan_id: @plan_id, unit_ids: [ @payments ])
+    write(Operations::TeamPlanning::SetUnit, @q2, unit_id: @payments, name: "Card payments", parent_id: @engineering, level_id: @squad)
+
+    payload = attention
+    assert_empty payload[:items].select { it[:subject_id] == @payments }
+    [ @engineering, "Engineering" ].each { assert_not_includes payload.to_json, it }
+  end
+
   should "mark someone placed who isn't on the map" do
     assign(@q2, @newcomer, { unit_id: @growth, allocation: 1 })
 

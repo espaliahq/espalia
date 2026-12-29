@@ -229,15 +229,19 @@ class TeamPlanning::Attention
 
   # A root of a scoped plan sits under a unit the plan doesn't cover, so that
   # parent is never gone. Once the plan puts the root under a unit the
-  # scenario retires, its parent is one the plan covers, and gone like any.
+  # scenario retires, or under one it made that has since gone, its parent is
+  # one the plan covered, and gone like any. A parent the Org Graph holds or
+  # retired may be outside the scope, so it is never judged or named.
   def units
     parted = @map.units.filter_map do |unit|
-      next if unit.parent_id.nil? || @live.include?(unit.parent_id) || (@roots.include?(unit.id) && !@retired.include?(unit.parent_id))
+      next if unit.parent_id.nil? || @live.include?(unit.parent_id) || (@roots.include?(unit.id) && !covered_parent_gone?(unit))
 
       item(unit.id, UNIT, "Its parent is #{gone(unit.parent_id)}", broken_by: [ [ unit.parent_id, UNIT ] ])
     end
     parted + (@roots - @live - @retired).map { item(it, UNIT, "The plan covers it, but the organisation no longer has it") }
   end
+
+  def covered_parent_gone?(root) = @retired.include?(root.parent_id) || !@map.org_unit_levels.key?(root.parent_id)
 
   # A unit type's rules can narrow after the plan placed a unit, so the plan
   # marks the unit instead of refusing what it already holds. It reads the
