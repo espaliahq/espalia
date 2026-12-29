@@ -88,6 +88,7 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
     end
 
     assert_kind_of OrgGraph::Events::MembershipEnded, person_events.last
+    assert_equal "2026-06-30", person_events.last.data[:effective_on]
     as_tenant do
       assert_equal [ [ @billing, Date.new(2026, 2, 1) ] ], OrgMembership.where(person_id: @ada.id).pluck(:unit_id, :member_since)
     end
@@ -121,6 +122,21 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
       ended = OrgUnitActivity.where(unit_id: @payments, person_id: grace.id, event_type: "MembershipEnded").sole
       assert_equal "HiBob supplies this; change it there", change_backs.refusal(ended)
     end
+  end
+
+  should "end, without placing, someone whose membership of the successor ended after the move's day" do
+    hand_back_with_held_membership
+    as_tenant do
+      @people.set_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-02-01")
+      @people.end_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-05-01")
+      @admin.record_succession(SecureRandom.uuid_v7, predecessor_ids: [ @payments ], successor_ids: [ @billing ],
+                                                     effective_on: "2026-03-31", retire_predecessors: true)
+    end
+
+    ended = person_events.last
+    assert_kind_of OrgGraph::Events::MembershipEnded, ended
+    assert_equal [ @payments, "hibob", "2026-03-31" ], ended.data.values_at(:unit_id, :provider, :effective_on)
+    as_tenant { assert_not OrgMembership.exists?(person_id: @ada.id) }
   end
 
   should "still refuse to end a membership of a live unit as anyone but the unit's provider" do

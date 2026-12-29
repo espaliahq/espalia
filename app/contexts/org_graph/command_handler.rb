@@ -832,19 +832,22 @@ class OrgGraph::CommandHandler
 
   # The holder of a retired unit's membership can't place people in the
   # successor, so it ends the membership and Espalia places them there on the
-  # same terms: a retirement drops nobody out of every team. An end names the
-  # membership's last day, so it falls the day before the move, as a move's
-  # does, unless the membership last changed that day.
+  # same terms: a retirement drops nobody out of every team. The end names the
+  # membership's last day, so it falls the day before the place begins, as a
+  # move's does, unless the membership last changed on the move's day. Someone
+  # who has left, is already in the successor, or ended a membership there
+  # after that day is ended on the move's day and not placed, as a move would.
   def hand_to_espalia(person, person_id, from, unit, provider, options)
     options = attributed(options, :moved_by_id)
     moved_by_id = options.delete(:moved_by_id)
-    stays = person.left? || person.membership_provider(unit.id)
-    ensure_provides_unit!(unit, OrgGraph::StructureAggregate::ESPALIA, person_id, held: nil) unless stays
-    terms = person.membership_terms(from.id)
     on = Date.iso8601(options.delete(:effective_on).to_s)
     last_day = person.membership_changed_on(from.id) < on ? on - 1 : on
-    person.end_membership(from.id, provider:, ended_by_id: moved_by_id, effective_on: last_day, **options)
-    return if stays
+    ended_on = person.membership_ended_on(unit.id)
+    placing = !(person.left? || person.membership_provider(unit.id) || (ended_on && ended_on > last_day + 1))
+    ensure_provides_unit!(unit, OrgGraph::StructureAggregate::ESPALIA, person_id, held: nil) if placing
+    terms = person.membership_terms(from.id)
+    person.end_membership(from.id, provider:, ended_by_id: moved_by_id, effective_on: placing ? last_day : on, **options)
+    return unless placing
 
     person.set_membership(unit.id, provider: OrgGraph::StructureAggregate::ESPALIA, **terms, set_by_id: moved_by_id,
                                    effective_on: last_day + 1, **options)

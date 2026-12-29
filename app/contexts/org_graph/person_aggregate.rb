@@ -527,6 +527,10 @@ class OrgGraph::PersonAggregate
   def membership_terms(unit_id) = @memberships.fetch(unit_id.to_s.downcase, {}).slice(:allocation, :role)
 
   # @param unit_id [String]
+  # @return [Date, nil] the last day of the person's last ended membership of the unit
+  def membership_ended_on(unit_id) = @membership_ends[unit_id.to_s.downcase]&.then { Date.iso8601(it.to_s) }
+
+  # @param unit_id [String]
   # @return [Date, nil] the latest date a change to this membership took
   #   effect, which a backdated change leaves in place
   def membership_changed_on(unit_id)
