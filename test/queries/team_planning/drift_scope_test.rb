@@ -210,6 +210,16 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
     assert_equal [ "Field", nil ], [ scope.name_of("field"), scope.name_of(@sales) ]
   end
 
+  should "name a unit that leaves by the name it had before a rename the Org Graph has withdrawn" do
+    @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("field", @engineering, "Secret") ])
+    scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
+    withdrawn = change(:unit_renamed, 1, person_id: nil, unit_id: "field", before: { "name" => "Field" }, after: { "name" => "Secret" }, withdrawn: true)
+    out = change(:unit_moved, 5, person_id: nil, unit_id: "field", before: { "parent_id" => @engineering }, after: { "parent_id" => @sales })
+    scope.call([ withdrawn, out ], through: Date.new(2026, 1, 10))
+
+    assert_equal "Field", scope.name_of("field")
+  end
+
   should "still cover a unit the plan covers today that was renamed outside before today and brought back" do
     @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("field", @engineering) ])
     scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })

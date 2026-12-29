@@ -126,7 +126,7 @@ class TeamPlanning::DriftScope
 
   def held_people(map) = map.people.to_set(&:id) | map.departed.to_set(&:person_id)
 
-  def judge(change) = cut(change).tap { advance(change) unless change.withdrawn }
+  def judge(change) = cut(change).tap { change.withdrawn ? unrenamed(change) : advance(change) }
 
   # One Org Graph event writes several facts, so a withdrawal names its change
   # by more than the event.
@@ -208,6 +208,13 @@ class TeamPlanning::DriftScope
 
   def renamed(change)
     @names[change.unit_id] = change.after&.dig("name") if change.kind == :unit_renamed
+  end
+
+  # The base's names hold a rename the Org Graph has since withdrawn.
+  def unrenamed(change)
+    return unless change.kind == :unit_renamed && @names[change.unit_id] == change.after&.dig("name")
+
+    @names[change.unit_id] = change.before&.dig("name")
   end
 
   # Someone the plan covers who loses their last place stays, as unassigned,
