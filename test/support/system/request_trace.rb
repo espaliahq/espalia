@@ -14,19 +14,27 @@ class RequestTrace
   MAX_ENTRIES = 100
 
   @lock = Mutex.new
-  @entries = nil
+  @entries = []
+  @next_seq = 1
+  @armed = false
 
   class << self
-    # Starts a fresh record.
+    # Starts a fresh record, keeping the requests still in flight: one that
+    # began before the click can be the one that writes an older session.
     #
     # @return [void]
     def arm!
-      @lock.synchronize { @entries = [] }
+      @lock.synchronize do
+        @entries = in_flight
+        @entries.each.with_index(1) { |entry, seq| entry.seq = seq }
+        @next_seq = @entries.size + 1
+        @armed = true
+      end
     end
 
     # @return [Array<Array(Integer, String)>] the record's [ms, event] pairs, on SignalTimeline's clock
     def marks
-      describe(@lock.synchronize { @entries&.map(&:dup) || [] })
+      describe(@lock.synchronize { @armed ? @entries.map(&:dup) : [] })
     end
 
     # @param entries [Array<Entry>]
@@ -41,15 +49,20 @@ class RequestTrace
       end
     end
 
+    # Records every request, armed or not, so one in flight at the click is
+    # known; before the first arm it keeps only those in flight, and after it
+    # drops the oldest finished request past MAX_ENTRIES.
+    #
     # @param env [Hash]
-    # @return [Entry, nil] nil when the record isn't armed or is full
+    # @return [Entry]
     def start(env)
       @lock.synchronize do
-        next if @entries.nil? || @entries.size >= MAX_ENTRIES
-
-        entry = Entry.new(seq: @entries.size + 1, verb: env["REQUEST_METHOD"], action: "(not routed)",
-                          started_at: precise_now)
+        @entries = in_flight unless @armed
+        entry = Entry.new(seq: @next_seq, verb: env["REQUEST_METHOD"], action: "(not routed)", started_at: precise_now)
+        @next_seq += 1
         @entries << entry
+        oldest_finished = @entries.index(&:finished_at)
+        @entries.delete_at(oldest_finished) if @entries.size > MAX_ENTRIES && oldest_finished
         entry
       end
     end
@@ -64,6 +77,8 @@ class RequestTrace
     end
 
     private
+
+    def in_flight = @entries.reject(&:finished_at)
 
     # SignalTimeline's clock, unrounded, so two requests in one millisecond
     # still order.
@@ -101,8 +116,6 @@ class RequestTrace
     return @app.call(env) if env["PATH_INFO"].to_s.match?(SKIPPED_PATHS)
 
     entry = self.class.start(env)
-    return @app.call(env) unless entry
-
     flash_in = flash_in?(env["HTTP_COOKIE"])
     status, headers, body = @app.call(env)
     self.class.finish(entry, **outcome(env, status, headers), flash_in:)

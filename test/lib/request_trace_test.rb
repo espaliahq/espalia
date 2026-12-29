@@ -43,8 +43,8 @@ class RequestTraceTest < ActiveSupport::TestCase
     assert_no_match(/request 5/, finished[0], "a POST that wrote no session is no write")
   end
 
-  should "record nothing until armed, and skip assets and cable" do
-    RequestTrace.instance_variable_set(:@entries, nil)
+  should "report nothing until armed, and skip assets and cable" do
+    RequestTrace.instance_variable_set(:@armed, false)
     app_writing(action: "things#index").call(rack_env("GET", "/things"))
     assert_empty RequestTrace.marks
 
@@ -52,6 +52,18 @@ class RequestTraceTest < ActiveSupport::TestCase
     app_writing(action: "x#y").call(rack_env("GET", "/assets/app.css"))
     app_writing(action: "x#y").call(rack_env("GET", "/cable"))
     assert_empty RequestTrace.marks
+  end
+
+  should "keep a request that was in flight when it armed, and number it first" do
+    early = RequestTrace.start(rack_env("GET", "/frames/1"))
+    RequestTrace.finish(RequestTrace.start(rack_env("GET", "/done")), status: 200)
+    RequestTrace.arm!
+    app_writing(action: "things#create").call(rack_env("POST", "/things"))
+    RequestTrace.finish(early, status: 200, action: "frames#show")
+
+    lines = RequestTrace.marks.map(&:last)
+    assert_equal [ "request 1 started: GET frames#show", "request 2 started: POST things#create" ], lines.grep(/started/)
+    assert_no_match(%r{/done}, lines.join)
   end
 
   should "show a request that has not finished as started only" do
