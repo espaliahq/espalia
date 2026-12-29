@@ -454,7 +454,7 @@ dismissal. `request_evidence` refuses its requester itself, and
 `withdraw_own_feedback` is the one write a forgotten author still makes: it
 only takes back their own words, and its exception opens no lock. The
 feedback exchange's importer uses it when a forgotten author withdraws their
-feedback in the peer system. `seed_ratings_from_prior_cycle` names no writer:
+feedback in the peer system, and drops their edits. `seed_ratings_from_prior_cycle` names no writer:
 it carries ratings forward after `join_cycle` has appended, and its events
 name no one. The same test walks every command that takes a writer and
 fails on one that doesn't pass it.
