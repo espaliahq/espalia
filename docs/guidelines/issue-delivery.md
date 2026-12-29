@@ -73,9 +73,8 @@ touches **before** writing code; do not rely on defaults.
 10. **Run `/code-review` on the branch diff before opening the PR.** Verify each
     finding against the code, land the real ones as their own stacked commits,
     and say in your final report which you skipped and why. Reject a false
-    finding with its reason. A real one may be left for later only if
-    [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) lets you
-    file it. Whether this pass
+    finding with its reason. A real one may be left for later only as
+    [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows. Whether this pass
     is enough to merge is set by the `/code-review` bar in
     [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself).
 11. **Update the guidelines your change falsifies** — in the same PR, not as a
@@ -147,9 +146,14 @@ new one. The maintainer asked for these to be folded in and closed.
   - a change of behaviour in its own right, which ships alone;
   - a decision that is the maintainer's to make;
   - anything that needs a new event type or a production step.
-- **Never file a security fault the PR didn't introduce as a public issue.**
-  Report it as [SECURITY.md](../../SECURITY.md) says, and fix it in a PR of its
-  own.
+- **Keep a security fault the PR didn't introduce out of every public place:**
+  no issue, PR, commit or comment describes it. Tell the maintainer privately,
+  or report it as [SECURITY.md](../../SECURITY.md) says. The maintainer decides
+  when and how it is fixed.
+
+A real finding is left for later only in one of these ways: an issue tracks it,
+another branch has it in progress, it waits on the coordinator as a P3, or it
+was reported privately as a security fault.
 - **A fold never skips the gate.** A folded commit is a new commit, so the
   `/code-review` bar in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
@@ -228,13 +232,12 @@ Two of them close review threads, and they are not the same thing.
      stated reason, including any in a review body.
   2. The fixes, and the reasons for leaving any finding for later, have met
      the `/code-review` bar below on the branch at its latest commit, and no
-     finding from it is left open, except one an issue tracks under 3. A
+     finding from it is left open, except one left for later under 3. A
      commit after that pass needs it again.
      A clean merge of main carries the pass forward (see the `approve` rule
      below).
-  3. Every finding left for later has an issue that tracks it, and is one
-     [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) lets you
-     file.
+  3. Every finding left for later is left as
+     [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows.
 
   CI must also be green, and CodeRabbit's check must not still be pending on
   the head: a review still running can post new threads after the resolve.
