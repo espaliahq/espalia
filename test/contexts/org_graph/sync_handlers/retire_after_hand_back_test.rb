@@ -121,7 +121,7 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
 
     as_tenant do
       placed = OrgUnitActivity.where(unit_id: @billing, person_id: @ada.id, event_type: "MembershipSet").sole
-      assert_equal OrgGraph::ChangeBackHandler::WHOLE_RETIREMENT, change_backs.refusal(placed)
+      assert_equal "Payments was retired through a succession, so it can't come back", change_backs.refusal(placed)
     end
   end
 
