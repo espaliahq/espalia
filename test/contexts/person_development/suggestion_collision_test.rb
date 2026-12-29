@@ -12,11 +12,14 @@ class PersonDevelopment::SuggestionCollisionTest < ActiveSupport::TestCase
   end
 
   should "keep a dismissal, whichever side of the collision it is on" do
-    STATUSES.each do |other|
+    (STATUSES - [ "dismissed" ]).each do |other|
       assert_equal :keep_survivor, resolve(other, "dismissed"), "#{other} onto dismissed"
-      expected = other == "dismissed" ? :keep_survivor : :replace_survivor
-      assert_equal expected, resolve("dismissed", other), "dismissed onto #{other}"
+      assert_equal :replace_survivor, resolve("dismissed", other), "dismissed onto #{other}"
     end
+  end
+
+  should "keep both of two dismissals" do
+    assert_equal :move, resolve("dismissed", "dismissed")
   end
 
   should "keep a decision over an open suggestion, and the survivor's on a tie" do

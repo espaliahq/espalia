@@ -51,8 +51,8 @@ class Operations::TeamPlanning::UndoStep < Operations::Base
     undo_offer = step(aggregate, scenario_id, undo_id, hidden) { aggregate.restored_by_undo(scenario_id, undo_id) }
     redo_offer = step(aggregate, scenario_id, redo_id, hidden) { |entry| entry if entry.is_a?(::TeamPlanning::Events::Change) }
     { plan_id: plan.id, scenario_id:,
-      undo: accepted(plan, undo_offer) { it.undo_change(scenario_id:, event_id: undo_id, undone_by_id: actor_id) },
-      redo: accepted(plan, redo_offer) { it.redo_change(scenario_id:, event_id: redo_id, redone_by_id: actor_id) } }
+      undo: accepted(plan, scenario_id, undo_offer) { it.undo_change(scenario_id:, event_id: undo_id, undone_by_id: actor_id) },
+      redo: accepted(plan, scenario_id, redo_offer) { it.redo_change(scenario_id:, event_id: redo_id, redone_by_id: actor_id) } }
   end
 
   private
@@ -94,12 +94,14 @@ class Operations::TeamPlanning::UndoStep < Operations::Base
   # a departure outside dates an undo brings back, a move whose source step now
   # changes the same thing. Trying it on a copy that is never stored asks the
   # plan itself, so the offer can't drift from what it accepts.
-  def accepted(plan, offer)
+  def accepted(plan, scenario_id, offer)
     return nil unless offer
 
-    yield ::TeamPlanning::Repository.new.load_plan(plan.id)
+    aggregate = ::TeamPlanning::Repository.new.load_plan(plan.id)
+    yield aggregate
+    none_in_through_retired!(aggregate, scenario_id, aggregate.facet_of(scenario_id, offer[:event_id]))
     offer
-  rescue ::TeamPlanning::Error
+  rescue ::TeamPlanning::Error, Operations::Base::ParameterError
     nil
   end
 

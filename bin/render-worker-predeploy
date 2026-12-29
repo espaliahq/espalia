@@ -13,14 +13,9 @@ interval="${WORKER_MIGRATION_POLL_SECONDS:-15}"
 log() { echo "[worker predeploy $(date -u +%H:%M:%S)] $*"; }
 
 # A check that hangs, on a database that never answers, is cut off at the
-# time left. Without coreutils timeout (a macOS host) the check runs unbounded,
-# and the platform's cap is all that stops it.
+# time left, by coreutils timeout (gtimeout where Homebrew installs it).
 check() {
-  if command -v timeout >/dev/null; then
-    timeout --kill-after=10 "$1" bundle exec bin/rails deploy:abort_if_pending_migrations
-  else
-    bundle exec bin/rails deploy:abort_if_pending_migrations
-  fi
+  "$cutoff" --kill-after=10 "$1" bundle exec bin/rails deploy:abort_if_pending_migrations
 }
 
 give_up() {
@@ -33,11 +28,13 @@ give_up() {
   exit 1
 }
 
-if command -v timeout >/dev/null; then
-  log "each check is cut off at the time left ($(timeout --version | head -n 1))"
-else
-  log "no timeout command here, so a check that hangs runs until the platform's cap"
+cutoff=timeout
+command -v timeout >/dev/null || cutoff=gtimeout
+if ! command -v "$cutoff" >/dev/null; then
+  log "no timeout or gtimeout command here, so a check that hangs could not be cut off; install coreutils (on macOS: brew install coreutils) and run this again"
+  exit 1
 fi
+log "each check is cut off at the time left ($("$cutoff" --version | head -n 1))"
 
 started=$SECONDS
 status=0

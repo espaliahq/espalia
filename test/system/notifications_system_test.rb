@@ -213,15 +213,137 @@ class NotificationsSystemTest < ApplicationSystemTestCase
     assert_operator rect["right"], :<=, 375, "panel clipped off the right viewport edge"
   end
 
+  context "notifications that arrive during the bell's first load (#1304)" do
+    { "desktop" => DESKTOP_SIZE, "mobile" => MOBILE_SIZE }.each do |width, size|
+      should "show on the bell after one reload at #{width} width" do
+        resize_page_to(*size)
+        holding_first_bell_load do |wait_until_held, release|
+          visit root_path
+          wait_until_held.call
+          count_bell_reloads
+          assert_bell_listening
+
+          2.times { notify!(title: "Peer feedback") }
+          assert_selector "body[data-bell-signals='2']", visible: :all
+          assert_no_selector "turbo-frame#notification-bell[complete]", visible: :all
+
+          release.call
+        end
+
+        assert_selector "turbo-frame#notification-bell span", text: "2"
+        assert_equal "1", evaluate_script("document.body.dataset.bellReloads")
+      end
+
+      should "show on the bell when the first load fails at #{width} width" do
+        resize_page_to(*size)
+        with_first_bell_fetch(:fail) do
+          visit root_path
+          assert_selector "turbo-frame#notification-bell[busy]", visible: :all
+          assert_bell_listening
+
+          notify!(title: "Peer feedback")
+          assert_selector "body[data-bell-signals='1']", visible: :all
+          execute_script("window.failBellLoad()")
+
+          assert_selector "turbo-frame#notification-bell span", text: "1"
+        end
+      end
+
+      should "show on the bell when the first load never answers at #{width} width" do
+        resize_page_to(*size)
+        with_first_bell_fetch(:stall) do
+          visit root_path
+          assert_selector "turbo-frame#notification-bell[busy]", visible: :all
+          assert_bell_listening
+          execute_script(<<~JS)
+            document.querySelector("[data-controller='notifications-sync']").dataset.notificationsSyncStuckAfterValue = "300"
+          JS
+
+          notify!(title: "Peer feedback")
+
+          assert_selector "turbo-frame#notification-bell span", text: "1"
+        end
+      end
+    end
+  end
+
   private
 
   def assert_bell_updates_live
     visit root_path
-    assert_selector "turbo-cable-stream-source[channel='Live::NotificationsChannel'][connected]", visible: :all
+    assert_selector "turbo-frame#notification-bell[complete]", visible: :all
+    assert_bell_listening
     assert_no_selector "turbo-frame#notification-bell span", text: /\d/
 
     notify!(title: "Peer feedback")
 
     assert_selector "turbo-frame#notification-bell span", text: "1"
+  end
+
+  # The cable subscription is open and the controller that reloads the bell
+  # watches its signal, which it marks on body as each signal lands.
+  def assert_bell_listening
+    assert_selector "turbo-cable-stream-source[channel='Live::NotificationsChannel'][connected]", visible: :all
+    wait_for_stimulus("notifications-sync")
+    execute_script(<<~JS)
+      const signal = document.getElementById("notifications-sync-signal")
+      new MutationObserver(() => {
+        document.body.dataset.bellSignals = Number(document.body.dataset.bellSignals || 0) + 1
+      }).observe(signal.parentElement, { childList: true })
+    JS
+  end
+
+  def count_bell_reloads
+    execute_script(<<~JS)
+      document.addEventListener("turbo:before-fetch-request", (event) => {
+        if (event.target.id !== "notification-bell") return
+        document.body.dataset.bellReloads = Number(document.body.dataset.bellReloads || 0) + 1
+      })
+    JS
+  end
+
+  # Holds the next bell response on the server after its count is read, so the
+  # page gets a stale count only once the test releases it.
+  def holding_first_bell_load
+    assert_selector "turbo-frame#notification-bell[complete]", visible: :all
+    held = Queue.new
+    release = Queue.new
+    first = true
+    hold = ActiveSupport::Notifications.subscribe("process_action.action_controller") do |*, payload|
+      next unless first && payload[:controller] == "NotificationsController" && payload[:action] == "bell"
+
+      first = false
+      held << :in
+      release.pop(timeout: 30)
+    end
+
+    wait_until_held = -> { assert held.pop(timeout: Capybara.default_max_wait_time), "the bell's first load never reached the server" }
+    yield wait_until_held, -> { release << :go }
+  ensure
+    release&.push(:go)
+    ActiveSupport::Notifications.unsubscribe(hold) if hold
+  end
+
+  # Makes the first bell fetch of each page fail when the page calls
+  # window.failBellLoad() (:fail), or never answer (:stall).
+  def with_first_bell_fetch(outcome)
+    script = page.driver.browser.execute_cdp("Page.addScriptToEvaluateOnNewDocument", source: <<~JS)
+      (() => {
+        const realFetch = window.fetch.bind(window)
+        let first = true
+        window.fetch = (input, init) => {
+          if (first && String(input.url || input).includes(#{bell_notifications_path.to_json})) {
+            first = false
+            return new Promise((_, reject) => {
+              if (#{(outcome == :fail).to_json}) window.failBellLoad = () => reject(new TypeError("Failed to fetch"))
+            })
+          }
+          return realFetch(input, init)
+        }
+      })()
+    JS
+    yield
+  ensure
+    page.driver.browser.execute_cdp("Page.removeScriptToEvaluateOnNewDocument", identifier: script["identifier"]) if script
   end
 end
