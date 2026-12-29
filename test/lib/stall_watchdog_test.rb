@@ -17,6 +17,13 @@ class StallWatchdogTest < ActiveSupport::TestCase
     assert_match "stall_watchdog_test.rb", out.string
   end
 
+  should "end the run even when it cannot write the report" do
+    out = Class.new(StringIO) { def puts(*) = raise(Errno::EPIPE) }.new
+    watchdog("SomeSystemTest#test_stuck", limit: 0.05, out:).start
+
+    assert @exits.pop(timeout: 2)
+  end
+
   should "stay silent for a test that finishes inside the limit" do
     out = StringIO.new
     watchdog("SomeSystemTest#test_fast", limit: 0.2, out:).start.stop

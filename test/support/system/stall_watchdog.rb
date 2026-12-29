@@ -7,9 +7,14 @@
 # It never raises into the stuck test: a raise there can land in teardown,
 # skip the fixture rollback or leave the browser's connection mid-response.
 class StallWatchdog
-  # Far above the slowest system test: CI's whole system job takes about four
-  # minutes. SYSTEM_TEST_STALL_SECONDS overrides it.
-  LIMIT = Float(ENV.fetch("SYSTEM_TEST_STALL_SECONDS", 600))
+  # Above the worst a failing test can take on the suite's own timeouts (three
+  # 120s browser retries in setup, then a screenshot and a reset in teardown),
+  # so only a test that will not end reaches it. SYSTEM_TEST_STALL_SECONDS
+  # overrides it.
+  LIMIT = Float(ENV.fetch("SYSTEM_TEST_STALL_SECONDS", 1200))
+
+  # Stops counting while the machine sleeps; macOS's CLOCK_MONOTONIC does not.
+  AWAKE_CLOCK = defined?(Process::CLOCK_UPTIME_RAW) ? Process::CLOCK_UPTIME_RAW : Process::CLOCK_MONOTONIC
 
   # The process that loads the tests, before Rails forks any parallel worker.
   RUN_PID = Process.pid
@@ -57,17 +62,7 @@ class StallWatchdog
 
   # @return [StallWatchdog] self
   def start
-    @watcher = Thread.new do
-      next if @done.pop(timeout: @limit)
-
-      @lock.synchronize do
-        next if @stopped
-
-        @out.puts(report)
-        @out.flush
-        @exit.call
-      end
-    end
+    @watcher = Thread.new { end_run if stalled? }
     self
   end
 
@@ -88,5 +83,33 @@ class StallWatchdog
       lines.concat(Array(thread.backtrace).map { "     #{it}" })
     end
     lines.join("\n")
+  end
+
+  private
+
+  def stalled?
+    deadline = awake_seconds + @limit
+    loop do
+      remaining = deadline - awake_seconds
+      return true if remaining <= 0
+      return false if @done.pop(timeout: remaining)
+    end
+  end
+
+  def awake_seconds = Process.clock_gettime(AWAKE_CLOCK)
+
+  def end_run
+    @lock.synchronize do
+      next if @stopped
+
+      begin
+        @out.puts(report)
+        @out.flush
+      rescue StandardError
+        nil
+      ensure
+        @exit.call
+      end
+    end
   end
 end
