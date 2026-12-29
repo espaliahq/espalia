@@ -187,4 +187,33 @@ class PersonDevelopment::SuggestionCommandsTest < ActiveSupport::TestCase
       assert_equal before, table
     end
   end
+
+  should "refuse a decision by a forgotten person, and store nothing" do
+    decider = ActsAsTenant.with_tenant(@tenant) { create(:person, tenant: @tenant) }
+    decider.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
+    before = event_store.read.stream(stream).count
+
+    error = assert_raises(PersonDevelopment::ForgottenSubject::Forgotten) do
+      ActsAsTenant.with_tenant(@tenant) do
+        PersonDevelopment::SuggestionWrites.with_aggregate(@alex.id, @framework_id, evidence_ids: [ @item.id ],
+                                                           writer: decider.id) { flunk "the decision ran" }
+      end
+    end
+
+    assert_equal PersonDevelopment::ForgottenSubject::WRITER_FORGOTTEN, error.message
+    assert_equal before, event_store.read.stream(stream).count
+  end
+
+  should "hold the writer before the subject ahead of a modal save" do
+    held = []
+    PersonDevelopment::ForgottenSubject.stub(:hold, ->(id) { held << id }) do
+      ActsAsTenant.with_tenant(@tenant) do
+        EvidencePlacementSuggestion.transaction do
+          PersonDevelopment::SuggestionWrites.lock_ahead(@alex.id, [ @item.id ], writer: "the-writer")
+        end
+      end
+    end
+
+    assert_equal [ "the-writer", @alex.id ], held
+  end
 end
