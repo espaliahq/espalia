@@ -114,6 +114,11 @@ class PersonDevelopment::Projections::EvidenceSuggestions
     end
   end
 
+  # A person's decision after a row closed comes from a stream recorded before
+  # publishes closed them, as a closed suggestion refuses every command; the
+  # aggregate lets it stand too.
+  def decidable = EvidencePlacementSuggestion.where(status: %w[pending closed])
+
   def handle_superseded(event)
     EvidencePlacementSuggestion.pending.where(id: Array(event.data[:suggestion_ids]))
       .update_all(status: "superseded", updated_at: Time.current)
@@ -125,14 +130,14 @@ class PersonDevelopment::Projections::EvidenceSuggestions
   end
 
   def handle_dismissed(event)
-    EvidencePlacementSuggestion.pending.where(id: event.data[:suggestion_id]).update_all(
+    decidable.where(id: event.data[:suggestion_id]).update_all(
       status: "dismissed", decided_by_id: event.data[:dismissed_by_id], decided_at: event.data[:dismissed_at],
       dismiss_reason: event.data[:reason].presence, updated_at: Time.current
     )
   end
 
   def handle_link(event, decided_by_id)
-    row = event.data[:via_suggestion_id] && EvidencePlacementSuggestion.pending.find_by(id: event.data[:via_suggestion_id])
+    row = event.data[:via_suggestion_id] && decidable.find_by(id: event.data[:via_suggestion_id])
     return unless row
 
     row.update!(status: event.data[:valence] == row.valence ? "accepted" : "edited",

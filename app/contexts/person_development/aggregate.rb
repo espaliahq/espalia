@@ -2153,7 +2153,7 @@ class PersonDevelopment::Aggregate
   end
 
   on PersonDevelopment::Events::EvidencePlacementSuggestionsSuperseded do |event|
-    Array(event.data[:suggestion_ids]).each { |id| decide_suggestion(id, "superseded") }
+    Array(event.data[:suggestion_ids]).each { |id| decide_suggestion(id, "superseded", over: %w[pending]) }
   end
 
   on PersonDevelopment::Events::EvidencePlacementSuggestionDismissed do |event|
@@ -2170,8 +2170,10 @@ class PersonDevelopment::Aggregate
     end
   end
 
-  def decide_suggestion(suggestion_id, status)
+  # A closed suggestion refuses every command, so a person's decision after one
+  # is from a stream recorded before publishes closed them, and it stands.
+  def decide_suggestion(suggestion_id, status, over: %w[pending closed])
     state = @suggestions[suggestion_id]
-    state[:status] = status if state&.dig(:status) == "pending"
+    state[:status] = status if over.include?(state&.dig(:status))
   end
 end
