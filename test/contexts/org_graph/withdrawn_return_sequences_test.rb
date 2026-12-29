@@ -20,6 +20,7 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   MOVES = [ -75, -45 ].freeze
   SYNC_RETURNS = [ -95, -70, -61, -45, -30 ].freeze
   SYNC_LEAVINGS = [ -96, -65, -50 ].freeze
+  # A sync's return has no floor, so only it dates a return before the leaving it follows.
   SYNC_STEPS = { sync_return: :return, sync_leave: :leave }.freeze
 
   setup do
@@ -186,7 +187,6 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       before = observe
       accepted = attempt(step)
       taken << step
-      next held_breaks(before).map { "#{it}: #{taken.inspect}" } if accepted == :held
       next [ "refused: #{taken.inspect}" ] if !accepted && (every_step || (last_accepted && at == steps.size - 1))
       next [] unless accepted
 
@@ -230,24 +230,22 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     end
   end
 
-  # @return [Boolean, Symbol] whether the command was accepted, or :held for a sync's return held for an admin
+  # @return [Boolean] whether the command was accepted
   def attempt((name, offset))
     in_tenant do
       case name
       when :leave then handler.mark_left(@person.id, effective_on: day(offset))
       when :return then handler.mark_returned(@person.id, effective_on: day(offset))
       when :sync_return
-        held = nil
         OrgGraph::CommandHandler.new(actor: SYSTEM).sync_person(@person.id, provider: "espalia", effective_on: day(offset).iso8601,
-                                                                            employment_status: "employed") { |_, return_held| held = return_held }
-        next :held if held
+                                                                            employment_status: "employed")
       when :sync_leave
         # A sync runs today, and no leaving or return is dated after it.
         next false if person.status_changed_on&.>(day(offset + 1))
 
         @leaving_held = nil
         OrgGraph::CommandHandler.new(actor: SYSTEM).sync_person(@person.id, provider: "espalia", effective_on: day(offset + 1).iso8601,
-                                                                            employment_status: "left", left_on: day(offset).iso8601) { |held, _| @leaving_held = held }
+                                                                            employment_status: "left", left_on: day(offset).iso8601) { @leaving_held = it }
       when :retire
         structure.retire_unit(@unit, effective_on: day(offset).iso8601)
         @retirement = [ structure_events.of_type(OrgGraph::Events::UnitRetired).last.event_id, day(offset).iso8601 ]
@@ -382,15 +380,6 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
         period&.dig(:last) && period[:changed_on].to_s <= left.to_s && period[:last].to_s > left.to_s && period[:last].to_s < back.to_s
       end
     end
-  end
-
-  # A held return writes nothing, and the person stays left from a date after it.
-  def held_breaks(before)
-    after = observe
-    breaks = []
-    breaks << "a held return changed the record" unless after[:returns] == before[:returns] && after[:aggregate].left? &&
-                                                       after[:aggregate].left_on == before[:aggregate].left_on
-    breaks.concat(parity_breaks(after))
   end
 
   # The record and History agree on every absence but one class: after a
