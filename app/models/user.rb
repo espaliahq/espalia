@@ -33,6 +33,14 @@ class User < ApplicationRecord
   # source. A validated save fails on `global_admin_source` instead.
   class GlobalAdminSourceMissing < StandardError; end
 
+  # Raised by a save that skips validation, names a source and sets `global_admin` to the value
+  # its copy loaded, after another save changed the stored flag. A validated save fails on
+  # `global_admin` instead.
+  class GlobalAdminChangedElsewhere < StandardError; end
+
+  GLOBAL_ADMIN_CHANGED_ELSEWHERE = "was changed by another save since this copy loaded, so this one would " \
+                                   "change nothing: reload the account and try again"
+
   # Row lock for credential changes. Weaker than FOR UPDATE so that a foreign key
   # check, which takes FOR KEY SHARE, never waits on it. Grant, approval and refresh
   # inserts take this lock on purpose, to queue behind {#end_mcp_access!}.
@@ -54,12 +62,14 @@ class User < ApplicationRecord
 
   # A source applies only to the attempt it was named for: one that leaves the flag alone, or
   # fails validation, uses it up, so a later change has to name its own.
+  before_validation :refuse_stale_global_admin, unless: :will_save_change_to_global_admin?
   before_validation -> { self.global_admin_source = nil }, unless: :will_save_change_to_global_admin?
   after_validation -> { self.global_admin_source = nil }, if: -> { errors.any? }
 
   # `update_column(s)`, `update_all`, `insert_all`, `upsert_all` and raw SQL skip these; see docs/architecture/domain-models.md.
   before_save :require_global_admin_source, if: :will_save_change_to_global_admin?
   before_save :read_stored_global_admin, if: :will_save_change_to_global_admin?
+  before_save :raise_on_stale_global_admin, unless: :will_save_change_to_global_admin?
   after_save :record_global_admin_change
 
   # Auto follows the operating system. Personal and cross-tenant: a tenant
@@ -497,6 +507,35 @@ class User < ApplicationRecord
 
     @global_admin_stored = self.class.where(id:).lock.pick(:global_admin)
     raise ActiveRecord::RecordNotFound.new("#{self.class} #{id} no longer exists", self.class.name, :id, id) if @global_admin_stored.nil?
+  end
+
+  # A copy that names a source and sets the flag it loaded sees no change, so the save would
+  # write nothing. When another save changed the stored flag since, that copy means to set it
+  # back, and returning true would tell it the flag is set.
+  #
+  # @return [Boolean]
+  def global_admin_changed_elsewhere?
+    return false if global_admin_source.blank? || new_record?
+
+    stored = self.class.where(id:).lock.pick(:global_admin)
+    raise ActiveRecord::RecordNotFound.new("#{self.class} #{id} no longer exists", self.class.name, :id, id) if stored.nil?
+
+    stored != global_admin
+  end
+
+  def refuse_stale_global_admin
+    return unless global_admin_changed_elsewhere?
+
+    errors.add(:global_admin, GLOBAL_ADMIN_CHANGED_ELSEWHERE)
+    self.global_admin_source = nil
+    throw :abort
+  end
+
+  def raise_on_stale_global_admin
+    return unless global_admin_changed_elsewhere?
+
+    self.global_admin_source = nil
+    raise GlobalAdminChangedElsewhere, "global_admin #{GLOBAL_ADMIN_CHANGED_ELSEWHERE}."
   end
 
   # Records only a change to the stored flag. Clears the source after every save, so a source

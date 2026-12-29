@@ -40,6 +40,38 @@ class GlobalAdminChangeTest < ActiveSupport::TestCase
       assert_equal [ [ true, "console" ] ], changes_for(user).pluck(:global_admin, :source)
     end
 
+    should "refuse a stale copy that sets back the flag it loaded, and leave the other change" do
+      user = create(:user)
+      stale = User.find(user.id)
+      user.update!(global_admin: true, global_admin_source: "console")
+
+      assert_not stale.update(global_admin: false, global_admin_source: "console")
+      assert_includes stale.errors[:global_admin], User::GLOBAL_ADMIN_CHANGED_ELSEWHERE
+      assert user.reload.global_admin?
+      assert_equal [ [ true, "console" ] ], changes_for(user).pluck(:global_admin, :source)
+    end
+
+    should "refuse a stale copy's set-back that skips validation" do
+      user = create(:user, global_admin: true)
+      stale = User.find(user.id)
+      user.update!(global_admin: false, global_admin_source: "console")
+
+      stale.global_admin = true
+      stale.global_admin_source = "console"
+      assert_raises(User::GlobalAdminChangedElsewhere) { stale.save(validate: false) }
+      assert_not user.reload.global_admin?
+      assert_nil stale.global_admin_source
+    end
+
+    should "let a stale copy that names no source save its other changes" do
+      user = create(:user)
+      stale = User.find(user.id)
+      user.update!(global_admin: true, global_admin_source: "console")
+
+      assert stale.update(color_scheme: "dark")
+      assert user.reload.global_admin?
+    end
+
     should "record one change when a stale copy saves the same demotion" do
       user = create(:user, global_admin: true)
       stale = User.find(user.id)
