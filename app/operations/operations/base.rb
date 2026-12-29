@@ -49,6 +49,10 @@ class Operations::Base
   # the same call succeeds once the rebuild ends.
   class RebuildingError < ParameterError; end
 
+  # A write that lost to another on the same person's stream. Nothing was
+  # stored; the same call may succeed now.
+  class ConflictError < ParameterError; end
+
   # Raised when a non-read Operation is invoked during an impersonation
   # session. Impersonation ("view as another user") is read-only; the web
   # controller boundary blocks unsafe HTTP methods, and this is the domain
@@ -712,12 +716,15 @@ class Operations::Base
   # @raise [Pundit::NotAuthorizedError] when `#policy_check` denies
   # @raise [ParameterError] never reached here — params are validated in `#initialize`
   # @raise [RebuildingError] when a rebuild holds the record the write needs
+  # @raise [ConflictError] when another write to the person's stream landed first
   def call
     policy_check
     forbid_impersonated_write!
     AuditMetadata.wrap_event_store { perform }
   rescue ProjectionVersion::Rebuilding => e
     raise RebuildingError, e.message
+  rescue PersonDevelopment::Repository::VersionConflict => e
+    raise ConflictError, e.message
   rescue Frameworks::Aggregate::UnstorableDecimal, PersonDevelopment::ForgottenSubject::Forgotten => e
     raise ParameterError, e.message
   end
@@ -733,6 +740,19 @@ class Operations::Base
   end
 
   protected
+
+  # Who acted, as a grant event names them: their person here, or their login
+  # when they have none, marked as a platform admin's when they have no
+  # membership here either.
+  #
+  # @param verb [Symbol] the field's verb, e.g. :added for added_by_id
+  # @return [Hash{Symbol => Object}] `{ <verb>_by_id: }`, or `{ <verb>_by_user_id:, as_platform_admin:, acting_account_id: }`
+  def acted_by(verb)
+    return { "#{verb}_by_id": context.person.id } if context.person
+
+    { "#{verb}_by_user_id": context.user&.id, as_platform_admin: context.tenant_user.nil?,
+      acting_account_id: context.tenant_user&.id }
+  end
 
   # Pundit policy check against the AuthorizationContext.
   #

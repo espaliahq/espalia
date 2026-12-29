@@ -179,7 +179,7 @@ class OrgGraph::ChangeMoveBackTest < ActiveSupport::TestCase
     as_tenant { @admin.move_unit(@payments, @engineering, effective_on: @today + 3, conversion: { @tribe => @team, @squad => @pod }) }
 
     error = assert_raises(RuntimeError) { as_tenant { change_back_group(cause_of_move) } }
-    assert_equal "A later change has replaced this one; change that back first", error.message
+    assert_equal "A change to Payments API's type on #{@today + 3} replaced this since, so it can't be changed back", error.message
   end
 
   should "refuse when the structure it left no longer holds a type to go back to" do

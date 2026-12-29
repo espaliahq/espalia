@@ -112,7 +112,7 @@ Dates for the status events and the start date:
 | Event | Records |
 |---|---|
 | `TaxonomyDefined` | The tenant's names for its levels. Redefining it is a change like any other. |
-| `UnitCreated`, `UnitRenamed`, `UnitMoved`, `UnitKindChanged`, `UnitRetired`, `UnitReinstated` | A unit's life. Retiring a unit ends each membership in it on that date, unless a succession moves its members to the unit that carries on. `UnitReinstated` changes a retirement back. |
+| `UnitCreated`, `UnitRenamed`, `UnitMoved`, `UnitKindChanged`, `UnitRetired`, `UnitReinstated` | A unit's life. Retiring a unit ends each membership in it on that date, as the provider that holds it, whoever supplies the unit now ([#1246](https://github.com/espaliahq/espalia/issues/1246)), unless a succession moves its members to the unit that carries on. Changing the retirement back restores those ends, even ones an HRIS held. `UnitReinstated` changes a retirement back. |
 | `UnitSucceeded` | That one or more units carry on from one or more others: a split, a merge, a replacement. |
 | `UnitOwnerAdded`, `UnitOwnerRemoved` | Who may edit the unit. |
 | `UnitHandedOver` | That another provider supplies the unit from now on, when its level is handed over. Its id, name, parent and members carry on. |
@@ -126,6 +126,9 @@ names the succession and its successors, and its members move rather than leave:
   changes type: the successor keeps its own, and a predecessor that declares a structure
   withdraws it as it retires. A merge needs the right to change every unit in it, and no
   right over either structure ([#521](https://github.com/espaliahq/espalia/issues/521)).
+  A membership whose provider can't place people in the successor ends as that
+  provider's, and Espalia places the person there on the same terms, so nobody drops
+  out of every team. Their time in the team counts from the succession date.
 - **Several successors (a split):** whoever issues the split may name a successor per
   person, and those people move. Anyone not named has their membership ended on that
   date, so they appear in the "in no team" tray for someone to place. The handler never
@@ -509,7 +512,8 @@ wherever the change itself would be. It is refused, too:
 - for a change already changed back;
 - for a change to a unit retired since, or a move back beneath a parent retired since, which asks for that retirement to be changed back first, naming the unit, or says so where a succession or an HRIS retired it;
 - for one a later change to the same fact has overtaken, in any unit it touched, so a
-  correction never silently undoes someone else's;
+  correction never silently undoes someone else's. The refusal names that change and its date,
+  and where another provider supplied it;
 - for creating or succeeding a unit, which reshape the structure rather than
   change one fact.
 - when the aggregate would write something else, such as ending a moved membership

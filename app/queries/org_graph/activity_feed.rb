@@ -184,13 +184,30 @@ class OrgGraph::ActivityFeed
   # @return [Boolean] whether this is the organisation's own activity
   def organisation? = unit.nil?
 
+  # Who marked a leaving or return with no person here: only an admin or an
+  # editor may, and a marking stored before #1253 names neither membership.
+  ADMIN_OR_EDITOR = "An admin or editor"
+
   # @param part [OrgUnitActivity]
-  # @return [String] the person who made the change, or the provider that supplied it
+  # @return [String] who made the change, as the leaving confirmations name a
+  #   confirmer when they had no person here, or the provider that supplied it
   def self.by(part)
     return part.actor&.name || Person::FORMER_MEMBER if part.actor_id
+    return by_account(part) if part.actor_as_platform_admin || part.actor_account_id
+    return ADMIN_OR_EDITOR if part.status?
 
     HrisConfig.provider_label(part.provider || OrgGraph::StructureAggregate::ESPALIA)
   end
+
+  # @param part [OrgUnitActivity] one whose actor had no person here
+  # @return [String]
+  def self.by_account(part)
+    return HrisLeavingsConfirmation::PLATFORM_ADMIN if part.actor_as_platform_admin
+    return Person::FORMER_MEMBER unless part.actor_account
+
+    part.actor_account.person&.name || (part.status? ? ADMIN_OR_EDITOR : HrisLeavingsConfirmation::AN_ADMIN)
+  end
+  private_class_method :by_account
 
   private
 
@@ -265,7 +282,7 @@ class OrgGraph::ActivityFeed
   end
 
   def preload(groups)
-    ActiveRecord::Associations::Preloader.new(records: groups.flat_map(&:parts), associations: %i[person actor other_unit]).call
+    ActiveRecord::Associations::Preloader.new(records: groups.flat_map(&:parts), associations: [ :person, :actor, :other_unit, { actor_account: :person } ]).call
   end
 
   def item(group, unit_counts)

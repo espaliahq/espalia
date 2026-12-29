@@ -199,13 +199,16 @@ class TenantUser < ApplicationRecord
   # @param person [Person]
   # @param match [Symbol, String] one of {AccountGrants::Aggregate::MATCHES}
   # @param linked_by_id [String, nil] person_id of the actor
+  # @param linked_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
+  # @param acting_account_id [String, nil] the membership that actor acted through, when they had one
   # @return [Person]
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
   # @raise [AccountGrants::Aggregate::AccountGone] when this account has ended, or another login now holds it
-  def link_to!(person, match:, linked_by_id: nil)
-    AccountGrants::CommandHandler.new.link_account(self, person, match:, linked_by_id:)
+  def link_to!(person, match:, linked_by_id: nil, linked_by_user_id: nil, as_platform_admin: false, acting_account_id: nil)
+    AccountGrants::CommandHandler.new.link_account(self, person, match:, linked_by_id:, linked_by_user_id:, as_platform_admin:, acting_account_id:)
     self.person = person
     clear_attribute_changes(%i[person_id])
     person

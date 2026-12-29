@@ -31,7 +31,7 @@ class Operations::Tenants::RemoveAccount < Operations::Base
   # @raise [ParameterError] for an account that isn't here, has a person or has ended, or removing the last admin
   def perform
     account = personless_account!
-    PersonlessMemberships.new(ActsAsTenant.current_tenant).remove!(account, removed_by_id: context.person&.id)
+    PersonlessMemberships.new(ActsAsTenant.current_tenant).remove!(account, **acted_by(:removed))
     { account_id: account.id }
   rescue AccountGrants::Aggregate::AccountGone
     raise ParameterError, "account_id: that account has ended, or has a person"

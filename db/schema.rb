@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_033714) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_053024) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1009,6 +1009,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_033714) do
     t.string "plan_id"
     t.string "plan_change_id"
     t.string "cause_id"
+    t.uuid "actor_account_id"
+    t.boolean "actor_as_platform_admin", default: false, null: false
     t.index ["tenant_id", "cause_id"], name: "index_org_unit_activities_on_tenant_id_and_cause_id"
     t.index ["tenant_id", "event_id", "unit_id"], name: "idx_on_tenant_id_event_id_unit_id_e1d30b18ce", unique: true
     t.index ["tenant_id", "event_id"], name: "index_org_unit_activities_organisation_wide", unique: true, where: "(unit_id IS NULL)"
