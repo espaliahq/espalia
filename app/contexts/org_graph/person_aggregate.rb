@@ -1273,7 +1273,8 @@ class OrgGraph::PersonAggregate
   # same row judges it in {#settle_leaving_date}.
   def leave_on_sync(left_on, provider:, today:)
     start = @started_on if @employment_status == "employed"
-    floored = before_start?(left_on, as_left_on: today, left_from: @employment_status) || before_return?(left_on)
+    floored = before_first_start?(left_on) || before_start?(left_on, as_left_on: today, left_from: @employment_status) ||
+              before_return?(left_on)
     effective_on = floored ? today : [ left_on, today ].min
     move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:,
                                               after_start: !(start && start > effective_on))

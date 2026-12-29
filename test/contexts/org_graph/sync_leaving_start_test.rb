@@ -27,6 +27,36 @@ class OrgGraph::SyncLeavingStartTest < ActiveSupport::TestCase
     sync("2026-11-01", "left", left_on: "2026-11-01")
   end
 
+  context "a sync moving someone to left" do
+    should "date a leaving before every recorded start on the sync's day" do
+      hire_with_start_ahead
+      sync("2026-11-01", "left", left_on: "2026-10-15")
+
+      assert_equal Date.new(2026, 11, 1), person.left_on
+    end
+
+    should "date a hire's dropout before their recorded start on the sync's day" do
+      sync("2026-10-01", "pending", started_on: "2027-01-10")
+      sync("2026-12-29", "left", left_on: "2026-11-01")
+
+      assert_equal Date.new(2026, 12, 29), person.left_on
+    end
+
+    should "keep the date a sync sends on or after the earliest recorded start" do
+      sync("2025-06-01", "employed", started_on: "2025-06-01")
+      sync("2026-04-30", "left", left_on: "2026-03-31")
+
+      assert_equal Date.new(2026, 3, 31), person.left_on
+    end
+
+    should "keep the date a sync sends for someone with no recorded start" do
+      sync("2025-06-01", "employed")
+      sync("2026-04-30", "left", left_on: "2025-01-01")
+
+      assert_equal Date.new(2025, 1, 1), person.left_on
+    end
+  end
+
   context "a sync correcting a leaver's date" do
     should "ignore a date before every recorded start" do
       left_before_start_ahead
