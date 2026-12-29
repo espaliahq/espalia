@@ -272,13 +272,17 @@ class Evidence::Conversations
   end
 
   # Feedback about the viewer's reports from someone else. A report's own
-  # notes only while they wait on a placement decision.
+  # notes only while they wait on a placement decision, or on the viewer
+  # placing them: those come from FeedbackToPlace's own list, so every row it
+  # shows has a thread to place it from.
   def report_items
     return [] if report_keys.empty?
 
     about = EvidenceItem.active.where(person_id: report_ids.to_a).where.not(author_id: viewer_id)
     deciding = EvidencePlacementSuggestion.pending.where(person_id: report_ids.to_a).select(:evidence_id)
-    about.where.not("evidence_items.author_id = evidence_items.person_id").or(about.where(id: deciding))
+    to_place = placing.items(@scope).map(&:id)
+    about.where.not("evidence_items.author_id = evidence_items.person_id")
+      .or(about.where(id: deciding)).or(about.where(id: to_place))
       .includes(:author).to_a.select { |item| report_keys.include?([ item.person_id, item.framework_id ]) }
   end
 

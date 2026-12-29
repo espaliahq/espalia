@@ -110,6 +110,22 @@ class Evidence::ConversationsTest < ActiveSupport::TestCase
       assert_equal [ @alex.id ], thread_ids(conversations(@maya))
     end
 
+    should "hold every report's own note the manager's Feedback to place lists, a stranded one included" do
+      stranded = unplaced(author: @alex, about: @alex)
+      ActsAsTenant.with_tenant(@tenant) do
+        EvidenceLink.create!(
+          tenant: @tenant, evidence_item: stranded, person_id: @alex.id, framework_id: @framework_id,
+          capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 2, link_status: "removed", linked_by_id: @alex.id,
+          linked_at: 2.days.ago, removed_at: 1.day.ago, removal_reason: "framework_migration_archived")
+      end
+
+      listed = ActsAsTenant.with_tenant(@tenant) { Assessments::FeedbackToPlace.new(@maya).items("team").map(&:id) }
+      convos = conversations(@maya)
+      assert_equal [ stranded.id ], listed
+      assert_equal listed, convos.find(@alex.id).messages.map { it.item.id }
+      assert ActsAsTenant.with_tenant(@tenant) { convos.owes?(convos.find(@alex.id).messages.first) }
+    end
+
     should "leave out withdrawn feedback" do
       item(author: @priya, about: @maya, link_status: "withdrawn")
 
