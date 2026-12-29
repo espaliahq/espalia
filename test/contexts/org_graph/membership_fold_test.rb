@@ -88,6 +88,25 @@ class OrgGraph::MembershipFoldTest < ActiveSupport::TestCase
     end
   end
 
+  should "move the period a withdrawal of a withdrawal brought back, when an older end move named that withdrawal" do
+    entered = event(OrgGraph::Events::MembershipSet, "2026-07-10")
+    taken = event(OrgGraph::Events::MembershipEnded, "2026-07-10", changed_back_id: entered.event_id)
+    brought_back = event(OrgGraph::Events::MembershipSet, "2026-07-10", changed_back_id: taken.event_id)
+    first = event(OrgGraph::Events::MembershipSet, "2026-02-01")
+    chain = [ first, event(OrgGraph::Events::MembershipEnded, "2026-07-10"), entered, taken, brought_back,
+              event(OrgGraph::Events::MembershipEnded, "2026-07-10") ]
+    moved = event(OrgGraph::Events::MembershipEndMoved, "2026-07-20", was_on: "2026-07-10", period_entered_by: brought_back.event_id)
+    fold = OrgGraph::MembershipFold.new
+
+    Rails.configuration.event_store.stub(:read, -> { raise "the fold read the event store" }) do
+      [ *chain, moved ].each { fold.apply(it) }
+    end
+
+    assert_equal [ [ first.event_id, "2026-07-10" ], [ entered.event_id, "2026-07-20" ] ],
+                 fold.periods[@unit_id].map { it.values_at(:entered_by, :last) }
+    assert_equal "2026-07-20", fold.ends[@unit_id]
+  end
+
   private
 
   def event(type, effective_on, **data)
