@@ -71,9 +71,10 @@ touches **before** writing code; do not rely on defaults.
    exact head meets it, as the maintainer ruled on 28 December 2026.
 10. **Run `/code-review` on the branch diff before opening the PR.** Verify each
     finding against the code, land the real ones as their own stacked commits,
-    and say in your final report which you skipped and why. Only a finding
+    and say in your final report which you skipped and why. Reject a false
+    finding with its reason. A real one may be left for later only if
     [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) lets you
-    file may be skipped. Whether this pass
+    file it. Whether this pass
     is enough to merge is set by the `/code-review` bar in
     [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself).
 11. **Update the guidelines your change falsifies** — in the same PR, not as a
@@ -129,7 +130,7 @@ new one. The maintainer asked for these to be folded in and closed.
 - **Fix every fault the PR introduces before it merges,** whatever kind it is.
   It is never filed.
 - **Fix a fault you find on your PR's own rule in that PR,** as its own commit,
-  when your own review or testing turns it up and the PR didn't introduce it.
+  when any review or your testing turns it up and the PR didn't introduce it.
   The exceptions are the list below.
 - **Fold in an open follow-up on the same rule in the same place.** Claim it
   first (rule 1), and leave it alone if another branch already has it in
