@@ -710,10 +710,29 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_not as_tenant { OrgUnitActivity.find_by!(cause_id:, event_type: "MembershipEnded", person_id: @ada.id) }.changed_back?
     end
 
+    should "name who the change back will leave out, and then who it left, a forgotten person only as a former member" do
+      cause_id = retirement_cause(@checkout)
+      mark_left(@ada, on: @retired_on + 1)
+      as_tenant { @ada.update!(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current) }
+
+      item = as_tenant { checkout_feed.items.find { it.group.cause_id == cause_id } }
+      assert_equal "A former member will stay out, as they weren't here on every day since.", as_tenant { OrgGraph::ActivityFeed.left_out_note(item) }
+      assert_not item.comes_back_empty?
+
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+      reinstated = as_tenant { checkout_feed.items.flat_map(&:parts).find { it.entry.event_type == "UnitReinstated" } }
+      assert_equal "Brought the unit back without a former member, who wasn't here on every day since", reinstated.description
+    end
+
     should "bring a retirement back empty when every member it took out has left since" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)
       mark_left(@grace, on: @retired_on + 1)
+
+      item = as_tenant { checkout_feed.items.find { it.group.cause_id == cause_id } }
+      assert item.comes_back_empty?
+      assert_match(/\AThe unit will come back empty: .+ and .+ will stay out, as they weren't here on every day since\.\z/,
+                   as_tenant { OrgGraph::ActivityFeed.left_out_note(item) })
 
       assert_left_out(cause_id, @ada, @grace)
       assert_empty as_tenant { OrgMembership.where(unit_id: @checkout) }

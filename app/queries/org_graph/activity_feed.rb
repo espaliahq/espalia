@@ -51,7 +51,17 @@ class OrgGraph::ActivityFeed
   # @!attribute refusal [String, nil] why the whole group can't be changed back
   # @!attribute unit_count [Integer] the units its cause touched, this one among them
   # @!attribute ends_kept [Integer] the ends its retirement held back that changing it back would leave
-  Item = Data.define(:group, :parts, :refusal, :unit_count, :ends_kept) do
+  # @!attribute left_out [Array<String>] the person ids changing it back would leave out, as
+  #   {OrgGraph::ChangeBackHandler#left_out} reads them
+  Item = Data.define(:group, :parts, :refusal, :unit_count, :ends_kept, :left_out) do
+    def initialize(left_out: [], **) = super
+
+    # @return [Boolean] whether changing it back would bring its unit back with none of the members it lost
+    def comes_back_empty?
+      ended = parts.filter_map { it.entry.person_id if %w[MembershipEnded MembershipEndMoved].include?(it.entry.event_type) }
+      left_out.any? && ends_kept.zero? && (ended - left_out).empty?
+    end
+
     # @return [Boolean]
     def changeable? = refusal.nil?
 
@@ -122,6 +132,30 @@ class OrgGraph::ActivityFeed
   # @param count [Integer]
   # @return [String] such as "2 last days"
   def self.last_days(count) = count == 1 ? "1 last day" : "#{count} last days"
+
+  # The people a retirement's change back leaves out, by name; a forgotten
+  # person reads as a former member.
+  #
+  # @param person_ids [Array<String>]
+  # @return [String] e.g. "Ada Lovelace and a former member"
+  def self.left_out(person_ids)
+    names = Person.where(id: person_ids).pluck(:id, :name).to_h
+    named = person_ids.filter_map { names[it] unless names[it].nil? || names[it] == Person::FORMER_MEMBER }
+    former = person_ids.size - named.size
+    named << (former == 1 ? "a former member" : "#{former} former members") if former.positive?
+    named.to_sentence
+  end
+
+  # The note under a retirement's button, before it is changed back.
+  #
+  # @param item [Item]
+  # @return [String, nil]
+  def self.left_out_note(item)
+    return if item.left_out.empty?
+
+    who = "#{left_out(item.left_out)} will stay out, as they weren't here on every day since"
+    item.comes_back_empty? ? "The unit will come back empty: #{who}." : "#{who.upcase_first}."
+  end
 
   # Why a reporting-line change can't be changed back.
   #
@@ -294,7 +328,14 @@ class OrgGraph::ActivityFeed
     unit_count = unit_counts.fetch(group.cause_id, 1)
     whole = Item.whole_cause?(parts, unit_count)
     refusal = whole ? group_refusal(group.cause_id) : parts.first.refusal
-    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, whole && refusal.nil?))
+    changeable = whole && refusal.nil?
+    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, changeable), left_out: left_out(group, changeable))
+  end
+
+  def left_out(group, changeable)
+    return [] unless changeable && !group.changed_back?
+
+    @change_back.left_out(group.cause_id)
   end
 
   def ends_kept(group, changeable)
@@ -370,7 +411,10 @@ class OrgGraph::ActivityFeed
 
   def reinstated(entry)
     kept = entry.after&.fetch("ends_kept", nil)
-    kept ? "Brought the unit back, leaving #{self.class.last_days(kept)} where #{kept == 1 ? 'it was' : 'they were'}" : "Brought the unit back"
+    back = entry.after&.fetch("returned_none", nil) ? "Brought the unit back empty" : "Brought the unit back"
+    left_out = entry.after&.fetch("left_out_ids", nil)
+    back += " without #{self.class.left_out(left_out)}, who #{left_out.one? ? "wasn't" : "weren't"} here on every day since" if left_out.present?
+    kept ? "#{back}, leaving #{self.class.last_days(kept)} where #{kept == 1 ? 'it was' : 'they were'}" : back
   end
 
   def moved(entry, person)

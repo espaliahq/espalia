@@ -128,6 +128,22 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     end
   end
 
+  should "name who a retirement's change back would leave out, and nobody for a change that leaves no one out" do
+    ActsAsTenant.with_tenant(@tenant) do
+      people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      people.set_membership(@org[:ada].id, @org[:payments], provider: "espalia", effective_on: "2026-02-01", allocation: 0.5)
+      OrgGraph::StructureCommandHandler.new(actor: context_for(@admin), cause_id: "retire-payments")
+                                       .retire_unit(@org[:payments], effective_on: "2026-03-01")
+      people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-03-10")
+    end
+
+    groups = call({ unit_id: @org[:payments] })[:groups]
+
+    retirement = groups.find { it[:cause_id] == "retire-payments" }
+    assert_equal "Ada Quill will stay out, as they weren't here on every day since.", retirement[:left_out_on_change_back]
+    assert_nil groups.find { it[:cause_id] != "retire-payments" }[:left_out_on_change_back]
+  end
+
   should "give the reason a change can't be changed back" do
     created = call({ unit_id: @org[:platform] })[:groups].last
 
