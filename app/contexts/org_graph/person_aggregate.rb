@@ -76,6 +76,7 @@ class OrgGraph::PersonAggregate
     @membership_ends = @membership_fold.ends
     @periods = @membership_fold.periods
     @leaving_ends = {}
+    @carried_ends = Set.new
     @leaving_ids = Set.new
     @caps = {}
     @leaving_cap_ids = Set.new
@@ -961,7 +962,7 @@ class OrgGraph::PersonAggregate
     owned = later.empty? && own_leaving_ends.key?(unit_id)
     bounds = [ cap[:uncapped_on] ]
     bounds << [ @left_on.to_s, @leaving_ends.dig(unit_id, :last_change) ].max if owned
-    bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on] && !(owned && @left_on.to_s > returned_on.iso8601)
+    bounds << day_before(returned_on) if returned_on && returned_on.iso8601 > cap[:on] && !(owned && @left_on.to_s >= returned_on.iso8601)
     bounds << next_entry.to_s if next_entry
     bounds.min
   end
@@ -1545,10 +1546,20 @@ class OrgGraph::PersonAggregate
         @return_id = event.event_id
         @facts_in_spell = [] unless replaces_return
       end
-      @leaving_ends.clear if event_class == OrgGraph::Events::PersonReturned
+      carry_cancelled_ends(event_class)
       # PersonJoined moves only a pending hire, and only a leaver has an upcoming date.
       @upcoming_leaving = nil unless event_class == OrgGraph::Events::PersonJoined
     end
+  end
+
+  # A return dated before the leaving it followed cancelled it, so the next
+  # leaving moves the ends that leaving made, unless something moves them first.
+  def carry_cancelled_ends(event_class)
+    @carried_ends.clear if event_class == OrgGraph::Events::PersonLeft
+    return unless event_class == OrgGraph::Events::PersonReturned
+
+    @leaving_ends.clear unless before_its_leaving?(@returns.last)
+    @carried_ends = @leaving_ends.keys.to_set
   end
 
   on OrgGraph::Events::UpcomingLeavingDateRecorded do |event|
@@ -1645,6 +1656,9 @@ class OrgGraph::PersonAggregate
     corrected_on = cleared.delete(:corrected_on)
     @returns << (corrected_on ? [ pair.first, corrected_on ] : pair)
     @return_ends << cleared
+    taken_back = carried_since(cleared, restored)
+    taken_back.each { @leaving_ends.delete(it) }
+    taken_back.each { cleared[:ends][it] = cleared[:ends][it].merge(cleared_on: @membership_ends[it]) } if corrected_on
     restored.each do |unit_id|
       held = @leaving_ends.delete(unit_id)
       next unless held && (marked_units(cleared).exclude?(unit_id) || cap_pair(unit_id)[:capped_by_id])
@@ -1652,6 +1666,14 @@ class OrgGraph::PersonAggregate
 
       on = cleared.dig(:ends, unit_id, :cleared_on) || [ pair.last.to_s, held[:last_change] ].max
       @ends_to_return[unit_id] = { on:, provider: held[:provider] }
+    end
+  end
+
+  # The ends a cancelled leaving made that a leaving took over since, which
+  # are the absence's again once the return stands after that leaving.
+  def carried_since(cleared, restored)
+    cleared[:ends].filter_map do |unit_id, held|
+      unit_id if restored.exclude?(unit_id) && @leaving_ends.dig(unit_id, :caused_by) == held[:caused_by]
     end
   end
 
@@ -1714,6 +1736,7 @@ class OrgGraph::PersonAggregate
     units = event.data.values_at(:unit_id, :from_unit_id).compact
     if event.is_a?(OrgGraph::Events::MembershipEndMoved)
       @ends_to_return.delete(event.data[:unit_id])
+      @leaving_ends.delete(event.data[:unit_id]) if @carried_ends.delete?(event.data[:unit_id])
       # A retirement's cap, or its change back, isn't the leaving's to undo. A
       # leaving's own move a retirement holds back carries a cap too, but
       # never moves the end earlier, as a cap does. A change back that hands

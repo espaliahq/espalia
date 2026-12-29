@@ -61,7 +61,10 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     [ :every, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :return, -61 ] ],
     [ :every, [ :leave, -90 ], [ :return, -60 ], [ :leave, -61 ], [ :return, -60 ] ],
     [ :every, [ :leave, -90 ], [ :return, -80 ], [ :leave, -60 ], [ :return, -40 ], [ :leave, -41 ], [ :leave, -81 ] ],
-    [ :every, [ :leave, -90 ], [ :return, -80 ], [ :leave, -60 ], [ :return, -40 ], [ :leave, -41 ], [ :return, -20 ], [ :leave, -21 ], [ :leave, -81 ] ]
+    [ :every, [ :leave, -90 ], [ :return, -80 ], [ :leave, -60 ], [ :return, -40 ], [ :leave, -41 ], [ :return, -20 ], [ :leave, -21 ], [ :leave, -81 ] ],
+    [ false, [ :leave, -40 ], [ :sync_return, -61 ], [ :retire, -97 ], [ :leave, -50 ], [ :leave, -120 ], [ :leave, -61 ] ],
+    [ false, [ :leave, -30 ], [ :leave, -40 ], [ :sync_return, -61 ], [ :return, -45 ], [ :leave, -61 ], [ :retire, -92 ], [ :change_back ] ],
+    [ false, [ :leave, -40 ], [ :sync_return, -61 ], [ :leave, -30 ], [ :retire, -80 ], [ :leave, -98 ], [ :leave, -60 ] ]
   ].freeze
 
   should "hold every sequence a fix came with to the same rules" do
@@ -105,6 +108,14 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
 
       assert_refused_before_cancelling_return
       assert_equal day(-5).iso8601, ends[@unit]
+    end
+
+    should "end their unit on a leaving marked since, not on the leaving the return cancelled" do
+      assert_equal day(20).iso8601, ends[@unit]
+
+      assert attempt([ :leave, 0 ])
+      assert_equal day(0).iso8601, ends[@unit]
+      assert_equal [ [ day(-90), day(-60) ] ], history_absences
     end
 
     should "refuse a leaving before that return, so no correction brings it back with an absence nobody recorded" do
