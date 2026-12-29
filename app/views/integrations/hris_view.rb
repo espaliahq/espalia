@@ -625,9 +625,10 @@ class Views::Integrations::HrisView < Views::Base
               "back to Espalia in "
         a(href: tenant_org_graph_settings_path, class: "text-link hover:text-link-hover underline") { "Org Graph settings" }
       else
+        refused = facts.include?("employment_status") ? "a leaving or a move out of such a team" : "a move out of such a team"
         plain "#{provider} still supplies their #{facts.map { held_fact_label(it) }.to_sentence}, and any team place " \
-              "it gave them. A change to those by hand, a leaving or a move out of such a team included, is refused " \
-              "until you hand the fact, or the team's level, back to Espalia in "
+              "it gave them. A change to those by hand, #{refused} included, is refused until you hand the fact, " \
+              "or the team's level, back to Espalia in "
         a(href: tenant_org_graph_settings_path(anchor: "org-graph-sources"), class: "text-link hover:text-link-hover underline") do
           "Org Graph settings"
         end

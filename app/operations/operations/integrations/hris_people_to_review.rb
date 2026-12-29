@@ -11,7 +11,7 @@ class Operations::Integrations::HrisPeopleToReview < Operations::Base
               "is marked left for it. Each stays as they are until an admin reviews them, and leaves the list " \
               "on leaving, on being forgotten, or once that HRIS is connected again. Grouped by the HRIS that " \
               "supplied them (provider), with count, everyone in the group, and held_facts, the facts that HRIS " \
-              "still supplies: a change to one of them by hand, a leaving included, is refused until the fact is " \
+              "still supplies: a change to one of them by hand, a leaving too while employment_status is among them, is refused until the fact is " \
               "handed back to Espalia with org_graph_set_fact_provider. A team place that HRIS gave them stays " \
               "its own too: moving someone out of that team is refused until the team's level is handed back with " \
               "integrations_hand_back_hris_level. People by id and name only, sorted by name, at most " \

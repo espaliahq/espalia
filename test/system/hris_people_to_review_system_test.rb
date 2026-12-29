@@ -42,6 +42,24 @@ class HrisPeopleToReviewSystemTest < ApplicationSystemTestCase
     assert_selector "#org-graph-sources"
   end
 
+  should "not say a leaving is refused while HiBob supplies only their title" do
+    ActsAsTenant.with_tenant(@tenant) do
+      handler = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      handler.set_fact_provider("employment_status", "espalia", effective_on: Date.current)
+      handler.set_fact_provider("title", "hibob", effective_on: Date.current)
+    end
+    @tenant.disconnect_hris!
+    sign_in_as(@admin_user)
+
+    visit tenant_integration_path("hris")
+
+    within("#people-to-review-hibob") do
+      assert_text "HiBob still supplies their title, and any team place it gave them. A change to those by hand, " \
+                  "a move out of such a team included, is refused"
+      assert_no_text "a leaving"
+    end
+  end
+
   should "name the first people and count the rest" do
     @tenant.disconnect_hris!
     shown = Views::Integrations::HrisView::PEOPLE_TO_REVIEW_SHOWN
