@@ -72,7 +72,8 @@ touches **before** writing code; do not rely on defaults.
    exact head meets it, as the maintainer ruled on 28 December 2026.
 10. **Run `/code-review` on the branch diff before opening the PR.** Verify each
     finding against the code, land the real ones as their own stacked commits,
-    and say in your final report which you skipped and why. Reject a false
+    and say in your final report which you skipped and why, a security fault
+    only as a count. Reject a false
     finding with its reason on the PR. A real one may be left for later only as
     [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) allows. Whether this pass
     is enough to merge is set by the `/code-review` bar in
@@ -96,8 +97,10 @@ touches **before** writing code; do not rely on defaults.
     GraphQL — `gh pr checks` does not reveal findings, and on a **stacked** PR
     CodeRabbit skips auto-review entirely (see
     [Reading a PR's review](#reading-a-prs-review-what-coderabbit-can-hide)). Fix each
-    real finding as its own commit, push, re-watch, and repeat until CI is
-    green and nothing unresolved is left unanswered.
+    real finding as its own commit, unless
+    [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) says it
+    waits. Push, re-watch, and repeat until CI is green and nothing unresolved
+    is left unanswered.
 14. **Never merge, force-push, rewrite pushed history, delete branches, or
     touch production.** Writes to the dev tenant during verification are fine;
     keep them recognisable.
@@ -417,5 +420,5 @@ usually a comment on the issue pinning down what you assumed.
 
 Whoever delegated the issue sees only your closing message. Include: the PR
 link, the commits, before/after numbers, what the visual pass showed, findings
-you skipped and why, anything deliberately left out of scope, and the branch
-name.
+you skipped and why (a security fault only as a count), anything deliberately
+left out of scope, and the branch name.
