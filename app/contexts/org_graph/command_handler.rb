@@ -806,8 +806,10 @@ class OrgGraph::CommandHandler
     OrgUnit.find_by(id: unit_id.to_s.downcase)
   end
 
-  # A unit keeps the provider it was created with, which was its level's then,
-  # so a retired unit's members can still be ended after its level changes hands.
+  # Whoever holds a membership of a retired unit may end it, whoever supplies
+  # the unit now: handing a level back gives its units to Espalia, and a
+  # retirement must still end what the HRIS placed there
+  # ([#1246](https://github.com/espaliahq/espalia/issues/1246)).
   # Espalia may place a person the unit's provider does not know, since its
   # sync will never place them; that membership stays Espalia's, and Espalia
   # can still end or move it once the provider comes to know them.
@@ -817,6 +819,7 @@ class OrgGraph::CommandHandler
   # ([#170](https://github.com/espaliahq/espalia/issues/170)).
   def ensure_provides_unit!(unit, provider, person_id, held:)
     return if unit.provider == provider.to_s
+    return if unit.retired? && held == provider.to_s
     return if provider.to_s == OrgGraph::StructureAggregate::ESPALIA &&
               (held == provider.to_s || !known_to?(unit.provider, person_id))
 
