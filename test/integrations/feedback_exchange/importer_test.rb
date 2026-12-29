@@ -222,8 +222,15 @@ class FeedbackExchange::ImporterTest < ActiveSupport::TestCase
       assert_equal "**Great** work on the incident call, *calm and clear*.", EvidenceItem.find(evidence_id).content
     end
 
-    should "log and move on when the domain refuses a withdrawal" do
+    should "withdraw it after the person left the framework" do
       @handler.unassign_from_framework(@alex.id, @framework_id, unassigned_by: @manager.id)
+
+      assert_equal :withdrawn, @importer.withdraw_deleted("chip-fb-0001").outcome
+      assert EvidenceItem.find(evidence_id).withdrawn?
+    end
+
+    should "log and move on when the domain refuses a withdrawal" do
+      @alex.update_columns(name: Person::FORMER_MEMBER, email: nil, forgotten_at: Time.current)
 
       assert_equal :skipped, @importer.withdraw_deleted("chip-fb-0001").outcome
       assert_equal :skipped, @importer.import(exchange_record(status: "withdrawn", updated_at: "2026-10-19T00:00:00Z")).outcome
