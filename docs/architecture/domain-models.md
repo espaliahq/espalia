@@ -121,6 +121,8 @@ A login's own address change works the same way in every other tenant. When a lo
 
 `User#access_ended?` is true when the account has at least one membership and none of them is admitted. It costs one query, asked on every request. A global admin, and an account with no membership yet, keep their access. When access has ended, sign-in with a proven password or Google identity is refused with "access has ended". A wrong password and a reset request get the same answer as for an unknown address.
 
+The forms that take a typed address don't say whether an account has it. Devise runs in paranoid mode: a reset request redirects to sign-in with one notice for any address, blank and malformed ones included, and sign-in gives one message for a wrong password and an unknown address. A disputed address (`User#address_disputed?`) gets that same reset answer and no mail; the person learns why at sign-in, after a correct password. Devise's mail goes through a job queued once the transaction commits (`User#send_devise_notification`), so a reset request takes about as long either way. Google sign-in refusals stay specific, since they follow a verified Google identity, not a typed address.
+
 `color_scheme` is the person's own Auto / Light / Dark choice. It lives on User, not the tenant, so it follows them across tenants and no tenant can lock it. Auto follows the operating system; Light or Dark is written to `<html data-scheme>` (ADR-23).
 
 ### Global admin audit
