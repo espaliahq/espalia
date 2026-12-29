@@ -347,19 +347,25 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
 
     assert_includes graph.span("c").map(&:id), "d"
     assert_not graph.manager?("lead")
-    assert_not_includes graph.span("c").map(&:id), "lead"
-    assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "lead"
+    assert_not(graph.span("c").map(&:id).include?("lead") || graph.span("a").map(&:id).include?("lead"))
+
+    @people << member("p", "squad", position_id: "lead")
+    replaced = Units::Graph.new(map:, facts:, manager_role_ids: [])
+    assert_includes replaced.span("c").map(&:id), "d"
+    assert_not replaced.manager?("p")
   end
 
-  should "never count a backfill against the leaver it replaces while they are in post" do
+  should "count a backfill against nobody while the leaver it replaces is in post" do
     @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
     @positions << position("bf", "squad")
     @open["bf"] = 1r
     @people.map! { it.id == "c" ? it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }) : it }
     graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
 
-    assert_not_includes graph.span("c").map(&:id), "bf"
-    assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "bf"
+    assert_not(graph.span("c").map(&:id).include?("bf") || graph.span("a").map(&:id).include?("bf"))
+
+    @roles["bf"] = [ "lead-role" ]
+    assert_not Units::Graph.new(map:, facts:, manager_role_ids: [ "lead-role" ]).manager?("bf")
   end
 
   should "price a seat whose level resolves to none as nothing, with a reason" do

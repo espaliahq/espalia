@@ -45,6 +45,7 @@ class TeamPlanning::CapacityModels::Units::Graph
     @people = map.people.reject { map.gone_by_end?(it) }.index_by(&:id)
     @units = map.units.index_by(&:id)
     @positions = map.positions.index_by(&:id)
+    @replacing = @people.values.filter_map(&:backfill_id).to_set
     @lines = Hash.new { |hash, key| hash[key] = [] }
     @unmanaged = []
     route_lines
@@ -126,18 +127,20 @@ class TeamPlanning::CapacityModels::Units::Graph
     position_id if leaving.empty? && @open.key?(position_id)
   end
 
-  # A leaver backfilled in their own seat still fills it while in post.
+  # A leaver backfilled in their own seat holds it while in post, ahead of
+  # anyone placed to replace them.
   def occupants_of(position_id)
-    @occupants.fetch(position_id, []).map(&:first) +
-      @people.values.select { it.backfill_id == position_id && it.memberships.any? { |membership| membership.position_id == position_id } }
+    holding = @people.values.select { it.backfill_id == position_id && it.memberships.any? { |membership| membership.position_id == position_id } }
+    holding.presence || @occupants.fetch(position_id, []).map(&:first)
   end
 
-  # A backfill never counts against the leaver it replaces, nor they against it.
-  def replaced_by(position_id) = @people.values.select { it.backfill_id == position_id }.map(&:id)
+  # While the leaver it replaces is in post, a backfill is their seat, not a
+  # second one: it manages by role nobody and counts against nobody.
+  def replacing?(position_id) = @replacing.include?(position_id)
 
   def manager_ids
     seats = @people.keys + @open.keys
-    seats.select { @lines[it].any? || @role_ids_of.fetch(it, []).any? { |role_id| @manager_role_ids.include?(role_id) } }.to_set
+    seats.select { @lines[it].any? || (!replacing?(it) && @role_ids_of.fetch(it, []).any? { |role_id| @manager_role_ids.include?(role_id) }) }.to_set
   end
 
   def seats_by_unit
@@ -151,9 +154,9 @@ class TeamPlanning::CapacityModels::Units::Graph
 
   def attach_open_positions(manager:)
     @map.positions.each do |position|
-      next if !@open.key?(position.id) || manager?(position.id) != manager
+      next if !@open.key?(position.id) || replacing?(position.id) || manager?(position.id) != manager
 
-      above, note = nearest_manager(position.unit_id, except: [ position.id, *replaced_by(position.id) ])
+      above, note = nearest_manager(position.unit_id, except: [ position.id ])
       next @notes[position.id] = [ note ] unless above
       next if manages?(position.id, above)
 
