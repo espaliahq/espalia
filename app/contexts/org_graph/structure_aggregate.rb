@@ -914,18 +914,18 @@ class OrgGraph::StructureAggregate
     levels, renamed = withdrawn_levels!(unit, levels, withdrawal_id, held_kinds:, returning:) if withdrawal_id
 
     level_id = returning_kind(unit)
-    retyped_on = [ on, @renamed_on.fetch(level_id, on) ].max
     ensure_placeable!(unit.provider, level_id, unit.parent_id, on:, unit_id: unit.unit_id,
                                      returning_as: (level_id unless level_id == unit.level_id))
     apply(OrgGraph::Events::UnitReinstated.new(data: {
       unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
     }.merge(ends_kept.positive? ? { ends_kept: } : {}, kept_cap_ids.any? ? { kept_cap_ids: } : {},
             superseded_cap_ids.any? ? { superseded_cap_ids: } : {})))
-    unless level_id == unit.level_id
+    retypes(unit, level_id, on).reduce(unit.level_id) do |previous_level_id, (retyped_to, retyped_on)|
       apply(OrgGraph::Events::UnitKindChanged.new(data: {
-        unit_id: unit.unit_id, level_id:, previous_level_id: unit.level_id, provider: unit.provider, effective_on: retyped_on,
+        unit_id: unit.unit_id, level_id: retyped_to, previous_level_id:, provider: unit.provider, effective_on: retyped_on,
         kind_changed_by_id: reinstated_by_id
       }))
+      retyped_to
     end
     return unless withdrawal_id
 
@@ -1631,6 +1631,17 @@ class OrgGraph::StructureAggregate
     return unit.level_id if rules.kind(unit.level_id)
 
     renames_of(structure_unit_id, unit.level_id).reverse.find { rules.kind(it) } || unit.level_id
+  end
+
+  # Each id a returning unit takes on its way to `level_id`, with the day it takes
+  # it: the day that id began, or the return itself if that is later. Ids that
+  # began on or before the return collapse into the last of them.
+  def retypes(unit, level_id, on)
+    return [] if level_id == unit.level_id
+
+    renamed_from(structure_joined_beneath(unit.parent_id), level_id).take_while { it != unit.level_id }
+                                                                     .map { [ it, [ on, @renamed_on.fetch(it, on) ].max ] }
+                                                                     .uniq(&:last).reverse
   end
 
   # Each id a structure brought a type back under, in order, stopping should the ids ever loop.

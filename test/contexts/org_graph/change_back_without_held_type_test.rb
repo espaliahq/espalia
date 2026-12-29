@@ -201,7 +201,7 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
 
       assert_not_equal @first, @second
       assert_equal @second, as_tenant { OrgUnit.find(@basket).level_id }
-      assert_equal [ [ @start, @start + 7, @group ], [ @start + 7, nil, @second ] ], basket_kinds
+      assert_equal [ [ @start, @start + 4, @group ], [ @start + 4, @start + 7, @first ], [ @start + 7, nil, @second ] ], basket_kinds
     end
   end
 
