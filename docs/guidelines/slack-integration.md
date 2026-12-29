@@ -104,10 +104,14 @@ both directions agree. Three outcomes, each with its own answer:
 `Rails.cache`, under a keyed digest of the Slack user id. It holds only the
 time of the miss, no email: the cache store does not purge an entry at its
 expiry. Inside the window that user's events
-skip `users.info`, unless the tenant row (a reconnect included) or any admitted
-person, membership or their account has changed since. Then the miss is
-dropped and the user resolves on a fresh lookup, so a joiner never waits. A
-change made on the Slack side, such as a new email, waits out the window.
+skip `users.info`, unless the tenant row (a reconnect included) or any person,
+membership or member's account has changed since. Then the miss is dropped
+and the user resolves on a fresh lookup, so a joiner never waits. The check
+reads `updated_at`, and a miss is dated a minute before its lookup, so two
+changes still wait out the window: one in a transaction that commits more
+than a minute after it wrote the row, and one written without timestamps
+(`update_columns`, `update_all`). So does a change made on the Slack side,
+such as a new email.
 
 **Three seconds.** Slack discards a `trigger_id` after three seconds and
 expects the HTTP answer in the same window, so the command and shortcut
