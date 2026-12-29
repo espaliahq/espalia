@@ -36,6 +36,13 @@ class McpRefusalsTest < ActionDispatch::IntegrationTest
     JSON.parse(response.body)
   end
 
+  should "give an aggregate's refusal to the client as a refusal with its reason" do
+    body = call_tool("frameworks_archive_category", { framework_id: @framework_id, category_id: @category_id })
+
+    assert_equal(-32_602, body.dig("error", "code"))
+    assert_match(/active capability/, body.dig("error", "message"))
+  end
+
   should "refuse thresholds out of order at the call, before anything is queued" do
     assert_no_difference -> { ActsAsTenant.without_tenant { Mcp::PendingApproval.count } } do
       body = call_tool("frameworks_configure_scoring_thresholds",

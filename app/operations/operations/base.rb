@@ -719,6 +719,7 @@ class Operations::Base
   # @raise [ParameterError] never reached here — params are validated in `#initialize`
   # @raise [RebuildingError] when a rebuild holds the record the write needs
   # @raise [ConflictError] when another write to the person's stream landed first
+  # @raise [ParameterError] when an aggregate refuses the command ({DomainRefusal})
   def call
     policy_check
     forbid_impersonated_write!
@@ -727,7 +728,7 @@ class Operations::Base
     raise RebuildingError, e.message
   rescue PersonDevelopment::Repository::VersionConflict => e
     raise ConflictError, e.message
-  rescue Frameworks::Aggregate::UnstorableDecimal, PersonDevelopment::ForgottenSubject::Forgotten => e
+  rescue Frameworks::Aggregate::UnstorableDecimal, PersonDevelopment::ForgottenSubject::Forgotten, DomainRefusal => e
     raise ParameterError, e.message
   end
 

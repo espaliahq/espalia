@@ -89,7 +89,7 @@ class Frameworks::Aggregate
   # @param name [String] display name
   # @raise [RuntimeError] if the framework has already been created
   def create(framework_id, name)
-    raise "Framework already created" unless @status == :new
+    raise DomainRefusal, "Framework already created" unless @status == :new
 
     apply(Frameworks::Events::FrameworkCreated.new(data: {
       framework_id: framework_id,
@@ -116,7 +116,7 @@ class Frameworks::Aggregate
   def rename(framework_id, name)
     ensure_created!
     new_name = name.to_s.strip
-    raise "Framework name can't be blank" if new_name.empty?
+    raise DomainRefusal, "Framework name can't be blank" if new_name.empty?
     # #create stores the name verbatim, so compare stripped-to-stripped or a
     # framework seeded with padding would "rename" on every untouched save.
     return if new_name == @name.to_s.strip
@@ -137,7 +137,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if framework not created or role family already exists
   def add_role_family(framework_id, role_family_id, name, description: nil, department: nil)
     ensure_created!
-    raise "Role family #{role_family_id} already exists" if @role_families.key?(role_family_id)
+    raise DomainRefusal, "Role family #{role_family_id} already exists" if @role_families.key?(role_family_id)
 
     apply(Frameworks::Events::RoleFamilyAdded.new(data: {
       framework_id: framework_id,
@@ -160,7 +160,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if role family does not exist
   def update_role_family(framework_id, role_family_id, name: nil, description: nil, department: nil)
     ensure_created!
-    raise "Role family #{role_family_id} not found" unless @role_families.key?(role_family_id)
+    raise DomainRefusal, "Role family #{role_family_id} not found" unless @role_families.key?(role_family_id)
 
     data = { framework_id: framework_id, role_family_id: role_family_id, name: name, description: description }.compact
     # department: nil arg = "not supplied" (omit the key); a supplied value —
@@ -182,8 +182,8 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if role family not found or role already exists
   def add_role(framework_id, role_id, role_family_id, name, code, track)
     ensure_created!
-    raise "Role family #{role_family_id} not found" unless @role_families.key?(role_family_id)
-    raise "Role #{role_id} already exists" if @roles.key?(role_id)
+    raise DomainRefusal, "Role family #{role_family_id} not found" unless @role_families.key?(role_family_id)
+    raise DomainRefusal, "Role #{role_id} already exists" if @roles.key?(role_id)
 
     apply(Frameworks::Events::RoleAdded.new(data: {
       framework_id: framework_id,
@@ -205,7 +205,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if role does not exist
   def update_role(framework_id, role_id, name: nil, code: nil, track: nil)
     ensure_created!
-    raise "Role #{role_id} not found" unless @roles.key?(role_id)
+    raise DomainRefusal, "Role #{role_id} not found" unless @roles.key?(role_id)
 
     apply(Frameworks::Events::RoleUpdated.new(data: {
       framework_id: framework_id,
@@ -228,13 +228,13 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if no draft in progress, role not found, or level already exists
   def add_level(framework_id, level_id, role_id, ordinal, title, code, is_entry: false)
     ensure_draft_in_progress!
-    raise "Role #{role_id} not found" unless @roles.key?(role_id)
-    raise "Level #{level_id} already exists" if @levels.key?(level_id)
+    raise DomainRefusal, "Role #{role_id} not found" unless @roles.key?(role_id)
+    raise DomainRefusal, "Level #{level_id} already exists" if @levels.key?(level_id)
     # The merged-level grid keys rows by ordinal per role — enforce uniqueness
     # here (serialized against the stream), not just in the Operation's
     # advisory pre-check, so no dispatch path can create a duplicate.
     if @levels.values.any? { |l| l[:role_id] == role_id && l[:ordinal] == ordinal }
-      raise "Role #{role_id} already has a level at ordinal #{ordinal}"
+      raise DomainRefusal, "Role #{role_id} already has a level at ordinal #{ordinal}"
     end
 
     apply(Frameworks::Events::LevelAdded.new(data: {
@@ -260,7 +260,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if level does not exist
   def update_level_details(framework_id, level_id, title: nil, code: nil, is_entry: nil)
     ensure_created!
-    raise "Level #{level_id} not found" unless @levels.key?(level_id)
+    raise DomainRefusal, "Level #{level_id} not found" unless @levels.key?(level_id)
 
     apply(Frameworks::Events::LevelUpdated.new(data: {
       framework_id: framework_id,
@@ -281,7 +281,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if no draft in progress or level does not exist
   def change_level_ordinal(framework_id, level_id, new_ordinal, reason:)
     ensure_draft_in_progress!
-    raise "Level #{level_id} not found" unless @levels.key?(level_id)
+    raise DomainRefusal, "Level #{level_id} not found" unless @levels.key?(level_id)
 
     previous_ordinal = @levels[level_id][:ordinal]
     return if previous_ordinal == new_ordinal
@@ -292,7 +292,7 @@ class Frameworks::Aggregate
     # (and crash the projection) instead of failing the command.
     role_id = @levels[level_id][:role_id]
     if @levels.any? { |lid, l| lid != level_id && l[:role_id] == role_id && l[:ordinal] == new_ordinal }
-      raise "Role #{role_id} already has a level at ordinal #{new_ordinal}"
+      raise DomainRefusal, "Role #{role_id} already has a level at ordinal #{new_ordinal}"
     end
 
     apply(Frameworks::Events::LevelOrdinalChanged.new(data: {
@@ -314,7 +314,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if category already exists
   def add_capability_category(framework_id, category_id, name, description: nil, ordinal: nil)
     ensure_created!
-    raise "Category #{category_id} already exists" if @capability_categories.key?(category_id)
+    raise DomainRefusal, "Category #{category_id} already exists" if @capability_categories.key?(category_id)
 
     apply(Frameworks::Events::CapabilityCategoryAdded.new(data: {
       framework_id: framework_id,
@@ -335,7 +335,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if category does not exist
   def update_capability_category(framework_id, category_id, name: nil, description: nil, ordinal: nil)
     ensure_created!
-    raise "Category #{category_id} not found" unless @capability_categories.key?(category_id)
+    raise DomainRefusal, "Category #{category_id} not found" unless @capability_categories.key?(category_id)
 
     apply(Frameworks::Events::CapabilityCategoryUpdated.new(data: {
       framework_id: framework_id,
@@ -357,8 +357,8 @@ class Frameworks::Aggregate
   #   more, or has more than two decimal places
   def set_category_deficit_threshold(framework_id, category_id, deficit_threshold)
     ensure_created!
-    raise "Category #{category_id} not found" unless @capability_categories.key?(category_id)
-    raise "Category #{category_id} is archived" if @capability_categories[category_id][:status] == :archived
+    raise DomainRefusal, "Category #{category_id} not found" unless @capability_categories.key?(category_id)
+    raise DomainRefusal, "Category #{category_id} is archived" if @capability_categories[category_id][:status] == :archived
 
     apply(Frameworks::Events::CapabilityCategoryDeficitThresholdSet.new(data: {
       framework_id: framework_id,
@@ -390,13 +390,13 @@ class Frameworks::Aggregate
   #   exact permutation of its active capabilities
   def reorder_capabilities(framework_id, category_id, new_ordering)
     ensure_created!
-    raise "Category #{category_id} not found" unless @capability_categories.key?(category_id)
+    raise DomainRefusal, "Category #{category_id} not found" unless @capability_categories.key?(category_id)
 
     current_ids = @capabilities
       .select { |_cid, d| d[:category_id] == category_id && d[:status] != :archived }
       .keys
     unless new_ordering.sort == current_ids.sort
-      raise "New ordering must be a permutation of the #{current_ids.size} active capability id(s) " \
+      raise DomainRefusal, "New ordering must be a permutation of the #{current_ids.size} active capability id(s) " \
             "in category #{category_id}"
     end
 
@@ -420,7 +420,7 @@ class Frameworks::Aggregate
 
     current_ids = @capability_categories.reject { |_cid, d| d[:status] == :archived }.keys
     unless new_ordering.sort == current_ids.sort
-      raise "New ordering must be a permutation of the #{current_ids.size} active category id(s)"
+      raise DomainRefusal, "New ordering must be a permutation of the #{current_ids.size} active category id(s)"
     end
 
     apply(Frameworks::Events::CapabilityCategoryReordered.new(data: {
@@ -434,12 +434,12 @@ class Frameworks::Aggregate
   #   already archived, or active capabilities remain in the category
   def archive_capability_category(framework_id, category_id, reason:)
     ensure_draft_in_progress!
-    raise "Category #{category_id} not found" unless @capability_categories.key?(category_id)
-    raise "Category #{category_id} already archived" if @capability_categories[category_id][:status] == :archived
+    raise DomainRefusal, "Category #{category_id} not found" unless @capability_categories.key?(category_id)
+    raise DomainRefusal, "Category #{category_id} already archived" if @capability_categories[category_id][:status] == :archived
 
     active_caps = @capabilities.select { |_cid, cap| cap[:category_id] == category_id && cap[:status] != :archived }
     if active_caps.any?
-      raise "Cannot archive category #{category_id}: #{active_caps.size} active " \
+      raise DomainRefusal, "Cannot archive category #{category_id}: #{active_caps.size} active " \
             "capability/capabilities remain. Archive them first."
     end
 
@@ -459,7 +459,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if framework not created or capability not found
   def update_capability(framework_id, capability_id, name: nil, description: nil)
     ensure_created!
-    raise "Capability #{capability_id} not found" unless @capabilities.key?(capability_id)
+    raise DomainRefusal, "Capability #{capability_id} not found" unless @capabilities.key?(capability_id)
 
     apply(Frameworks::Events::CapabilityUpdated.new(data: {
       framework_id: framework_id,
@@ -480,9 +480,9 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if no draft in progress, category not found, or capability already exists
   def add_capability(framework_id, capability_id, stable_id, category_id, name, description: nil)
     ensure_draft_in_progress!
-    raise "Category #{category_id} not found" unless @capability_categories.key?(category_id)
-    raise "Category #{category_id} is archived" if @capability_categories[category_id][:status] == :archived
-    raise "Capability #{capability_id} already exists" if @capabilities.key?(capability_id)
+    raise DomainRefusal, "Category #{category_id} not found" unless @capability_categories.key?(category_id)
+    raise DomainRefusal, "Category #{category_id} is archived" if @capability_categories[category_id][:status] == :archived
+    raise DomainRefusal, "Capability #{capability_id} already exists" if @capabilities.key?(capability_id)
 
     apply(Frameworks::Events::CapabilityAdded.new(data: {
       framework_id: framework_id,
@@ -506,8 +506,8 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if no draft in progress, capability not found, or already archived
   def archive_capability(framework_id, capability_id, reason:)
     ensure_draft_in_progress!
-    raise "Capability #{capability_id} not found" unless @capabilities.key?(capability_id)
-    raise "Capability #{capability_id} already archived" if @capabilities[capability_id][:status] == :archived
+    raise DomainRefusal, "Capability #{capability_id} not found" unless @capabilities.key?(capability_id)
+    raise DomainRefusal, "Capability #{capability_id} already archived" if @capabilities[capability_id][:status] == :archived
 
     apply(Frameworks::Events::CapabilityArchived.new(data: {
       framework_id: framework_id,
@@ -531,9 +531,9 @@ class Frameworks::Aggregate
     weight = storable_decimal(weight, "Weight")
     individual_tolerance = storable_decimal(individual_tolerance, "Individual tolerance")
     ensure_draft_in_progress!
-    raise "Capability #{capability_id} not found" unless @capabilities.key?(capability_id)
-    raise "Role #{role_id} not found" unless @roles.key?(role_id)
-    raise "Binding #{binding_id} already exists" if @bindings.key?(binding_id)
+    raise DomainRefusal, "Capability #{capability_id} not found" unless @capabilities.key?(capability_id)
+    raise DomainRefusal, "Role #{role_id} not found" unless @roles.key?(role_id)
+    raise DomainRefusal, "Binding #{binding_id} already exists" if @bindings.key?(binding_id)
 
     apply(Frameworks::Events::CapabilityRoleBindingCreated.new(data: {
       framework_id: framework_id,
@@ -555,7 +555,7 @@ class Frameworks::Aggregate
   # @raise [UnstorableDecimal] if a decimal has more than two decimal places or is 1000 or more in size
   def update_capability_role_binding(framework_id, binding_id, weight: nil, individual_tolerance: nil)
     ensure_created!
-    raise "Binding #{binding_id} not found" unless @bindings.key?(binding_id)
+    raise DomainRefusal, "Binding #{binding_id} not found" unless @bindings.key?(binding_id)
 
     apply(Frameworks::Events::CapabilityRoleBindingUpdated.new(data: {
       framework_id: framework_id,
@@ -572,7 +572,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if no draft in progress or binding does not exist
   def remove_capability_role_binding(framework_id, binding_id)
     ensure_draft_in_progress!
-    raise "Binding #{binding_id} not found" unless @bindings.key?(binding_id)
+    raise DomainRefusal, "Binding #{binding_id} not found" unless @bindings.key?(binding_id)
 
     apply(Frameworks::Events::CapabilityRoleBindingRemoved.new(data: {
       framework_id: framework_id,
@@ -597,11 +597,11 @@ class Frameworks::Aggregate
     # — the suggest-create path forwards a JSON ordinal that may be a string, so
     # "1" and 1 must be treated as the same cell.
     level_ordinal = Integer(level_ordinal, exception: false)
-    raise "Level ordinal must be an integer" if level_ordinal.nil?
-    raise "Capability #{capability_id} not found" unless @capabilities.key?(capability_id)
-    raise "Expectation #{expectation_id} already exists" if @expectations.key?(expectation_id)
+    raise DomainRefusal, "Level ordinal must be an integer" if level_ordinal.nil?
+    raise DomainRefusal, "Capability #{capability_id} not found" unless @capabilities.key?(capability_id)
+    raise DomainRefusal, "Expectation #{expectation_id} already exists" if @expectations.key?(expectation_id)
     if @expectations.values.any? { |e| e[:capability_id] == capability_id && e[:level_ordinal] == level_ordinal }
-      raise "Capability #{capability_id} already has an expectation at level #{level_ordinal}"
+      raise DomainRefusal, "Capability #{capability_id} already has an expectation at level #{level_ordinal}"
     end
 
     apply(Frameworks::Events::BehaviouralExpectationSet.new(data: {
@@ -623,7 +623,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if expectation does not exist
   def update_behavioural_expectation(framework_id, expectation_id, new_description, rationale:)
     ensure_created!
-    raise "Expectation #{expectation_id} not found" unless @expectations.key?(expectation_id)
+    raise DomainRefusal, "Expectation #{expectation_id} not found" unless @expectations.key?(expectation_id)
 
     apply(Frameworks::Events::BehaviouralExpectationUpdated.new(data: {
       framework_id: framework_id,
@@ -645,9 +645,9 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if expectation or role not found
   def add_role_illustration(framework_id, illustration_id, stable_id, expectation_id, role_id, ordinal, description)
     ensure_created!
-    raise "Expectation #{expectation_id} not found" unless @expectations.key?(expectation_id)
-    raise "Role #{role_id} not found" unless @roles.key?(role_id)
-    raise "Example #{illustration_id} already exists" if @illustrations.key?(illustration_id)
+    raise DomainRefusal, "Expectation #{expectation_id} not found" unless @expectations.key?(expectation_id)
+    raise DomainRefusal, "Role #{role_id} not found" unless @roles.key?(role_id)
+    raise DomainRefusal, "Example #{illustration_id} already exists" if @illustrations.key?(illustration_id)
 
     apply(Frameworks::Events::RoleIllustrationAdded.new(data: {
       framework_id: framework_id,
@@ -669,7 +669,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if illustration does not exist
   def update_role_illustration(framework_id, illustration_id, new_description, rationale:)
     ensure_created!
-    raise "Example #{illustration_id} not found" unless @illustrations.key?(illustration_id)
+    raise DomainRefusal, "Example #{illustration_id} not found" unless @illustrations.key?(illustration_id)
 
     apply(Frameworks::Events::RoleIllustrationUpdated.new(data: {
       framework_id: framework_id,
@@ -687,7 +687,7 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if illustration does not exist
   def remove_role_illustration(framework_id, illustration_id, reason:)
     ensure_created!
-    raise "Example #{illustration_id} not found" unless @illustrations.key?(illustration_id)
+    raise DomainRefusal, "Example #{illustration_id} not found" unless @illustrations.key?(illustration_id)
 
     apply(Frameworks::Events::RoleIllustrationRemoved.new(data: {
       framework_id: framework_id,
@@ -706,8 +706,8 @@ class Frameworks::Aggregate
   #   ordering is not a permutation of that expectation × role's illustrations
   def reorder_role_illustrations(framework_id, expectation_id, role_id, new_ordering)
     ensure_created!
-    raise "Expectation #{expectation_id} not found" unless @expectations.key?(expectation_id)
-    raise "Role #{role_id} not found" unless @roles.key?(role_id)
+    raise DomainRefusal, "Expectation #{expectation_id} not found" unless @expectations.key?(expectation_id)
+    raise DomainRefusal, "Role #{role_id} not found" unless @roles.key?(role_id)
 
     # A foreign / missing / duplicated id would silently renumber illustrations
     # belonging to another expectation (handlers update by illustration_id
@@ -716,7 +716,7 @@ class Frameworks::Aggregate
       .select { |_iid, d| d[:expectation_id] == expectation_id && d[:role_id] == role_id }
       .keys
     unless new_ordering.sort == current_ids.sort
-      raise "New ordering must be a permutation of the #{current_ids.size} example id(s) " \
+      raise DomainRefusal, "New ordering must be a permutation of the #{current_ids.size} example id(s) " \
             "for expectation #{expectation_id} and role #{role_id}"
     end
 
@@ -742,7 +742,7 @@ class Frameworks::Aggregate
   def add_collaborator(framework_id, person_id, collaborator_role, scope_type: nil, scope_id: nil, added_by:)
     ensure_created!
     key = collaborator_key(person_id, collaborator_role, scope_type, scope_id)
-    raise "Collaborator already has this role" if @collaborators.key?(key)
+    raise DomainRefusal, "Collaborator already has this role" if @collaborators.key?(key)
 
     apply(Frameworks::Events::CollaboratorAdded.new(data: {
       framework_id: framework_id,
@@ -767,7 +767,7 @@ class Frameworks::Aggregate
   def change_collaborator_role(framework_id, person_id, old_role, new_role, scope_type: nil, scope_id: nil, changed_by:)
     ensure_created!
     old_key = collaborator_key(person_id, old_role, scope_type, scope_id)
-    raise "Collaborator does not have this role" unless @collaborators.key?(old_key)
+    raise DomainRefusal, "Collaborator does not have this role" unless @collaborators.key?(old_key)
 
     apply(Frameworks::Events::CollaboratorRoleChanged.new(data: {
       framework_id: framework_id,
@@ -792,7 +792,7 @@ class Frameworks::Aggregate
   def remove_collaborator(framework_id, person_id, collaborator_role, scope_type: nil, scope_id: nil, removed_by:)
     ensure_created!
     key = collaborator_key(person_id, collaborator_role, scope_type, scope_id)
-    raise "Collaborator does not have this role" unless @collaborators.key?(key)
+    raise DomainRefusal, "Collaborator does not have this role" unless @collaborators.key?(key)
 
     apply(Frameworks::Events::CollaboratorRemoved.new(data: {
       framework_id: framework_id,
@@ -853,7 +853,7 @@ class Frameworks::Aggregate
   def suggest_edit(framework_id, suggestion_id, target_entity_type, target_entity_id,
                    field, suggested_value, author_id, rationale: nil)
     ensure_created!
-    raise "Suggestion #{suggestion_id} already exists" if @pending_edits.key?(suggestion_id)
+    raise DomainRefusal, "Suggestion #{suggestion_id} already exists" if @pending_edits.key?(suggestion_id)
     raise_unless_entity_exists!(target_entity_type, target_entity_id)
 
     apply(Frameworks::Events::EditSuggested.new(data: {
@@ -889,7 +889,7 @@ class Frameworks::Aggregate
   def suggest_create(framework_id, suggestion_id, target_entity_type, proposed_attributes,
                      parent_id:, author_id:, rationale: nil)
     ensure_created!
-    raise "Suggestion #{suggestion_id} already exists" if @pending_edits.key?(suggestion_id)
+    raise DomainRefusal, "Suggestion #{suggestion_id} already exists" if @pending_edits.key?(suggestion_id)
     raise_unless_parent_exists!(target_entity_type, parent_id)
     validate_proposed_attributes!(target_entity_type, proposed_attributes)
 
@@ -922,7 +922,7 @@ class Frameworks::Aggregate
   def suggest_delete(framework_id, suggestion_id, target_entity_type, target_entity_id,
                      author_id:, rationale: nil)
     ensure_created!
-    raise "Suggestion #{suggestion_id} already exists" if @pending_edits.key?(suggestion_id)
+    raise DomainRefusal, "Suggestion #{suggestion_id} already exists" if @pending_edits.key?(suggestion_id)
     raise_unless_entity_exists!(target_entity_type, target_entity_id)
     raise_unless_deletable!(target_entity_type)
     raise_if_deletion_already_pending!(target_entity_type, target_entity_id, author_id)
@@ -961,12 +961,12 @@ class Frameworks::Aggregate
   def request_clarification(framework_id, suggestion_id, target_entity_type, target_entity_id,
                             author_id:, level_ordinal: nil, rationale:)
     ensure_created!
-    raise "Suggestion #{suggestion_id} already exists" if @pending_edits.key?(suggestion_id)
+    raise DomainRefusal, "Suggestion #{suggestion_id} already exists" if @pending_edits.key?(suggestion_id)
     unless CLARIFIABLE_ENTITY_TYPES.include?(target_entity_type)
-      raise "Clarifications anchor on an expectation, capability, or example, not #{target_entity_type}"
+      raise DomainRefusal, "Clarifications anchor on an expectation, capability, or example, not #{target_entity_type}"
     end
     raise_unless_entity_exists!(target_entity_type, target_entity_id)
-    raise "Clarification rationale cannot be blank" if rationale.to_s.strip.empty?
+    raise DomainRefusal, "Clarification rationale cannot be blank" if rationale.to_s.strip.empty?
 
     apply(Frameworks::Events::ClarificationRequested.new(data: {
       framework_id: framework_id,
@@ -993,9 +993,9 @@ class Frameworks::Aggregate
   def resolve_clarification(suggestion_id, resolver_id, note:, resulting_suggestion_id: nil)
     ensure_created!
     suggestion = @pending_edits[suggestion_id]
-    raise "Suggestion #{suggestion_id} not found" unless suggestion
-    raise "Only clarifications are resolved with a note" unless suggestion[:kind] == :clarification
-    raise "Resolution note cannot be blank" if note.to_s.strip.empty?
+    raise DomainRefusal, "Suggestion #{suggestion_id} not found" unless suggestion
+    raise DomainRefusal, "Only clarifications are resolved with a note" unless suggestion[:kind] == :clarification
+    raise DomainRefusal, "Resolution note cannot be blank" if note.to_s.strip.empty?
 
     apply(Frameworks::Events::ClarificationResolved.new(data: {
       suggestion_id: suggestion_id,
@@ -1015,9 +1015,9 @@ class Frameworks::Aggregate
   def amend_suggestion(suggestion_id, new_suggested_value, author_id, rationale: nil)
     ensure_created!
     suggestion = @pending_edits[suggestion_id]
-    raise "Suggestion #{suggestion_id} not found" unless suggestion
-    raise "Clarifications carry no proposal to amend — discuss via comments" if suggestion[:kind] == :clarification
-    raise "Only the author can amend their suggestion" unless suggestion[:author_id] == author_id
+    raise DomainRefusal, "Suggestion #{suggestion_id} not found" unless suggestion
+    raise DomainRefusal, "Clarifications carry no proposal to amend — discuss via comments" if suggestion[:kind] == :clarification
+    raise DomainRefusal, "Only the author can amend their suggestion" unless suggestion[:author_id] == author_id
 
     apply(Frameworks::Events::SuggestionAmended.new(data: {
       suggestion_id: suggestion_id,
@@ -1048,19 +1048,19 @@ class Frameworks::Aggregate
   #   deleted, or belongs to a different suggestion
   def comment_on_suggestion(framework_id, suggestion_id, comment_id, body:, author_id:, parent_id: nil)
     ensure_created!
-    raise "Suggestion #{suggestion_id} not found" unless @suggestion_ids.include?(suggestion_id)
-    raise "Comment ID already exists" if @suggestion_comments.key?(comment_id)
-    raise "Comment body cannot be blank" if body.to_s.strip.empty?
+    raise DomainRefusal, "Suggestion #{suggestion_id} not found" unless @suggestion_ids.include?(suggestion_id)
+    raise DomainRefusal, "Comment ID already exists" if @suggestion_comments.key?(comment_id)
+    raise DomainRefusal, "Comment body cannot be blank" if body.to_s.strip.empty?
 
     if parent_id
       parent = @suggestion_comments[parent_id]
-      raise "No parent comment with id #{parent_id}" unless parent
-      raise "Cannot reply to a deleted comment" if parent[:status] == "deleted"
+      raise DomainRefusal, "No parent comment with id #{parent_id}" unless parent
+      raise DomainRefusal, "Cannot reply to a deleted comment" if parent[:status] == "deleted"
       # A reply may target ANY non-deleted comment on the suggestion,
       # including another reply — display is flat with one indent level
       # (mirroring the assessment comment thread). The reply must stay on
       # its parent's suggestion or the thread tree would orphan it.
-      raise "Reply must stay on the parent's suggestion" unless parent[:suggestion_id] == suggestion_id
+      raise DomainRefusal, "Reply must stay on the parent's suggestion" unless parent[:suggestion_id] == suggestion_id
     end
 
     apply(Frameworks::Events::SuggestionCommented.new(data: {
@@ -1086,10 +1086,10 @@ class Frameworks::Aggregate
   def edit_suggestion_comment(framework_id, comment_id, body:, edited_by_id:)
     ensure_created!
     state = @suggestion_comments[comment_id]
-    raise "No comment with id #{comment_id}" unless state
-    raise "Cannot edit a deleted comment" if state[:status] == "deleted"
-    raise "Comment body cannot be blank" if body.to_s.strip.empty?
-    raise "Only the author can edit a comment" unless state[:author_id] == edited_by_id
+    raise DomainRefusal, "No comment with id #{comment_id}" unless state
+    raise DomainRefusal, "Cannot edit a deleted comment" if state[:status] == "deleted"
+    raise DomainRefusal, "Comment body cannot be blank" if body.to_s.strip.empty?
+    raise DomainRefusal, "Only the author can edit a comment" unless state[:author_id] == edited_by_id
 
     apply(Frameworks::Events::SuggestionCommentEdited.new(data: {
       framework_id: framework_id,
@@ -1111,8 +1111,8 @@ class Frameworks::Aggregate
   def delete_suggestion_comment(framework_id, comment_id, deleted_by_id:, reason: nil)
     ensure_created!
     state = @suggestion_comments[comment_id]
-    raise "No comment with id #{comment_id}" unless state
-    raise "Comment already deleted" if state[:status] == "deleted"
+    raise DomainRefusal, "No comment with id #{comment_id}" unless state
+    raise DomainRefusal, "Comment already deleted" if state[:status] == "deleted"
 
     apply(Frameworks::Events::SuggestionCommentDeleted.new(data: {
       framework_id: framework_id,
@@ -1133,8 +1133,8 @@ class Frameworks::Aggregate
   def approve_suggestion(suggestion_id, reviewer_id, comment: nil)
     ensure_created!
     suggestion = @pending_edits[suggestion_id]
-    raise "Suggestion #{suggestion_id} not found" unless suggestion
-    raise "Clarifications are resolved with a note, not approved" if suggestion[:kind] == :clarification
+    raise DomainRefusal, "Suggestion #{suggestion_id} not found" unless suggestion
+    raise DomainRefusal, "Clarifications are resolved with a note, not approved" if suggestion[:kind] == :clarification
 
     apply(Frameworks::Events::SuggestionApproved.new(data: {
       suggestion_id: suggestion_id,
@@ -1164,8 +1164,8 @@ class Frameworks::Aggregate
   def reject_suggestion(suggestion_id, reviewer_id, comment: nil)
     ensure_created!
     suggestion = @pending_edits[suggestion_id]
-    raise "Suggestion #{suggestion_id} not found" unless suggestion
-    raise "Clarifications are resolved with a note, not rejected" if suggestion[:kind] == :clarification
+    raise DomainRefusal, "Suggestion #{suggestion_id} not found" unless suggestion
+    raise DomainRefusal, "Clarifications are resolved with a note, not rejected" if suggestion[:kind] == :clarification
 
     apply(Frameworks::Events::SuggestionRejected.new(data: {
       suggestion_id: suggestion_id,
@@ -1182,8 +1182,8 @@ class Frameworks::Aggregate
   def withdraw_suggestion(suggestion_id, author_id)
     ensure_created!
     suggestion = @pending_edits[suggestion_id]
-    raise "Suggestion #{suggestion_id} not found" unless suggestion
-    raise "Only the author can withdraw their suggestion" unless suggestion[:author_id] == author_id
+    raise DomainRefusal, "Suggestion #{suggestion_id} not found" unless suggestion
+    raise DomainRefusal, "Only the author can withdraw their suggestion" unless suggestion[:author_id] == author_id
 
     apply(Frameworks::Events::SuggestionWithdrawn.new(data: {
       suggestion_id: suggestion_id
@@ -1236,8 +1236,8 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if a draft is already in progress
   def start_draft(framework_id, target_version, started_by)
     ensure_created!
-    raise "Draft already in progress" if @draft_in_progress
-    raise "Target version must be greater than current" unless target_version > @current_version
+    raise DomainRefusal, "Draft already in progress" if @draft_in_progress
+    raise DomainRefusal, "Target version must be greater than current" unless target_version > @current_version
 
     apply(Frameworks::Events::DraftVersionStarted.new(data: {
       framework_id: framework_id,
@@ -1259,7 +1259,7 @@ class Frameworks::Aggregate
   def define_migration_mapping(framework_id, mapping_id, from_stable_id, to_stable_id, mapping_type,
                                requires_reassessment: false, reason: nil)
     ensure_created!
-    raise "No draft in progress" unless @draft_in_progress
+    raise DomainRefusal, "No draft in progress" unless @draft_in_progress
 
     apply(Frameworks::Events::MigrationMappingDefined.new(data: {
       framework_id: framework_id,
@@ -1284,10 +1284,10 @@ class Frameworks::Aggregate
   #   archived during this draft lacks a MigrationMappingDefined entry
   def publish_version(framework_id, published_by)
     ensure_created!
-    raise "No draft in progress" unless @draft_in_progress
+    raise DomainRefusal, "No draft in progress" unless @draft_in_progress
     if @archives_needing_mapping.any?
       pending = @archives_needing_mapping.to_a.join(", ")
-      raise "Cannot publish: #{@archives_needing_mapping.size} archived " \
+      raise DomainRefusal, "Cannot publish: #{@archives_needing_mapping.size} archived " \
             "capability/capabilities lack migration mappings (#{pending}). " \
             "Call define_migration_mapping for each, with mapping_type of " \
             "'archived', 'evolved', or 'split'."
@@ -1304,7 +1304,7 @@ class Frameworks::Aggregate
 
   # @raise [RuntimeError] if the framework has not been created
   def ensure_created!
-    raise "Framework not yet created" unless @status == :created
+    raise DomainRefusal, "Framework not yet created" unless @status == :created
   end
 
   # A threshold as the string the event carries, so a live event and its
@@ -1347,7 +1347,7 @@ class Frameworks::Aggregate
       underperforming: underperforming, meeting: meeting, mastery: mastery
     )
 
-    raise "Scoring thresholds must be ordered underperforming < meeting < mastery " \
+    raise DomainRefusal, "Scoring thresholds must be ordered underperforming < meeting < mastery " \
           "(omitted values take their defaults)"
   end
 
@@ -1876,7 +1876,7 @@ class Frameworks::Aggregate
         framework_id: @framework_id, level_id: entity_id, title: new_value
       }))
     else
-      raise "Unsupported suggestion target: #{suggestion[:target_entity_type]}/#{field}"
+      raise DomainRefusal, "Unsupported suggestion target: #{suggestion[:target_entity_type]}/#{field}"
     end
   end
 
@@ -1888,21 +1888,21 @@ class Frameworks::Aggregate
   def raise_unless_entity_exists!(entity_type, entity_id)
     case entity_type
     when "role_illustration"
-      raise "Example #{entity_id} not found" unless @illustrations.key?(entity_id)
+      raise DomainRefusal, "Example #{entity_id} not found" unless @illustrations.key?(entity_id)
     when "behavioural_expectation"
-      raise "Expectation #{entity_id} not found" unless @expectations.key?(entity_id)
+      raise DomainRefusal, "Expectation #{entity_id} not found" unless @expectations.key?(entity_id)
     when "capability"
-      raise "Capability #{entity_id} not found" unless @capabilities.key?(entity_id)
+      raise DomainRefusal, "Capability #{entity_id} not found" unless @capabilities.key?(entity_id)
     when "capability_category"
-      raise "Category #{entity_id} not found" unless @capability_categories.key?(entity_id)
+      raise DomainRefusal, "Category #{entity_id} not found" unless @capability_categories.key?(entity_id)
     when "role"
-      raise "Role #{entity_id} not found" unless @roles.key?(entity_id)
+      raise DomainRefusal, "Role #{entity_id} not found" unless @roles.key?(entity_id)
     when "role_family"
-      raise "Role family #{entity_id} not found" unless @role_families.key?(entity_id)
+      raise DomainRefusal, "Role family #{entity_id} not found" unless @role_families.key?(entity_id)
     when "level"
-      raise "Level #{entity_id} not found" unless @levels.key?(entity_id)
+      raise DomainRefusal, "Level #{entity_id} not found" unless @levels.key?(entity_id)
     else
-      raise "Unknown entity type: #{entity_type}"
+      raise DomainRefusal, "Unknown entity type: #{entity_type}"
     end
   end
 
@@ -1917,20 +1917,20 @@ class Frameworks::Aggregate
   def raise_unless_parent_exists!(entity_type, parent_id) # rubocop:disable Metrics/CyclomaticComplexity
     case entity_type
     when "role_illustration"
-      raise "Expectation #{parent_id} not found" unless @expectations.key?(parent_id)
+      raise DomainRefusal, "Expectation #{parent_id} not found" unless @expectations.key?(parent_id)
     when "behavioural_expectation"
-      raise "Capability #{parent_id} not found" unless @capabilities.key?(parent_id)
+      raise DomainRefusal, "Capability #{parent_id} not found" unless @capabilities.key?(parent_id)
     when "capability"
-      raise "Category #{parent_id} not found" unless @capability_categories.key?(parent_id)
+      raise DomainRefusal, "Category #{parent_id} not found" unless @capability_categories.key?(parent_id)
     when "role"
-      raise "Role family #{parent_id} not found" unless @role_families.key?(parent_id)
+      raise DomainRefusal, "Role family #{parent_id} not found" unless @role_families.key?(parent_id)
     when "level"
-      raise "Role #{parent_id} not found" unless @roles.key?(parent_id)
+      raise DomainRefusal, "Role #{parent_id} not found" unless @roles.key?(parent_id)
     when "capability_category", "role_family"
       # Framework-level entities — no parent required.
       nil
     else
-      raise "Unknown entity type: #{entity_type}"
+      raise DomainRefusal, "Unknown entity type: #{entity_type}"
     end
   end
 
@@ -1955,13 +1955,13 @@ class Frameworks::Aggregate
   # @raise [RuntimeError] if entity type unknown or required keys missing
   def validate_proposed_attributes!(entity_type, attrs)
     required = REQUIRED_CREATION_KEYS[entity_type]
-    raise "Unknown entity type: #{entity_type}" if required.nil?
+    raise DomainRefusal, "Unknown entity type: #{entity_type}" if required.nil?
 
     attrs ||= {}
     missing = required - attrs.keys.map(&:to_sym)
     return if missing.empty?
 
-    raise "Missing proposed_attributes for #{entity_type}: #{missing.join(', ')}"
+    raise DomainRefusal, "Missing proposed_attributes for #{entity_type}: #{missing.join(', ')}"
   end
 
   DELETABLE_ENTITY_TYPES = %w[role_illustration capability].freeze
@@ -1973,7 +1973,7 @@ class Frameworks::Aggregate
   def raise_unless_deletable!(entity_type)
     return if DELETABLE_ENTITY_TYPES.include?(entity_type)
 
-    raise "Cannot suggest deletion for #{Frameworks::EntityLabels.humanized(entity_type)} — no delete command available"
+    raise DomainRefusal, "Cannot suggest deletion for #{Frameworks::EntityLabels.humanized(entity_type)} — no delete command available"
   end
 
   # An author may hold at most one pending deletion per entity — a delete is
@@ -1989,7 +1989,7 @@ class Frameworks::Aggregate
         s[:author_id] == author_id
     end
 
-    raise "You have already proposed deleting #{Frameworks::EntityLabels.humanized(entity_type)} #{entity_id}"
+    raise DomainRefusal, "You have already proposed deleting #{Frameworks::EntityLabels.humanized(entity_type)} #{entity_id}"
   end
 
   # Dispatches the matching add_* command for an approved creation suggestion.
@@ -2057,7 +2057,7 @@ class Frameworks::Aggregate
       add_level(@framework_id, entity_id, parent_id,
                 attrs[:ordinal], attrs[:title], attrs[:code], is_entry: attrs.fetch(:is_entry, false))
     else
-      raise "Unsupported creation target: #{type}"
+      raise DomainRefusal, "Unsupported creation target: #{type}"
     end
 
     entity_id
@@ -2078,7 +2078,7 @@ class Frameworks::Aggregate
     when "capability"
       archive_capability(@framework_id, entity_id, reason: rationale_tag)
     else
-      raise "Unsupported deletion target: #{type}"
+      raise DomainRefusal, "Unsupported deletion target: #{type}"
     end
   end
 
