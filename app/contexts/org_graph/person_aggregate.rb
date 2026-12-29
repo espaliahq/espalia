@@ -843,6 +843,11 @@ class OrgGraph::PersonAggregate
   #   back past it.
   def leaving_followed = @returns.last&.last&.then { it.to_date }
 
+  # @return [Boolean] whether they are back at work on a return that can be
+  #   corrected. A sync's return dated before a leaving still ahead cancelled
+  #   that leaving, so it holds no date a correction could move.
+  def return_correctable? = since_return? && !before_its_leaving?(@returns.last)
+
   # @return [Array<Array(Date, Date)>] each standing return's time away, as [leaving, return], oldest first
   def times_away = standing_returns.filter_map { |on, left| [ left.to_date, on.to_date ] if left }
 
