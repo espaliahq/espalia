@@ -2,8 +2,8 @@
 
 require "test_helper"
 
-# A leaving a sync sends is held to the earliest start the person's stream has
-# recorded, whatever floor the stream's state leaves; an admin's marking keeps its own.
+# A sync's date before every start the person's stream has recorded may move a
+# leaving later, never earlier; an admin's marking keeps its own floors.
 class OrgGraph::SyncLeavingStartTest < ActiveSupport::TestCase
   ESPALIA = { provider: "espalia" }.freeze
 
@@ -78,11 +78,25 @@ class OrgGraph::SyncLeavingStartTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 11, 1), person.left_on
     end
 
-    should "hold no later date before every recorded start, and drop one it held" do
+    should "hold a later date before every recorded start, as it moves the leaving later" do
       left_before_start_ahead
-      as_tenant { OrgGraph::Repository.new.with_person(@ada.id) { it.match_status("left", **ESPALIA, effective_on: "2026-11-02", left_on: "2026-11-25") } }
+      sync("2026-11-02", "left", left_on: "2026-11-10")
 
-      sync("2026-11-03", "left", left_on: "2026-11-10")
+      assert_equal({ left_on: Date.new(2026, 11, 10), provider: "espalia", upcoming_since: Date.new(2026, 11, 2) }, person.upcoming_leaving)
+    end
+
+    should "correct to a later date before every recorded start once its day has come" do
+      left_before_start_ahead
+      sync("2026-11-10", "left", left_on: "2026-11-10")
+
+      assert_equal Date.new(2026, 11, 10), person.left_on
+    end
+
+    should "drop a date it held for an earlier date before every recorded start" do
+      left_before_start_ahead
+      sync("2026-11-02", "left", left_on: "2026-11-25")
+
+      sync("2026-11-03", "left", left_on: "2026-10-20")
 
       assert_nil person.upcoming_leaving
       assert_equal Date.new(2026, 11, 1), person.left_on
@@ -100,12 +114,19 @@ class OrgGraph::SyncLeavingStartTest < ActiveSupport::TestCase
   context "the hourly job applying a held date" do
     setup { left_before_start_ahead }
 
-    should "refuse a held date before every recorded start" do
-      hold("2026-11-10")
+    should "refuse a held date before every recorded start that would move the leaving earlier" do
+      hold("2026-10-20")
 
-      assert_equal :refused, apply("2026-11-10")
+      assert_equal :refused, apply("2026-11-03")
       assert_equal Date.new(2026, 11, 1), person.left_on
       assert_nil person.upcoming_leaving
+    end
+
+    should "apply a held date before every recorded start that moves the leaving later" do
+      hold("2026-11-10")
+
+      assert_equal :applied, apply("2026-11-10")
+      assert_equal Date.new(2026, 11, 10), person.left_on
     end
 
     should "apply a held date on or after the earliest recorded start" do
