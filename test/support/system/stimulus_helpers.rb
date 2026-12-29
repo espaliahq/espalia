@@ -1143,12 +1143,14 @@ module StimulusHelpers
   # @param expect_text [String, nil] the signal; nil records Turbo events only
   # @return [SignalTimeline]
   def arm_signal_timeline(expect_text)
+    RequestTrace.arm!
+    server_events = -> { RequestTrace.marks }
     sent = SignalTimeline.now
     page_clock = evaluate_recovery_script("(() => { #{SIGNAL_TIMELINE_JS} })()", expect_text.to_s)
     page_offset = ((sent + SignalTimeline.now) / 2) - page_clock if page_clock.is_a?(Numeric)
-    SignalTimeline.new(-> { read_signal_timeline }, page_offset:, watching: expect_text.present?)
+    SignalTimeline.new(-> { read_signal_timeline }, page_offset:, watching: expect_text.present?, read_server_events: server_events)
   rescue StandardError # a diagnostic must never be what fails the click
-    SignalTimeline.new(-> { :unavailable }, watching: expect_text.present?)
+    SignalTimeline.new(-> { :unavailable }, watching: expect_text.present?, read_server_events: server_events || -> { [] })
   end
 
   def read_signal_timeline
