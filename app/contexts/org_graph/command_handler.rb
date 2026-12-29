@@ -704,8 +704,14 @@ class OrgGraph::CommandHandler
     raise "This would leave the organisation with no admin. Make someone else an admin first" unless TenantUser.uncached { TenantUser.admitted_admins.exists? }
   end
 
-  # Who marked a leaving or return: their person, or their account when they have none.
-  def marker = @actor.person ? { marked_by_id: @actor.person.id } : { marked_by_user_id: @actor.user&.id }
+  # Who marked a leaving or return: their person, or their login when they have none, with the membership
+  # they acted through, or as a platform admin when they had no membership here.
+  def marker
+    return { marked_by_id: @actor.person.id } if @actor.person
+
+    acting = @actor.tenant_user ? { acting_account_id: @actor.tenant_user.id.to_s } : { as_platform_admin: true }
+    { marked_by_user_id: @actor.user&.id, **acting }
+  end
 
   # @return [Date, nil] the leaving a start date can't pass: the one they are away on, or the one their return followed
   def ensure_start_read!(person, current)
