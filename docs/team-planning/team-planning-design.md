@@ -846,11 +846,11 @@ flatters a scenario.
   count keeps their seat. Until they go, their backfill is their seat, not a second one: a
   line to it is a line to them, it is no manager seat by role, and it counts against nobody,
   so nobody pays for the same seat twice. A backfill that also covers someone already gone,
-  or holds more FTE than its leavers, is a real vacancy and counts as one, though never
-  against a leaver it replaces.
+  or has a part started by the step's last day, is a real vacancy and counts as one, at the
+  FTE capacity counts for it, though never against a leaver it replaces.
 - **A placeholder hire who starts after the step's last day is not in it**, as the seat
-  count leaves them out. Their seat reads as vacant for the step, and a line to them is a
-  line to it.
+  count leaves them out. A line to them stays theirs, so the report counts against nobody
+  for the step, and anyone else in their seat manages through it as its one person in post.
 - **A leaver keeps the positions they fill filled for the step**, so their capacity goes to
   their backfill or nowhere. Reopening those positions too would count the seat twice
   whenever a backfill exists.

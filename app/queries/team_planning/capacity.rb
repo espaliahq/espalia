@@ -349,7 +349,8 @@ class TeamPlanning::Capacity
     ordinal_of = FrameworkState::Level.where(tenant_id: @plan.tenant_id, level_id: every_level.compact.uniq).pluck(:level_id, :ordinal).to_h
     Model::Facts.new(level_of: level_ids.transform_values { ordinal_of[it] }.compact, ordinal_of:,
                      role_ids_of: seats.to_h { |seat, _| [ seat.id, seat.places.filter_map(&:role_id).uniq ] },
-                     open_fte: seats.select { |seat, _| seat.kind == "position" }.to_h { |seat, _| [ seat.id, seat.fte ] })
+                     open_fte: seats.select { |seat, _| seat.kind == "position" }.to_h { |seat, _| [ seat.id, seat.fte ] },
+                     not_started: seats.filter_map { |seat, reasons| seat.id if seat.kind == "position" && reasons.include?("not_started") }.to_set)
   end
 
   def positions = @positions ||= @map.positions.index_by(&:id)

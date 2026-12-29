@@ -23,6 +23,7 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
                 "lone" => 3 }
     @open = { "p" => Rational(1, 2), "q" => 1r, "v" => 1r, "w" => 1r, "lone" => 1r }
     @roles = {}
+    @not_started = Set.new
   end
 
   def unit(id, parent_id = nil) = Baseline::Unit.new(id:, name: id, parent_id:, level_id: nil, owner_ids: [])
@@ -39,7 +40,8 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
                               positions: @positions, names: {}, rules: nil, step: @step)
 
   def facts
-    @facts ||= Model::Facts.new(level_of: @levels, ordinal_of: (1..99).to_h { [ "L#{it}", it ] }, role_ids_of: @roles, open_fte: @open)
+    @facts ||= Model::Facts.new(level_of: @levels, ordinal_of: (1..99).to_h { [ "L#{it}", it ] }, role_ids_of: @roles, open_fte: @open,
+                                not_started: @not_started)
   end
 
   def price(id, params: {}, ordinal: @levels[id], allocation: 1r, allocation_known: true, fte: @open.fetch(id, 1r), fte_known: true)
@@ -336,6 +338,7 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
     @positions << position("lead", "squad")
     @open["lead"] = 1r
+    @not_started << "lead"
     @people.map! do
       case it.id
       when "c" then member("c", "squad", manager_id: "a", position_id: "lead", departure: { leaves_in_id: "s1", position_id: "lead", leaves_on: "2027-06-30" })
@@ -364,6 +367,7 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
     @positions << position("bf", "squad")
     @open["bf"] = 1r
+    @not_started << "bf"
     @people.map! { it.id == "c" ? it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }) : it }
     graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
 
@@ -379,6 +383,7 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
     @positions << position("bf", "squad").with(target_start: Date.new(2027, 7, 1))
     @open["bf"] = 1r
+    @not_started << "bf"
     @people.map! do
       case it.id
       when "c" then it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" })
@@ -416,7 +421,7 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     assert_not_includes alone.span("c").map(&:id), "bf"
   end
 
-  should "count a backfill larger than its leaver's seat as a vacancy, though never against them" do
+  should "count a backfill with a part started as a vacancy, though never against its leaver" do
     @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
     @positions << position("bf", "squad").with(fte: 2)
     @open["bf"] = 1r
@@ -427,13 +432,15 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     assert_includes graph.span("a").select { it.distance == "direct" }.map(&:id), "bf"
   end
 
-  should "send a line to a hire who starts after the step to the seat they will fill, vacant for it" do
+  should "keep a line to a hire who starts after the step on them, so it counts against nobody" do
     @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
-    @positions << position("lead", "squad").with(target_start: Date.new(2027, 7, 1))
-    @people << member("h", "squad", position_id: "lead").with(placeholder: "Engineer")
+    @positions << position("lead", "squad").with(target_start: Date.new(2027, 7, 1), fte: 2)
+    @people << member("h", "squad", position_id: "lead").with(placeholder: "Engineer") << member("e", "squad", position_id: "lead")
     @people.map! { it.id == "d" ? member("d", "squad", manager_id: "h") : it }
     graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
-    assert_includes graph.span("lead").map(&:id), "d"
+    assert_not(graph.manager?("h") || graph.span("e").map(&:id).include?("d") || graph.span("c").map(&:id).include?("d"))
+
+    @people.reject! { it.id == "e" }
 
     @people.map! { it.id == "d" ? member("d", "squad", manager_position_id: "lead") : it }
     assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("lead").map(&:id), "d"
