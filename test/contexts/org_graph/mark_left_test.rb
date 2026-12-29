@@ -70,7 +70,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
 
     in_tenant do
       cause = OrgUnitActivity.find_by!(event_id: last_status_event(:brook).event_id, unit_id: nil)
-      assert_equal [ "status:#{@org[:brook].id}", nil, "An admin" ], [ cause.subject, cause.actor_id, OrgGraph::ActivityFeed.by(cause) ]
+      assert_equal [ "status:#{@org[:brook].id}", nil, OrgGraph::ActivityFeed::ADMIN_OR_EDITOR ], [ cause.subject, cause.actor_id, OrgGraph::ActivityFeed.by(cause) ]
       ended = OrgUnitActivity.where(event_type: "MembershipEnded", person_id: @org[:brook].id)
       assert_equal 2, ended.count
       change_back = OrgGraph::ChangeBackHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person))
@@ -86,7 +86,7 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
 
     assert_equal [ { marked_by_user_id: account.user.id, acting_account_id: account.id } ] * 2,
                  status_events(:brook).map { it.data.slice(:marked_by_user_id, :acting_account_id, :as_platform_admin) }
-    assert_equal [ "An admin" ] * 2, status_bys(:brook)
+    assert_equal [ OrgGraph::ActivityFeed::ADMIN_OR_EDITOR ] * 2, status_bys(:brook)
   end
 
   should "name a platform admin with no membership here on the leaving and return they mark (#1253)" do
