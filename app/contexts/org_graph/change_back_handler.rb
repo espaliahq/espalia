@@ -545,8 +545,8 @@ class OrgGraph::ChangeBackHandler
     succeeded = retirements.find { it.after.to_h["succession_id"] }
     raise "#{unit_name(unit_for(succeeded.unit_id))} was retired through a succession, so it can't come back" if succeeded
     # Named before any reason a provider's own part would give, which no one in Espalia can act on.
-    supplied = entries.find { !espalia?(it) && !cap?(it, retirements) }
-    raise supplied_elsewhere(supplied, true) if supplied
+    supplied = entries.select { !espalia?(it) && !cap?(it, retirements) }
+    raise supplied_elsewhere(supplied.find(&:person_id) || supplied.first, true) if supplied.any?
     raise whole_refusal(retirements.first.cause_id, WHOLE_RETIREMENT) unless apart_from
     retirements.each do |retirement|
       parent = unit_for(retirement.unit_id)&.parent
@@ -659,9 +659,8 @@ class OrgGraph::ChangeBackHandler
     "#{since(later, unit, owner, structure_id)}, so #{held} can't be changed back; #{first}"
   end
 
-  # Names the change that replaced this one, so the person knows which to change back first.
   def later_refusal(later)
-    source = " in #{HrisConfig.provider_label(later.provider)}" unless (later.provider || ESPALIA) == ESPALIA
+    source = " in #{HrisConfig.provider_label(later.provider)}" unless espalia?(later)
     "#{later_name(later)}#{source} on #{later.effective_on}#{REPLACED}"
   end
 
@@ -826,7 +825,7 @@ class OrgGraph::ChangeBackHandler
     retirement = OrgUnitActivity.where(unit_id: unit.id, event_type: "UnitRetired").order(:position).last
     if retirement&.after.to_h["succession_id"]
       "#{unit_name(unit)} was retired through a succession, so it can't come back"
-    elsif retirement && (retirement.provider || ESPALIA) != ESPALIA
+    elsif retirement && !espalia?(retirement)
       "#{HrisConfig.provider_label(retirement.provider)} retired #{unit_name(unit)}, so it can't come back"
     else
       "#{unit_name(unit)} is retired#{' too' if too}, so change its retirement back first"
