@@ -537,7 +537,11 @@ because their alignment was complete (ADR-17). The rate tools get a
 stricter check from `Operations::Assessments::RatingCell`.
 `test/operations/capability_guard_coverage_test.rb` fails on a new write
 tool that has neither; tools that only touch an existing link are exempt
-there, each with a reason. Reads are not filtered: evidence recorded
+there, each with a reason. A write that reads its capability from a stored
+row (an example, an evidence request, a suggestion, a piece of evidence)
+is held to the same rule: it checks the row's capability, or the test lists
+it with a reason. Framework authoring tools are left out, since authors
+work on retired capabilities by design. Reads are not filtered: evidence recorded
 before a capability retired stays visible, by the product owner's decision.
 
 ### 6. CSRF protection 422s POSTs before Doorkeeper sees them

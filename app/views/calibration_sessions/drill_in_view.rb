@@ -179,7 +179,17 @@ class Views::CalibrationSessions::DrillInView < Views::Base
         end
         h1(class: "text-xl font-bold text-default truncate") { @stats[:capability][:name] }
       end
+      if @can_flag && !can_flag_cells?
+        p(class: "mt-1 text-sm text-muted") do
+          "This capability has retired from the published framework, so its expectations and examples can't be flagged."
+        end
+      end
     end
+  end
+
+  # A retired capability's expectations and examples can't take a flag (#634).
+  def can_flag_cells?
+    @can_flag && @stats[:capability][:active]
   end
 
   # One level's reference material, under the expectation it illustrates:
@@ -274,7 +284,7 @@ class Views::CalibrationSessions::DrillInView < Views::Base
       div(class: "mt-0.5 text-[11px] font-medium text-warning") do
         "⚑ Example flagged — clarification open on the framework"
       end
-    elsif @can_flag
+    elsif can_flag_cells?
       details(class: "mt-0.5") do
         summary(
           class: "inline-flex min-h-11 cursor-pointer items-center text-[11px] font-medium " \
@@ -316,7 +326,7 @@ class Views::CalibrationSessions::DrillInView < Views::Base
       div(class: "mt-1 text-xs font-medium text-warning") do
         plain "⚑ Flagged — #{open_count} open #{'clarification'.pluralize(open_count)} on the framework"
       end
-    elsif @can_flag
+    elsif can_flag_cells?
       flag_form(ordinal)
     end
   end
@@ -1244,7 +1254,7 @@ class Views::CalibrationSessions::DrillInView < Views::Base
     request_ok = @can_flag && @request_candidates&.any?
     revisit_ok = @can_flag && @person_card[:rater_id] &&
                  !@person_card[:revisit_ordinals].include?(focus_ordinal)
-    flag_ok = @can_flag && @stats[:clarifications][focus_ordinal].to_i.zero?
+    flag_ok = can_flag_cells? && @stats[:clarifications][focus_ordinal].to_i.zero?
     return unless request_ok || revisit_ok || flag_ok
 
     render Components::Kit::Dropdown.new(align: :right) do |dropdown|
@@ -1285,7 +1295,7 @@ class Views::CalibrationSessions::DrillInView < Views::Base
   # The kebab's flag path — the same clarification the column header's ⚑
   # raises, opened from the card and scoped to the focused level.
   def card_flag_section
-    return unless @can_flag
+    return unless can_flag_cells?
     return if @stats[:clarifications][focus_ordinal].to_i.positive?
 
     div(class: "mt-4 border-t border-subtle pt-3") do

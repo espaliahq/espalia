@@ -41,7 +41,8 @@ class CalibrationSessions::DrillInStats
       capability: {
         stable_id: @capability_stable_id,
         name: capability.name,
-        category_name: capability.category&.name
+        category_name: capability.category&.name,
+        active: capability.status == "active"
       },
       ordinals: ordinals,
       expectations: expectations,
