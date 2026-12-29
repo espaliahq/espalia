@@ -31,7 +31,8 @@ touches **before** writing code; do not rely on defaults.
    watching. Decide, do it, and state the assumption in the PR body.
 4. **Stay inside the issue's scope.** Neighbouring problems usually have their
    own issues; one of the same class may belong in your PR (see
-   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)). If you must touch shared code, keep the change minimal and say
+   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
+   and [Folding follow-ups into the PR in flight](#folding-follow-ups-into-the-pr-in-flight)). If you must touch shared code, keep the change minimal and say
    so in the PR. Drift you find but don't fix belongs in a comment on the
    relevant issue, not in your diff.
 5. **Commit each discrete change the moment it is complete and verified** —
@@ -117,6 +118,24 @@ ship together.
   fix: each ships alone, the security fix first.
 - **When a group outgrows that limit mid-build, split it** and say so on the
   issues that move out.
+
+## Folding follow-ups into the PR in flight
+
+A follow-up on the rule your PR already changes costs less in that PR than in a
+new one. The maintainer asked for these to be folded in and closed.
+
+- **Fix a finding on your PR's own rule in that PR.** When your own review, or
+  your own testing, turns up a fault in the rule the PR changes, fix it as its
+  own commit. Don't file it.
+- **Fold in an open follow-up on the same rule in the same place.** One commit
+  per issue, and a `Closes #n` for each in the PR body, as in
+  [Grouping related issues into one PR](#grouping-related-issues-into-one-pr).
+- **Still file these as their own issue:**
+  - a finding on a different rule or module;
+  - a decision that is the maintainer's to make;
+  - anything that needs a new event type or a production step.
+- **A fold never skips the gate.** The `/code-review` pass is recorded on the
+  PR at its final head, after the last folded commit.
 
 ## Reading a PR's review: what CodeRabbit can hide
 
