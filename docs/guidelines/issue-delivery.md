@@ -127,15 +127,21 @@ new one. The maintainer asked for these to be folded in and closed.
 - **Fix a finding on your PR's own rule in that PR.** When your own review, or
   your own testing, turns up a fault in the rule the PR changes, fix it as its
   own commit. Don't file it.
-- **Fold in an open follow-up on the same rule in the same place.** One commit
-  per issue, and a `Closes #n` for each in the PR body, as in
-  [Grouping related issues into one PR](#grouping-related-issues-into-one-pr).
+- **Fold in an open follow-up on the same rule in the same place.** Claim it
+  first (rule 1), and leave it alone if another branch already has it in
+  progress. Then add one commit per issue, and a `Closes #n` for each in the PR
+  body. The limits in
+  [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
+  apply to a fold too.
 - **Still file these as their own issue:**
   - a finding on a different rule or module;
+  - a security fix, or a change of behaviour in its own right, which ships alone;
   - a decision that is the maintainer's to make;
   - anything that needs a new event type or a production step.
-- **A fold never skips the gate.** The `/code-review` pass is recorded on the
-  PR at its final head, after the last folded commit.
+- **A fold never skips the gate.** A folded commit is a new commit, so the
+  `/code-review` bar in
+  [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
+  applies again at the head after it.
 
 ## Reading a PR's review: what CodeRabbit can hide
 
