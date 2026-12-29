@@ -91,6 +91,9 @@ class Users::OmniauthCallbacksControllerTest < ActionDispatch::IntegrationTest
       OmniAuth.config.mock_auth[:google_oauth2] = :invalid_credentials
 
       get user_google_oauth2_omniauth_callback_path, params: { state: "x" }
+
+      assert_redirected_to new_user_session_path
+      assert_equal "Invalid credentials", flash[:alert]
       follow_redirect!
 
       assert_response :success
