@@ -25,10 +25,13 @@ class StallWatchdogTest < ActiveSupport::TestCase
   end
 
   should "end the run when the report can't be written in time" do
-    out = Class.new(StringIO) { def puts(*) = sleep }.new
+    stuck = Thread::Queue.new
+    out = Class.new(StringIO) { define_method(:puts) { |*| stuck.pop } }.new
     watchdog("SomeSystemTest#test_stuck", limit: 0.05, out:, write_seconds: 0.1).start
 
     assert @exits.pop(timeout: 2)
+  ensure
+    stuck.close
   end
 
   should "find the run's other workers among the run's child processes" do
