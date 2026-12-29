@@ -59,7 +59,7 @@ export default class extends BaseController {
     }
   }
 
-  // A unit the scenario retired isn't an option, so the select asks for a live one.
+  // A unit that is no longer live isn't an option, so the select asks for a live one.
   #setUnit(value) {
     const select = this.unit_idTarget
     const live = Array.from(select.options).some((option) => option.value && option.value === value)

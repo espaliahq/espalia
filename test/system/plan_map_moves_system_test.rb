@@ -119,7 +119,7 @@ class PlanMapMovesSystemTest < ApplicationSystemTestCase
         call(Operations::TeamPlanning::RetireUnit, @planner, plan_id: @plan_id, scenario_id: @q1, unit_id: @payments)
         visit_q1
         wait_for_stimulus "position-form"
-        use_position_menu("Edit…", expect_text: "Its unit is retired in this scenario. Choose a live one.")
+        use_position_menu("Edit…", expect_text: "Its unit is no longer live in this scenario. Choose a live one.")
         unit_select = "#edit-position-modal select[name='position[unit_id]']"
         within("#edit-position-modal") { assert_equal "", find_field("Unit").value }
         assert_not page.evaluate_script("document.querySelector(#{unit_select.to_json}).checkValidity()")

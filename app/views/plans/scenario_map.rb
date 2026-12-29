@@ -348,7 +348,7 @@ class Views::Plans::ScenarioMap < Views::Base
     end
   end
 
-  # One whose unit the scenario retired waits in Unassigned until it moves to a live unit.
+  # One whose unit is no longer live, such as one the scenario retired, waits in Unassigned until it moves to a live unit.
   def stranded?(position) = !units_by_id.key?(position[:unit_id])
 
   # A position drags to another unit, and one in a live unit takes dropped people.

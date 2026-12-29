@@ -80,7 +80,7 @@ class Views::Plans::PositionForm < Views::Base
     input(type: "hidden", name: "position[unit_id]", value: @values[:unit_id], data: { position_form_target: "unit_id" })
   end
 
-  # A position whose unit the scenario retired has no option here, so the
+  # A position whose unit is no longer live has no option here, so the
   # select falls to "Choose a unit" and the form can't be saved until a live
   # one is picked.
   def unit_select
@@ -93,7 +93,7 @@ class Views::Plans::PositionForm < Views::Base
         @units.each { |unit, path| option(value: unit[:id], selected: @values[:unit_id] == unit[:id]) { (path + [ unit[:name] ]).join(" › ") } }
       end
       p(id: "#{id(:unit_id)}-retired", hidden: !retired, class: "mt-1 text-xs text-muted",
-        data: { position_form_target: "retired" }) { "Its unit is retired in this scenario. Choose a live one." }
+        data: { position_form_target: "retired" }) { "Its unit is no longer live in this scenario. Choose a live one." }
     end
   end
 
