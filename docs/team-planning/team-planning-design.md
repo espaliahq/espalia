@@ -191,11 +191,16 @@ plans projection keeps the list in `scope_unit_ids`.
   never as the units it is spent in. A manager outside reads as `manager_outside: true`.
   A change that places someone inside brings them in; undoing it lets them go.
 - **A plan changes only the people, units and positions it covers.** A change about someone
-  outside is refused unless it is the assignment that places them in a covered unit, and the
-  refusal says nothing about them. A reporting line from someone inside to a manager outside
+  outside is refused unless it is the assignment that places them in a live covered unit, and
+  the refusal says nothing about them. A unit the scenario has retired brings no one in: in
+  the step written, a write that newly leaves someone from outside placed only in retired units
+  is refused, whether it sets, moves, pins, undoes or redoes a change or settles a conflict,
+  until the unit comes back. Someone brought in before their unit was retired stays, like the
+  people already there, and their placement can still change. A reporting line from someone inside to a manager outside
   is allowed. A change about a unit or position outside is refused unless it places that unit
   or position under a covered unit, and no change may place one outside. A unit a scenario
-  created inside and later moved out is treated like any other unit outside. A succession that
+  created inside and later moved out is treated like any other unit outside. No seat may move
+  into a unit the scenario has retired, or reopen there; a seat already there can still change. A succession that
   names a unit outside is refused.
 - **A plan covering some units holds only the budget lines its seats can draw on**
   ([#378](https://github.com/espaliahq/espalia/issues/378)). A budget line sits under no
@@ -446,6 +451,13 @@ omitted field keeps its value. An empty or null cost centre clears it; the other
 are required, so an empty one is refused. `MovePosition` is an edit
 of the unit alone.
 
+A position whose unit is no longer live, such as one the scenario retired, waits in Unassigned
+([#483](https://github.com/espaliahq/espalia/issues/483)). An editor still has its
+actions there, Move… first, and can drag it to a live unit; it takes no dropped people.
+`MovePosition` moves it into a live unit, and a scoped plan keeps it inside the plan.
+Its edit form and Move… open on "Choose a unit", so neither can save it back into the
+unit it lost.
+
 ### Assignments as built
 
 `AssignmentSet` ([#229](https://github.com/espaliahq/espalia/issues/229)) has the facet
@@ -524,8 +536,10 @@ winning change and the change that broke it, such as its unit's `UnitRetired`.
 
 It marks a placement in a closed position, or in a retired unit or one gone from the scenario;
 a position in such a unit, or overfilled; a unit under a retired parent; anyone in
-`unresolved`; a change about someone a scoped plan no longer covers, other than the
-assignment that moved them out, unnamed and under the change's own facet; and a succession
+`unresolved`; a scoped plan's root the plan put under a unit it made that has since left the
+scenario ([#488](https://github.com/espaliahq/espalia/issues/488)), while a root under a unit
+the Org Graph holds or retired, which may be outside the scope, is never judged or named; a change about
+someone a scoped plan no longer covers, other than the assignment that moved them out, unnamed and under the change's own facet; and a succession
 that lost a predecessor or whose successor is no longer live. A
 position in a retired unit is the position's item, not each occupant's.
 

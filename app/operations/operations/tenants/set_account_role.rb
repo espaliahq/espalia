@@ -23,8 +23,9 @@ class Operations::Tenants::SetAccountRole < Operations::Base
   parameter :person_id, String, allow_blank: false
   parameter :account_id, String, allow_blank: false
   parameter :role, String, required: true, allow_blank: false
-  requires_any_of :person_id, :account_id, message: "person_id: give a person_id, or an account_id for an account with no person"
-  excludes :person_id, :account_id, message: "person_id: give a person_id or an account_id, not both"
+  exactly_one_of :person_id, :account_id,
+                 neither: "person_id: give a person_id, or an account_id for an account with no person",
+                 several: "person_id: give a person_id or an account_id, not both"
 
   # @raise [Pundit::NotAuthorizedError] unless the caller is a tenant admin
   def policy_check

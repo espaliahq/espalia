@@ -91,9 +91,10 @@ class OrgGraph::CommandHandler
   # @param upcoming_left_on [Date, nil] a later leaving date to hold for
   #   someone first recorded as left on `left_on`; ignored once recorded
   # @param syncing_as [#call, nil] asked once the person's stream is locked,
-  #   inside its transaction: the digest of the HRIS account the sync runs
-  #   under, which an upcoming leaving date it records carries, or false when
-  #   the sync no longer runs under the settings it began with, so it records none
+  #   inside its transaction: the HRIS account the sync runs under
+  #   ({Tenant::HrisConnection}), which an upcoming leaving date it records
+  #   carries, or false when the sync no longer runs under the settings it
+  #   began with, so it records none
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#apply_facts}
   # @yieldparam held_left_on [Date, nil] once the events are stored, the leaving
   #   date the stream holds in place of `left_on`, later or earlier, if a return held it
@@ -106,15 +107,15 @@ class OrgGraph::CommandHandler
     held_left_on = nil
     with_facts(person_id, plan, provider, :employment_status) do |person|
       person.check_facts!(facts)
-      connection_digest = syncing_as&.call
-      records_upcoming = syncing_as.nil? || connection_digest.present?
-      connection_digest = nil unless records_upcoming
+      connection = syncing_as&.call
+      records_upcoming = syncing_as.nil? || connection.present?
+      connection = nil unless records_upcoming
       if person.recorded?
         was_left = person.left?
         person.change_start_date(started_on, provider:, today: effective_on, reported_status: employment_status) unless was_left
         left_on_refused = drops_leaving_date?(person, left_on, started_on, effective_on)
         left_on = nil if left_on_refused
-        person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:, left_on_refused:, records_upcoming:, connection_digest:)
+        person.match_status(employment_status, provider:, effective_on:, started_on:, left_on:, left_on_refused:, records_upcoming:, connection:)
         held_left_on = person.leaving_held_from(left_on, today: effective_on)
         unless person.left?
           facts = facts.reject { |key, _| withheld.include?(OrgGraph::PersonAggregate::FACT_KINDS[key]) }
@@ -133,7 +134,7 @@ class OrgGraph::CommandHandler
         end
         left_on_source = nil unless left_on
         person.record(person_id, provider:, effective_on:, employment_status:, started_on:, left_on:, left_on_source:, **facts)
-        person.match_status(employment_status, provider:, effective_on:, left_on: later_left_on, records_upcoming:, connection_digest:) if later_left_on
+        person.match_status(employment_status, provider:, effective_on:, left_on: later_left_on, records_upcoming:, connection:) if later_left_on
       end
       written = person.unpublished_events.count
     end
@@ -199,7 +200,7 @@ class OrgGraph::CommandHandler
       upcoming = person.upcoming_leaving or next
 
       sync = connected_as&.call
-      outcome = person.apply_upcoming_leaving(today:, connection_digest: sync&.connection_digest, writes: sync.nil? || sync.writes,
+      outcome = person.apply_upcoming_leaving(today:, connection: sync&.connection, writes: sync.nil? || sync.writes,
                                               provider_holds: provides?(person_id, upcoming[:provider], :employment_status))
     end
     outcome
@@ -212,8 +213,9 @@ class OrgGraph::CommandHandler
   # @param person_id [String]
   # @param provider [String] the HRIS whose date to drop
   # @param today [Date] the tenant's day
-  # @param connected_as [#call] returns the tenant's HRIS account digest now,
-  #   whose date stays, asked once the person's stream is locked
+  # @param connected_as [#call] returns the tenant's HRIS account now
+  #   ({Tenant::HrisConnection}), whose date stays, asked once the person's
+  #   stream is locked
   # @return [Boolean] whether it dropped one
   # @raise [OrgGraph::Authorization::Refused] for any actor but the system
   def drop_disconnected_upcoming_leaving(person_id, provider:, today:, connected_as:)
@@ -221,9 +223,33 @@ class OrgGraph::CommandHandler
 
     dropped = false
     with_person(person_id, nil) do |person|
-      dropped = person.drop_disconnected_upcoming_leaving(provider:, today:, connection_digest: connected_as.call).present?
+      dropped = person.drop_disconnected_upcoming_leaving(provider:, today:, connection: connected_as.call).present?
     end
     dropped
+  end
+
+  # Stamps a person's upcoming leaving date with the digest the tenant's HRIS
+  # account has after a new API token, while the tenant still has that
+  # account. Only {OrgGraph::RestampUpcomingLeavingsJob} calls this.
+  #
+  # @param person_id [String]
+  # @param from [String] the account's digest before the new token
+  # @param to [String] its digest after it
+  # @param today [Date, String] the tenant's day
+  # @param connected_as [#call] returns the tenant's saved {Tenant::HrisConnection}
+  # @return [Boolean] whether it stamped one
+  # @raise [OrgGraph::Authorization::Refused] for any actor but the system
+  def restamp_upcoming_leaving(person_id, from:, to:, today:, connected_as:)
+    raise Refused, "Only the restamp job restamps upcoming leaving dates" unless system?
+
+    restamped = false
+    with_person(person_id, nil) do |person|
+      connection = connected_as.call
+      next unless connection&.digest == to
+
+      restamped = person.restamp_upcoming_leaving(from:, today:, connection:).present?
+    end
+    restamped
   end
 
   # Records that a leaver's identifiers were erased. Only {OrgGraph::Forgetting}
@@ -750,7 +776,7 @@ class OrgGraph::CommandHandler
     return if provider == ESPALIA
 
     sync = ActsAsTenant.current_tenant.saved_hris_sync
-    person.match_status("left", provider:, effective_on:, left_on:, connection_digest: sync.connection_digest) if sync.writes
+    person.match_status("left", provider:, effective_on:, left_on:, connection: sync.connection) if sync.writes
   end
 
   # After a return the stream and the HRIS can each hold the later start, so

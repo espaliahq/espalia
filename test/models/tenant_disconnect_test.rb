@@ -71,6 +71,9 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       tenant.update_hris!(settings: { sync_enabled: false, role_mappings: [] })
       assert_equal 1, held.()
 
+      tenant.update_hris!(api_token: "tok-rotated")
+      assert_equal 1, held.()
+
       tenant.update_hris!(service_user_id: "svc-2", api_token: "tok-other")
       assert_equal 0, held.()
 
@@ -124,6 +127,42 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       assert_equal "voided", HrisLeavingsConfirmation.unscoped.where(tenant:).sole.outcome
     end
 
+    should "keep every held issue for a new API token, and clear them all for another service user" do
+      tenant = create(:tenant)
+      tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
+      kinds = %w[leavings_held leaving_date_held leaving_unwritten]
+      held = -> { HrisSyncIssue.unscoped.where(tenant:, kind: kinds).pluck(:kind).sort }
+      ActsAsTenant.with_tenant(tenant) do
+        HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
+        HrisSyncIssue.record_leaving_date_held(person_id: create(:person, tenant:).id, provider: "hibob",
+                                               hris_left_on: Date.new(2026, 8, 15), held_left_on: Date.new(2026, 11, 1))
+        HrisSyncIssue.record_leavings_unwritten(provider: "hibob", person_ids: [ create(:person, tenant:).id ],
+                                                as_seen: HrisSyncIssue.leavings_held_seen)
+      end
+
+      tenant.update_hris!(api_token: "tok-rotated")
+      assert_equal kinds.sort, held.()
+
+      tenant.update_hris!(service_user_id: "svc-2")
+      assert_empty held.()
+    end
+
+    should "void a pending confirmation on a disconnect, and leave it void when the same service user reconnects" do
+      tenant = create(:tenant)
+      tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
+      ActsAsTenant.with_tenant(tenant) do
+        hold = HrisSyncIssue.record_leavings_held(provider: "hibob", would_leave: 6, missing: 6, inactive: 0, employed: 10, people_digest: "d")
+        create(:hris_leavings_confirmation, hold_id: hold.id, provider: "hibob", counts: hold.counts.slice(*HrisSyncIssue::HELD_COUNTS),
+                                            people_digest: "d", hold_first_seen_on: hold.first_seen_on)
+      end
+
+      tenant.disconnect_hris!
+      tenant.reload.update_hris!(settings: { sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-fresh")
+
+      assert_equal "voided", HrisLeavingsConfirmation.unscoped.where(tenant:).sole.outcome
+      assert_nil ActsAsTenant.with_tenant(tenant) { HrisSyncIssue.leavings_held }
+    end
+
     should "keep the held leavings for a save that changes neither the account nor the sync switch" do
       tenant = create(:tenant)
       tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: "svc-1", api_token: "tok-secret")
@@ -140,7 +179,8 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       saves = { "the same account and switch" => -> { tenant.update_hris!(settings: { sync_enabled: true }, service_user_id: "svc-1") },
                 "the sync turned off" => -> { tenant.update_hris!(settings: { sync_enabled: false }) },
                 "the sync turned back on" => -> { tenant.update_hris!(settings: { sync_enabled: true }) },
-                "another account" => -> { tenant.update_hris!(api_token: "tok-other") },
+                "a new API token" => -> { tenant.update_hris!(api_token: "tok-other") },
+                "another service user" => -> { tenant.update_hris!(service_user_id: "svc-2") },
                 "a disconnect" => -> { tenant.disconnect_hris! } }
 
       saves.each do |save, run|
@@ -156,12 +196,12 @@ class TenantDisconnectTest < ActiveSupport::TestCase
 
     should "save, and sever, on an instance a refused save left with the generation moved on" do
       tenant = create(:tenant, :with_hibob_config)
-      assert_raises(ActiveRecord::RecordInvalid) { tenant.update_hris!(settings: { provider: "nope" }, api_token: "tok-other") }
+      assert_raises(ActiveRecord::RecordInvalid) { tenant.update_hris!(settings: { provider: "nope" }, service_user_id: "svc-other") }
 
-      tenant.update_hris!(api_token: "tok-other")
+      tenant.update_hris!(service_user_id: "svc-other")
       assert_equal 1, tenant.reload.hris_settings_generation
 
-      assert_raises(ActiveRecord::RecordInvalid) { tenant.update_hris!(settings: { provider: "nope" }, api_token: "tok-third") }
+      assert_raises(ActiveRecord::RecordInvalid) { tenant.update_hris!(settings: { provider: "nope" }, service_user_id: "svc-third") }
       tenant.disconnect_hris!
       assert_equal 2, tenant.reload.hris_settings_generation
     end

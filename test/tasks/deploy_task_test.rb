@@ -3,6 +3,9 @@
 require "test_helper"
 require "open3"
 
+# Runs deploy:abort_if_pending_migrations, the check the worker's pre-deploy
+# waits on, against a throwaway database in each state a release can find one:
+# not created, empty, unmigrated, part-migrated and fully migrated.
 class DeployTaskTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
 

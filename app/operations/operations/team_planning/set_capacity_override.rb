@@ -29,17 +29,17 @@ class Operations::TeamPlanning::SetCapacityOverride < Operations::Base
   parameter :plan_id, String, required: true
   parameter :scenario_id, String, required: true, schema: { description: "The scenario, or the plan's id for the baseline." }
   parameter :person_id, String, required: true
-  parameter :position_id, String, schema: { description: "The position the override is for. Give this or unit_id, not both." }
-  parameter :unit_id, String, schema: { description: "The unit, for a place in no position." }
+  parameter :position_id, String, allow_blank: false, schema: { description: "The position the override is for. Give this or unit_id, not both." }
+  parameter :unit_id, String, allow_blank: false, schema: { description: "The unit, for a place in no position." }
   parameter :amount, String, required: true, allow_blank: false,
                              schema: { description: "What the person delivers there, 0 or more, as a decimal such as \"0.8\".",
                                        pattern: "^\\d+(\\.\\d+)?$" }
-  requires_any_of :position_id, :unit_id
+  exactly_one_of :position_id, :unit_id, several: "An override is for a position or a unit, not both"
 
   # @return [Hash] `{ plan_id, scenario_id, person_id, position_id, unit_id, amount }`
   def perform
     person_id = uuid!(:person_id)
-    places = KIND::PLACES.index_with { params[it].presence && uuid!(it) }
+    places = KIND::PLACES.index_with { params[it] && uuid!(it) }
     end_state = { **places, amount: params[:amount] }
     set_change!(KIND, subject_id: person_id, end_state:) do
       raise Operations::Base::ParameterError, "No such person" unless ::Person.exists?(tenant_id: ActsAsTenant.current_tenant&.id, id: person_id)

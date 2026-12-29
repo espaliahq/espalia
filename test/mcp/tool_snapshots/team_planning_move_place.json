@@ -56,7 +56,7 @@
       "from_unit_id"
     ],
     "additionalProperties": false,
-    "anyOf": [
+    "oneOf": [
       {
         "required": [
           "to_unit_id"

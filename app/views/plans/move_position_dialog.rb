@@ -48,7 +48,8 @@ class Views::Plans::MovePositionDialog < Views::Base
       end
       div do
         label(for: "move-position-to", class: "block text-sm font-medium text-default mb-1") { "To" }
-        select(id: "move-position-to", name: "move[to_unit_id]", class: Components::Kit::Field::SELECT, data: { move_form_target: "to" }) do
+        select(id: "move-position-to", name: "move[to_unit_id]", required: true, class: Components::Kit::Field::SELECT, data: { move_form_target: "to" }) do
+          option(value: "") { "Choose a unit" }
           @units.each { |unit, path| option(value: unit[:id]) { (path + [ unit[:name] ]).join(" › ") } }
         end
       end

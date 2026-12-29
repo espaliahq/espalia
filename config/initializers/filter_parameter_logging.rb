@@ -23,5 +23,7 @@ Rails.application.config.filter_parameters += [
   # Department, unit and level-type names that arrive under these keys
   /\A(?:from|to|placements|conversion|withdrawn_conversion|matches|resolutions)\z/,
   # A feedback draft's token, which the evidence hub reads from the address. By exact key, so draft_status stays readable
-  /\Adraft\z/
+  /\Adraft\z/,
+  # A list cursor, which can encode a framework's name
+  /\Acursor\z/
 ]

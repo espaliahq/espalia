@@ -101,6 +101,9 @@ class TeamPlanning::Resolution
     [ Shared.new(key: Shared.key(@context, @plan, @scenario_id), base: @base, map:), winning ]
   end
 
+  # @return [Set<String>] the people outside a scoped plan before any of its changes
+  def outside_at_base_ids = (@base ||= @baseline.structure).settled.outside_ids
+
   # @param map [TeamPlanning::Baseline::Map] from {#resolved}
   # @return [TeamPlanning::Baseline::Map] with names joined, as {#call} gives it
   def named(map) = @baseline.named(map)

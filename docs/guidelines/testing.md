@@ -814,6 +814,17 @@ read 375 against 360 on CI, a scrollbar its own failure screenshot no longer
 showed. The helper polls until two reads in a row fit, so lasting overflow and
 a layout that keeps flipping both still fail.
 
+## A Stuck System Test Ends the Run by Name — `StallWatchdog`
+
+**A system test still running after 20 minutes ends the run with exit 1.** First it prints `[stall watchdog] <Class>#<test> still running after 1200.0s; ending the run` and the backtrace of every thread in the process, Puma's and Capybara's included, to stderr. Read those to see which thread waits on what ([#827](https://github.com/espaliahq/espalia/issues/827)).
+
+- It watches from `before_setup` until the test's teardown ends, so a hang in setup, teardown or Capybara's reset counts too.
+- It never raises into the stuck test. A raise there can land in teardown and skip the fixture rollback, or leave the browser's connection mid-response, which is worse than the hang.
+- A parallel worker sends TERM to the run's other workers and then its parent before it exits. Without that, the parent would wait for it for good, and the other workers would run on after the run had ended, holding the test database and their browsers. That run ends with no summary: the watchdog's report is what names the test.
+- CI's whole system job takes about four minutes. A failing test can take about 10 on the suite's own browser timeouts, so the limit sits above that and only a test that will not end reaches it. Don't lower the default to catch a slow test.
+- It counts only time the machine is awake, so a laptop that sleeps mid-run doesn't end it.
+- Set `SYSTEM_TEST_STALL_SECONDS` to change the limit for one run, e.g. a lower one while you hunt a stall. Set it to `0` to turn the watchdog off, as you must before you sit at a `debugger` breakpoint for long.
+
 ## A Test That Fails Only in the Full Run May Only Pass When Fast
 
 **Suspect a test that asserts and moves on before the page has settled.** The
