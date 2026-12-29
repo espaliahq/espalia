@@ -14,4 +14,4 @@ production:
   <<: *default
   store_options:
     <<: *default_store_options
-    max_age: <%= 30.days.to_i %>
+    max_age: <%= 14.days.to_i %>
