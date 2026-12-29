@@ -1079,7 +1079,7 @@ class OrgGraph::PersonAggregate
   # clears it, and a date the stream already holds, or one a floor ignores,
   # drops it. A sync that sends no date leaves the upcoming date standing.
   def settle_leaving_date(left_on, provider:, today:, records_upcoming: true, connection_digest: nil)
-    floored = before_start?(left_on) || before_return?(left_on)
+    floored = before_first_start?(left_on) || before_start?(left_on) || before_return?(left_on)
     if left_on > today && !floored
       return unless records_upcoming
       return if holds_upcoming_leaving?(left_on, provider, connection_digest)
@@ -1277,6 +1277,13 @@ class OrgGraph::PersonAggregate
     effective_on = floored ? today : [ left_on, today ].min
     move_status(OrgGraph::Events::PersonLeft, to: "left", from: %w[pending employed], provider:, effective_on:,
                                               after_start: !(start && start > effective_on))
+  end
+
+  # A sync's date before every start the stream has recorded can't be a
+  # leaving, whatever floor the stream's state leaves; a marking keeps its own.
+  def before_first_start?(left_on)
+    first = recorded_starts.map { Date.iso8601(it.first) }.min
+    first.present? && normalize_date(left_on, :left_on).to_date < first
   end
 
   def before_start?(left_on, **as_left)
