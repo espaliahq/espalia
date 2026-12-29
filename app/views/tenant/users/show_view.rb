@@ -14,19 +14,17 @@ class Views::Tenant::Users::ShowView < Views::Base
   # @param frameworks [Array<FrameworkState::Framework>]
   # @param last_admin [Boolean] true when this tenant_user is the only admin
   # @param no_person [Symbol, nil] why the account has no person, from {TenantUser#no_person_state}
-  # @param refusal [AccountGrants::Aggregate::LinkRefused, nil] why its email couldn't link it, when it couldn't
   # @param user [User, nil]
   # @param current_tenant [Tenant, nil]
   # @param tenants [Array<Tenant>]
   def initialize(tenant_user:, person:, collaborator_rows:, frameworks:,
-                 last_admin:, no_person: nil, refusal: nil, user: nil, current_tenant: nil, tenants: [])
+                 last_admin:, no_person: nil, user: nil, current_tenant: nil, tenants: [])
     @tenant_user = tenant_user
     @person = person
     @collaborator_rows = collaborator_rows
     @frameworks = frameworks
     @last_admin = last_admin
     @no_person = no_person
-    @refusal = refusal
     @user = user
     @current_tenant = current_tenant
     @tenants = tenants
@@ -81,7 +79,7 @@ class Views::Tenant::Users::ShowView < Views::Base
             "This is the last tenant administrator. Promote another member before demoting."
           end
         end
-        if (@refusal || refused?) && !@tenant_user.admin?
+        if refused? && !@tenant_user.admin?
           p(class: "mt-3 text-xs text-muted") { "Link this account to a person here to make it an admin." }
         end
       end
@@ -102,7 +100,7 @@ class Views::Tenant::Users::ShowView < Views::Base
   def role_toggle_form
     target_role = @tenant_user.admin? ? "member" : "admin"
     label = @tenant_user.admin? ? "Demote to member" : "Promote to admin"
-    disabled = @tenant_user.admin? ? @last_admin : (refused? || @refusal.present?)
+    disabled = @tenant_user.admin? ? @last_admin : refused?
 
     form_with_url(tenant_user_path(@tenant_user), method: :patch) do
       input(type: "hidden", name: "tenant_user[role]", value: target_role)
@@ -127,16 +125,12 @@ class Views::Tenant::Users::ShowView < Views::Base
 
   NO_PERSON_TEXT = {
     waiting: TenantUser::NO_PERSON_YET,
+    tied: TenantUser::NO_PERSON_TIED,
     refused: "This account stood for someone who has left, so it can't sign in here. " \
              "Link it to someone here to let it back in.",
+    left_address: TenantUser::LEFT_ADDRESS,
     ended: "This account stood for someone who was forgotten, so it can't be linked to anyone."
   }.freeze
-
-  REFUSAL_TEXT = {
-    AccountGrants::Aggregate::PersonLeft => "The person whose email this account signs in with has left, so it can't link to them.",
-    AccountGrants::Aggregate::LinkTaken => "The person whose email this account signs in with already has an account here, so it can't link to them."
-  }.freeze
-  REFUSED = "This account can't link to anyone by the email it signs in with."
 
   def account_card
     render Components::Kit::Card.new(title: "Account") do |card|
@@ -169,7 +163,6 @@ class Views::Tenant::Users::ShowView < Views::Base
 
   def no_person_text
     return NO_PERSON_TEXT.fetch(:ended) if @no_person == :ended
-    return REFUSAL_TEXT.fetch(@refusal.class, REFUSED) if @refusal
 
     NO_PERSON_TEXT.fetch(@no_person, TenantUser::NO_PERSON_YET)
   end
@@ -209,7 +202,7 @@ class Views::Tenant::Users::ShowView < Views::Base
   end
 
   def refused?
-    %i[refused ended].include?(@no_person)
+    %i[refused left_address ended].include?(@no_person)
   end
 
   def assignment_form_section

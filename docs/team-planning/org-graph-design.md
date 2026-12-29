@@ -400,8 +400,11 @@ take on every day. The creation writes its `UnitCreated` at the first day's type
 change. It needs the right to change both structures, as the held move does. The activity shows
 it as one change, and so does a plan's drift: the drift result names the units it changed but
 leaves out the type changes' dates and types, which the Org Graph's history keeps. Its type change can't be
-changed back alone. The creation itself can't be
-changed back yet. A change of type needs no
+changed back alone. The creation changes back as one group on its own date, as a held move
+does: each type change it wrote is undone on its own day, then the unit retires on its first
+day, so it reads as never made. That needs the right to change both structures, and is refused
+once the unit has changed since. A withdrawal or declaration the creation crossed changes back
+only after the creation has. A change of type needs no
 such date: a withdrawal gives every unit it governs a new type, so one dated before it is
 refused at the withdrawal day.
 
