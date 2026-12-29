@@ -3,13 +3,15 @@
 require "test_helper"
 
 # What the login behind a membership tied for good can do here once an admin
-# removes that membership: a sign-in alone lets it back in nowhere.
+# removes that membership: a sign-in alone lets it back in nowhere. The login
+# belongs to another tenant too, so it keeps its address and password.
 class RemovedTiedAccountSignInTest < ActionDispatch::IntegrationTest
   PASSWORD = "password123"
 
   setup do
     @tenant = create(:tenant, name: "Workspace A")
     @login = create(:user, email: "moved@example.com", password: PASSWORD, provider: "google_oauth2", uid: "uid-moved")
+    create(:tenant_user, tenant: create(:tenant, name: "Workspace B"), user: @login)
     ActsAsTenant.with_tenant(@tenant) do
       gone = create(:person, tenant: @tenant)
       @ended = create(:tenant_user, tenant: @tenant, user: @login, person: nil)
@@ -42,7 +44,7 @@ class RemovedTiedAccountSignInTest < ActionDispatch::IntegrationTest
     follow_redirect! while response.redirect?
 
     assert_not TenantUser.unscoped.where(tenant: @tenant, user: @login).exists?
-    assert_nil session[:current_tenant_id]
+    assert_not_equal @tenant.id, session[:current_tenant_id]
   end
 
   should "come back as a fresh plain member only when someone here the tenant admits carries its address" do
@@ -53,6 +55,18 @@ class RemovedTiedAccountSignInTest < ActionDispatch::IntegrationTest
     fresh = TenantUser.unscoped.find_by!(tenant: @tenant, user: @login)
     assert_equal person.id, fresh.person_id
     assert_predicate fresh, :member?
+  end
+
+  should "leave a login that belonged nowhere else unable to sign in with its old password" do
+    alone = create(:user, email: "alone@example.com", password: PASSWORD)
+    ActsAsTenant.with_tenant(@tenant) do
+      PersonlessMemberships.new(@tenant).remove!(create(:tenant_user, tenant: @tenant, user: alone, person: nil))
+    end
+
+    post user_session_path, params: { user: { email: "alone@example.com", password: PASSWORD } }
+
+    assert_nil session[:current_tenant_id]
+    assert_not User.exists?(email: "alone@example.com")
   end
 
   private
