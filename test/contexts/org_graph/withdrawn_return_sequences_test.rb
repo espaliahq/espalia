@@ -9,6 +9,7 @@ require "test_helper"
 # the stream. ORG_GRAPH_SEQUENCE_SEED and ORG_GRAPH_SEQUENCES draw others.
 class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   include OrgGraphFixture
+  include OlderOrgGraphStreams
 
   SYSTEM = OrgGraph::Authorization::SYSTEM
   SEED = Integer(ENV.fetch("ORG_GRAPH_SEQUENCE_SEED", 978))
@@ -76,6 +77,65 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
 
       assert_equal [ [ day(-90), day(-60) ] ], history_absences, "returned #{back}"
     end
+  end
+
+  context "with a leaving still ahead that a stream written before leavings waited holds" do
+    setup do
+      start_sequence
+      [ [ :leave, -90 ], [ :return, -60 ] ].each { assert attempt(it), it.inspect }
+      in_tenant { append_leaving_only_older_streams_hold(@person.id, effective_on: day(20).iso8601) }
+    end
+
+    should "let today's sync return cancel it, so the record holds only the absence History does" do
+      assert attempt([ :sync_return, 0 ])
+
+      assert_not person.left?
+      assert_equal [ [ day(-90), day(-60) ] ], person.times_away
+      assert_equal history_absences, person.times_away
+      assert_equal day(-90), person.return_followed
+      assert_not person.start_correctable?, "History still holds the absence before the return on #{day(-60)}"
+    end
+
+    should "let a leaving be marked back to the return before it, as History holds them employed since" do
+      assert attempt([ :sync_return, 0 ])
+
+      assert attempt([ :leave, -30 ])
+      assert_equal day(-30), person.left_on
+      assert_equal history_absences, person.times_away
+    end
+
+    should "date a sync's leaving today on the day it sends, not on the leaving it cancelled" do
+      assert attempt([ :sync_return, 0 ])
+      held = :unset
+      in_tenant do
+        OrgGraph::CommandHandler.new(actor: SYSTEM).sync_person(@person.id, provider: "espalia", effective_on: day(0).iso8601,
+                                                                            employment_status: "left", left_on: day(0).iso8601) { held = it }
+      end
+
+      assert_nil held
+      assert_equal day(0), person.left_on
+    end
+
+    should "read the same floors from the stream as main wrote it, with no new write" do
+      in_tenant do
+        OrgGraph::Repository.new.with_person(@person.id) do |aggregate|
+          aggregate.apply(OrgGraph::Events::PersonReturned.new(data: { person_id: @person.id, provider: "espalia", effective_on: day(0).iso8601 }))
+        end
+      end
+      written = person_events.size
+
+      assert_equal [ [ day(-90), day(-60) ] ], person.times_away
+      assert_equal written, person_events.size
+      assert attempt([ :leave, 0 ])
+      assert_equal day(0), person.left_on
+    end
+  end
+
+  should "still refuse a return dated before a leaving that has taken effect" do
+    start_sequence
+    assert attempt([ :leave, -90 ])
+
+    assert_not attempt([ :return, -95 ])
   end
 
   should "keep a correction before a withdrawn return's leaving once a later leaving brings the return back" do
@@ -325,7 +385,7 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     breaks << "an end past its unit's retirement" if past_retirement?(after)
     breaks << "an end inside an absence a return ends" if end_while_away?(after)
     breaks << "History drops or keeps other returns" unless history_returns == after[:returns]
-    breaks << "an absence that ends before it starts" if after[:aggregate].instance_variable_get(:@returns).any? { |back, left| left && back.to_s < left.to_s }
+    breaks << "an absence that ends before it starts" if after[:aggregate].times_away.any? { |left, back| back < left }
     breaks.concat(parity_breaks(after))
     if name == :leave && before[:withdrawn] == after[:withdrawn] && before[:floor] && after[:floor].to_s > before[:floor].to_s
       breaks << "the floor rose on a leaving"
@@ -369,13 +429,16 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
   end
 
   # A membership a return's leaving ended, its unit's last, can't run on after
-  # the leaving that return follows, unless it last changed after that leaving.
+  # the leaving that return follows, unless it last changed after that leaving
+  # or its unit changed since the return cleared it.
   def end_while_away?(after)
     periods = after[:aggregate].instance_variable_get(:@periods)
     after[:aggregate].instance_variable_get(:@returns).any? do |back, left|
       next false unless left
 
       (@cleared[back] || {}).each_key.any? do |unit|
+        next false if @changed_since[back]&.include?(unit)
+
         period = periods.fetch(unit, []).last
         period&.dig(:last) && period[:changed_on].to_s <= left.to_s && period[:last].to_s > left.to_s && period[:last].to_s < back.to_s
       end
