@@ -801,6 +801,21 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     assert_equal [ false, true ], [ seat, covered ].map { scope.send(:brings_in?, map, { placements: [ { position_id: it.id, allocation: 1 } ] }) }
   end
 
+  should "refuse to bring someone in through a unit the scenario retired, by unit or by seat" do
+    seat = call(Operations::TeamPlanning::SetPosition, plan_id: @plan_id, scenario_id: @h1, role_id: @engineer.role_id, level_id: @e5.level_id,
+                                                       unit_id: @payments, fte: 1, basis: "new", target_start: "2026-03-01")[:position_id]
+    call(Operations::TeamPlanning::RetireUnit, plan_id: @plan_id, scenario_id: @h1, unit_id: @payments)
+
+    [ { unit_id: @payments }, { position_id: seat } ].each do |placement|
+      error = assert_raises(Operations::Base::ParameterError) do
+        call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @h1, person_id: @dee.id,
+                                                      placements: [ placement.merge(allocation: 1) ])
+      end
+      assert_equal "This person is outside the units this plan covers. Place them in one of its units first.", error.message
+    end
+    assert_not_includes resolve(@plan_id, @h1).people.map(&:id), @dee.id
+  end
+
   should "refuse to redo a change about someone a narrower plan no longer covers, unless it places them in" do
     set_scope(@plan_id, [ @engineering, @sales ])
     call(Operations::TeamPlanning::SetPlannedLevel, plan_id: @plan_id, scenario_id: @h1, person_id: @dee.id, level: "6")
