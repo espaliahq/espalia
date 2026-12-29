@@ -219,6 +219,15 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     assert_raises(RuntimeError, match: "A change to someone's membership of Payments on 2026-02-01 replaced this") { change_back(latest(@platform)) }
   end
 
+  should "say a rename was already changed back before naming the unit's retirement since (#784)" do
+    as_tenant { @structure.rename_unit(@platform, "Ledger", effective_on: "2026-01-10") }
+    rename = latest(@platform)
+    change_back(rename)
+    as_tenant { @structure.retire_unit(@platform, effective_on: "2026-01-20") }
+
+    assert_raises(RuntimeError, match: "This change has already been changed back") { change_back(as_tenant { rename.reload }) }
+  end
+
   should "check for a later change only once it holds the lock ordinary writes take" do
     as_tenant { @structure.rename_unit(@payments, "Payments Core", effective_on: "2026-02-01") }
     renamed = latest(@payments)
