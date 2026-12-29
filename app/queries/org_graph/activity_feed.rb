@@ -185,12 +185,24 @@ class OrgGraph::ActivityFeed
   def organisation? = unit.nil?
 
   # @param part [OrgUnitActivity]
-  # @return [String] the person who made the change, or the provider that supplied it
+  # @return [String] who made the change, as the leaving confirmations name a
+  #   confirmer when they had no person here, or the provider that supplied it
   def self.by(part)
     return part.actor&.name || Person::FORMER_MEMBER if part.actor_id
+    return by_account(part) if part.actor_user_id
 
     HrisConfig.provider_label(part.provider || OrgGraph::StructureAggregate::ESPALIA)
   end
+
+  # @param part [OrgUnitActivity] one whose actor had no person here
+  # @return [String]
+  def self.by_account(part)
+    return HrisLeavingsConfirmation::PLATFORM_ADMIN if part.actor_as_platform_admin
+    return Person::FORMER_MEMBER unless part.actor_account
+
+    part.actor_account.person&.name || HrisLeavingsConfirmation::AN_ADMIN
+  end
+  private_class_method :by_account
 
   private
 
@@ -265,7 +277,7 @@ class OrgGraph::ActivityFeed
   end
 
   def preload(groups)
-    ActiveRecord::Associations::Preloader.new(records: groups.flat_map(&:parts), associations: %i[person actor other_unit]).call
+    ActiveRecord::Associations::Preloader.new(records: groups.flat_map(&:parts), associations: [ :person, :actor, :other_unit, { actor_account: :person } ]).call
   end
 
   def item(group, unit_counts)

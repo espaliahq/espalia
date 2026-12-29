@@ -25,6 +25,8 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
 
   def added_by_names = call("OrgGraph::Editors", context: as_account(@admin))[:editors].to_h { [ it[:name], it[:added_by] ] }
 
+  def editor_change_by = call("OrgGraph::Activity", context: as_account(@admin))[:groups].map { it[:by] }
+
   def last_event
     Rails.configuration.event_store.read.stream(EventStreamNaming.tenant_account_grants_stream(tenant: @tenant)).backward.first
   end
@@ -124,6 +126,25 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { AccountGrants::CommandHandler.new.add(:org_graph_editor, @member, already_held: true) }
 
       assert_equal({ "Mo Member" => nil }, added_by_names)
+    end
+  end
+
+  context "the organisation's activity" do
+    should "say a platform admin made someone an editor, not the provider" do
+      call("OrgGraph::AddEditor", person_id: @member.person_id)
+
+      assert_equal [ HrisLeavingsConfirmation::PLATFORM_ADMIN ], editor_change_by
+    end
+
+    should "say an admin with no person took the grant back, then a former member once forgotten" do
+      call("OrgGraph::AddEditor", person_id: @member.person_id)
+      call("OrgGraph::RemoveEditor", context: as_account(@admin_with_no_person), person_id: @member.person_id)
+
+      assert_equal [ HrisLeavingsConfirmation::AN_ADMIN, HrisLeavingsConfirmation::PLATFORM_ADMIN ], editor_change_by
+
+      @admin_with_no_person.update_columns(forgotten_at: Time.current)
+
+      assert_equal [ Person::FORMER_MEMBER, HrisLeavingsConfirmation::PLATFORM_ADMIN ], editor_change_by
     end
   end
 end
