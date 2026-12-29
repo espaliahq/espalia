@@ -53,6 +53,7 @@ class CalibrationSessions::ArchivesControllerTest < ActionDispatch::IntegrationT
 
       post unarchive_calibration_session_path(@session_id)
       assert_redirected_to calibration_sessions_path
+      assert_equal "“Engineering · H1” restored.", flash[:notice]
       assert_not session_record.archived?
       assert_equal "closed", session_record.status
     end
