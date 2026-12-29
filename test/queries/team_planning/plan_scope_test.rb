@@ -86,6 +86,7 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     position_id
   end
 
+  OUTSIDE_PERSON = "This person is outside the units this plan covers. Place them in one of its units first."
   UNIT_OUTSIDE = "This unit is outside the units this plan covers. Place it in one of its units first."
   POSITION_OUTSIDE = "This position is outside the units this plan covers. Place it in one of its units first."
 
@@ -815,6 +816,33 @@ class TeamPlanning::PlanScopeTest < ActiveSupport::TestCase
     call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @h1, person_id: @dee.id,
                                                   placements: [ { unit_id: @engineering, allocation: 1 } ])
     assert_equal [ @engineering ], resolve(@plan_id, @h1).people.find { it.id == @dee.id }.memberships.map(&:unit_id)
+  end
+
+  should "refuse to undo back into a unit retired since, until the unit comes back" do
+    call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @h2, person_id: @dee.id,
+                                                  placements: [ { unit_id: @payments, allocation: 1 } ])
+    call(Operations::TeamPlanning::RetireUnit, plan_id: @plan_id, scenario_id: @h1, unit_id: @payments)
+    call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @h2, person_id: @dee.id,
+                                                  placements: [ { unit_id: @sales, allocation: 1 } ])
+    assert_includes resolve(@plan_id, @h2).outside_ids, @dee.id
+
+    error = assert_raises(Operations::Base::ParameterError) { call(Operations::TeamPlanning::UndoChange, plan_id: @plan_id, scenario_id: @h2) }
+    assert_equal OUTSIDE_PERSON, error.message
+
+    call(Operations::TeamPlanning::SetUnit, plan_id: @plan_id, scenario_id: @h1, unit_id: @payments, name: "Payments", parent_id: @engineering, level_id: @teams)
+    call(Operations::TeamPlanning::UndoChange, plan_id: @plan_id, scenario_id: @h2)
+    assert_equal [ @payments ], resolve(@plan_id, @h2).people.find { it.id == @dee.id }.memberships.map(&:unit_id)
+  end
+
+  should "refuse to redo a placement into a unit retired since it was undone" do
+    call(Operations::TeamPlanning::SetAssignment, plan_id: @plan_id, scenario_id: @h2, person_id: @dee.id,
+                                                  placements: [ { unit_id: @payments, allocation: 1 } ])
+    call(Operations::TeamPlanning::UndoChange, plan_id: @plan_id, scenario_id: @h2)
+    call(Operations::TeamPlanning::RetireUnit, plan_id: @plan_id, scenario_id: @h1, unit_id: @payments)
+
+    error = assert_raises(Operations::Base::ParameterError) { call(Operations::TeamPlanning::RedoChange, plan_id: @plan_id, scenario_id: @h2) }
+    assert_equal OUTSIDE_PERSON, error.message
+    assert_includes resolve(@plan_id, @h2).outside_ids, @dee.id
   end
 
   should "refuse to bring someone in through a unit the scenario retired, by unit or by seat" do
