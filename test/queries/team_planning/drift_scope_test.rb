@@ -202,6 +202,14 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
                  kept.map { [ it.change.unit_id, it.change.after["parent_id"], it.outside ] }
   end
 
+  should "name a unit that moves in and later leaves by the name it had inside" do
+    scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { "field" => @sales, @sales => nil }, names: { "field" => "Field", @sales => "Sales" })
+    moved = ->(on, from, to) { change(:unit_moved, on, person_id: nil, unit_id: "field", before: { "parent_id" => from }, after: { "parent_id" => to }) }
+    scope.call([ moved.call(3, @sales, @engineering), moved.call(20, @engineering, @sales) ], through: Date.new(2026, 1, 10))
+
+    assert_equal [ "Field", nil ], [ scope.name_of("field"), scope.name_of(@sales) ]
+  end
+
   should "still cover a unit the plan covers today that was renamed outside before today and brought back" do
     @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("field", @engineering) ])
     scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })

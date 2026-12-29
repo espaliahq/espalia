@@ -97,9 +97,10 @@ class TeamPlanning::Drift
     baseline = TeamPlanning::Baseline.new(context: @context, plan: @plan)
     base = baseline.structure
     whole = baseline.map_on(@plan.base_on, known_on: baseline.known_on, known_at: baseline.known_at, history: true, scoped: false)
-    parents = (whole.units + whole.retired_units).to_h { [ it.id, it.parent_id ] }
+    units = whole.units + whole.retired_units
+    parents = units.to_h { [ it.id, it.parent_id ] }
     maps = [ @plan.id, *aggregate.scenarios.keys ].map { TeamPlanning::Resolution.new(context: @context, plan: @plan, scenario_id: it, base:).structure(aggregate) }
-    @scope = TeamPlanning::DriftScope.new(base, maps, parents:)
+    @scope = TeamPlanning::DriftScope.new(base, maps, parents:, names: units.to_h { [ it.id, it.name ] })
     @scope.call(changes, known: known_moves(baseline, changes), through: @today)
   end
 

@@ -53,7 +53,8 @@ class TeamPlanning::DriftScope
   # @param base [TeamPlanning::Baseline::Map] the plan's baseline
   # @param maps [Array<TeamPlanning::Baseline::Map>] each scenario's, the root's included
   # @param parents [Hash{String => String, nil}] every unit's parent on the base day, outside ones included
-  def initialize(base, maps, parents: {})
+  # @param names [Hash{String => String}] every unit's name on the base day, outside ones included
+  def initialize(base, maps, parents: {}, names: {})
     @base_on = base.base_on
     based = held_people(base)
     @pinned = maps.flat_map { held_people(it).to_a }.to_set - based
@@ -64,7 +65,7 @@ class TeamPlanning::DriftScope
     @parents = parents.merge([ base, *maps ].flat_map { it.units + it.retired_units }.to_h { [ it.id, it.parent_id ] })
     @shown = based | @pinned | base.known_unit_ids | @roots
     @unseen = Set.new
-    @names = base.units.to_h { [ it.id, it.name ] }
+    @names = names.merge(base.units.to_h { [ it.id, it.name ] })
     @inside = (@parents.keys | @roots.to_a).select { covered_unit?(it) }.to_set
     @left = {}
     @known = Set.new

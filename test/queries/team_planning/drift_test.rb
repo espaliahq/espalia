@@ -262,6 +262,25 @@ class TeamPlanning::DriftTest < ActiveSupport::TestCase
     assert_equal "Hub", report.names[hub]
   end
 
+  should "name a unit that moves into the plan and later leaves by the name it had inside" do
+    field = SecureRandom.uuid_v7
+    scoped = SecureRandom.uuid_v7
+    admin = OrgGraph::StructureCommandHandler.new(actor: context_for(@planner))
+    on(Time.utc(2026, 2, 1, 9)) do
+      admin.set_kind_parents(@squads, parent_ids: [ @squads ], top: true, effective_on: "2026-01-01")
+      admin.create_unit(field, "Field", level_id: @squads, parent_id: @platform, effective_on: "2026-01-01")
+    end
+    as_tenant { handler.create_plan(scoped, name: "Payments next year", base_on: BASE_ON, unit_ids: [ @payments ]) }
+    on(Time.utc(2026, 3, 5, 9)) do
+      admin.move_unit(field, @payments, effective_on: "2026-03-10")
+      admin.move_unit(field, @platform, effective_on: "2026-05-01")
+    end
+    report = as_tenant { TeamPlanning::Drift.new(context: context_for(@planner), plan: TeamPlanningPlan.find(scoped), today: Date.new(2026, 4, 1)).call }
+
+    assert_includes report.changes.map { [ it.change.kind, it.change.unit_id ] }, [ :unit_moved, field ]
+    assert_equal "Field", report.names[field]
+  end
+
   context "a structure declared and withdrawn since the base" do
     setup do
       @cards, @wallet = Array.new(2) { SecureRandom.uuid_v7 }
