@@ -176,7 +176,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       @admin.remove_level(@group, effective_on: @today, structure_unit_id: hub)
     end
 
-    assert_refused("Group was a type of Hub's structure after Checkout's structure was withdrawn, so Checkout's structure can't come back with it") do
+    assert_refused("Group was a type of Hub's structure after Checkout's structure was withdrawn. Change it back without Group, or with Group under a new id") do
       change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
     end
   end
@@ -222,7 +222,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     declare_group(lab, on: @retired_on + 1)
     as_tenant { @admin.withdraw_structure(lab, conversion: {}, effective_on: @today) }
 
-    assert_refused("Group was a type of Lab's structure after Checkout's structure was withdrawn, so Checkout's structure can't come back with it") do
+    assert_refused("Group was a type of Lab's structure after Checkout's structure was withdrawn. Change it back without Group, or with Group under a new id") do
       change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
     end
   end
