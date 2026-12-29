@@ -847,9 +847,9 @@ class OrgGraph::PersonAggregate
   # @return [Boolean] whether they are back at work on a return that can be
   #   corrected. A sync's return dated before a leaving still ahead cancelled
   #   that leaving, so it holds no date a correction could move until that
-  #   leaving's date has come, when a correction to it or later is a return after it.
+  #   leaving's date has passed, when a correction to it or later is a return after it.
   def return_correctable?
-    since_return? && (!before_its_leaving?(@returns.last) || leaving_followed <= self.class.fact_day)
+    since_return? && (!before_its_leaving?(@returns.last) || leaving_followed < self.class.fact_day)
   end
 
   # @return [Array<Array(Date, Date)>] each standing return's time away, as [leaving, return], oldest first

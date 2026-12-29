@@ -214,6 +214,7 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
     in_tenant { append_leaving_only_older_streams_hold(@person.id, effective_on: left.iso8601) }
     assert attempt([ :sync_return, 0 ])
     returned = day(0)
+    travel_to(left) { assert_not in_tenant { person.return_correctable? } }
 
     travel_to(now) do
       assert in_tenant { person.return_correctable? }
