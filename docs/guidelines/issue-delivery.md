@@ -148,6 +148,24 @@ new one. The maintainer asked for these to be folded in and closed.
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
   applies again at the head after it.
 
+## Issue priorities
+
+Every open issue carries one priority label:
+
+- **P0:** in flight now, wrong data, or work that blocks other work.
+- **P1:** next. Reachable in real use with a real effect, or a decided change.
+- **P2:** later. Rare or low harm, or a worthwhile enhancement.
+- **P3:** someday. Speculative, cosmetic, or waiting on a measurement.
+
+How to use them:
+
+- **Name the priority whenever you mention an issue,** in a message, a PR body
+  or a report: "#123 (P1)".
+- **Propose a priority when you file an issue.** Say which label you'd give it
+  to whoever hands out the work; they set it.
+- **Work is handed out by priority,** P0 before P1 before P2. A P3 is taken up
+  only with the coordinator's agreement.
+
 ## Reading a PR's review: what CodeRabbit can hide
 
 **`gh pr checks` does NOT reveal CodeRabbit findings.** Its CodeRabbit row reports the *check* status (e.g. "Review skipped" / "pass") which is independent of the review CodeRabbit posts as PR *review comments*. A green/"skipped" row can still hide actionable findings. Never conclude "no findings" from `gh pr checks` alone. Extraction rules (each learned the hard way):
