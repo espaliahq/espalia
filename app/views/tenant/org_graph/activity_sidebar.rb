@@ -194,17 +194,22 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
       else
         change_back_form("Change it back", entry_id: item.parts.first.entry.id)
       end
-      if item.unit_count > 1
-        p(class: "mt-1 text-xs text-muted") { "This changes it back in all #{item.unit_count} units it touched." }
-      end
-      if item.ends_kept.positive?
-        p(class: "mt-1 text-xs text-muted") { "#{OrgGraph::ActivityFeed.last_days(item.ends_kept)} will stay where #{item.ends_kept == 1 ? 'it is' : 'they are'}." }
-      end
+      change_back_notes(item)
     elsif item.held_types.any?
       held_types_form(item)
+      change_back_notes(item)
     else
       refusal(item.refusal)
     end
+  end
+
+  def change_back_notes(item)
+    if item.unit_count > 1
+      p(class: "mt-1 text-xs text-muted") { "This changes it back in all #{item.unit_count} units it touched." }
+    end
+    return unless item.ends_kept.positive?
+
+    p(class: "mt-1 text-xs text-muted") { "#{OrgGraph::ActivityFeed.last_days(item.ends_kept)} will stay where #{item.ends_kept == 1 ? 'it is' : 'they are'}." }
   end
 
   HELD_CHOICES = { "new_id" => ->(name) { "Bring #{name} back under a new id" }, "leave_out" => ->(name) { "Leave #{name} out" } }.freeze

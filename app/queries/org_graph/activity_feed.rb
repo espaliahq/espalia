@@ -295,8 +295,8 @@ class OrgGraph::ActivityFeed
     unit_count = unit_counts.fetch(group.cause_id, 1)
     whole = Item.whole_cause?(parts, unit_count)
     refusal = whole ? group_refusal(group.cause_id) : parts.first.refusal
-    held_types, refusal = held_choice(group.cause_id, refusal) if whole
-    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, whole && refusal.nil?), held_types: held_types || {})
+    held_types, refusal = whole ? held_choice(group.cause_id, refusal) : [ {}, refusal ]
+    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, whole && (refusal.nil? || held_types.any?)), held_types:)
   end
 
   # A refusal that waits on a choice for each held type shows the choices only

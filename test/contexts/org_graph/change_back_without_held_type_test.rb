@@ -186,13 +186,16 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
   context "from the unit's activity, with a unit of the held type retired in the same change" do
     setup do
       @people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-      @ada = as_tenant { create(:person, tenant: @tenant) }
+      @ada, @bo = as_tenant { create_list(:person, 2, tenant: @tenant) }
       @basket = SecureRandom.uuid_v7
       declare_structure(@checkout, @group, also: team_level)
       declare_structure(@hub, SecureRandom.uuid_v7, name: "Band")
       as_tenant do
         @people.record_person(@ada.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "employed")
         @people.set_membership(@ada.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 1.0)
+        @people.record_person(@bo.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "employed")
+        @people.set_membership(@bo.id, @checkout, provider: "espalia", effective_on: @start.iso8601, allocation: 1.0)
+        @people.leave(@bo.id, provider: "espalia", effective_on: (@today + 5).iso8601)
         @system.create_unit(@basket, "Basket", level_id: @group, parent_id: @checkout, effective_on: @start)
         planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
         planned.retire_unit(@basket, effective_on: @retired_on)
@@ -215,6 +218,16 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
 
     should "name the held type the whole change takes a choice for, with nothing else in the way" do
       assert_equal [ { @group => "Group" }, nil ], as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).held_choice("plan-apply") }
+    end
+
+    should "count the units and the last days the chosen change back would keep, as the write does" do
+      as_tenant { @people.leave(@bo.id, provider: "espalia", effective_on: (@retired_on - 1).iso8601) }
+      item = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context).items.find { it.group.cause_id == "plan-apply" } }
+      kept = as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group("plan-apply", held_kinds: { @group => :new_id }) }
+
+      assert_equal({ @group => "Group" }, item.held_types)
+      assert_equal 2, item.unit_count
+      assert_equal [ 1, 1 ], [ item.ends_kept, kept ]
     end
 
     should "say what would still be refused once each held type is given a new id" do
