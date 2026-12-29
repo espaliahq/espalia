@@ -160,6 +160,17 @@ class TenantUser < ApplicationRecord
     reload.refused_for_tie? ? NO_ONE_HERE : NO_PERSON_YET
   end
 
+  # Why an account has no person, for the admin looking at it: :ended when
+  # its tie names someone forgotten or gone, :refused when it names someone
+  # who has left, and :waiting when it waits for its person's address.
+  #
+  # @return [Symbol] :ended, :refused or :waiting
+  def no_person_state
+    return :ended if TenantUser.unscoped.where(id:).where(Arel.sql(TIED_FOR_GOOD)).exists?
+
+    refused_for_tie? ? :refused : :waiting
+  end
+
   # @return [Boolean]
   def refused_for_tie?
     tied_person_id.present? && TenantUser.unscoped.where(id:).where(Arel.sql(TIED_TO_UNADMITTED)).exists?

@@ -9,7 +9,9 @@
 # Access is gated by TenantUserPolicy — tenant admins and global admins only.
 #
 class Tenant::UsersController < ApplicationController
-  before_action :set_tenant_user, only: [ :show, :update, :collaborator_scope_picker ]
+  include PlainParam
+
+  before_action :set_tenant_user, only: [ :show, :update, :destroy, :collaborator_scope_picker, :link, :link_candidates ]
 
   # GET /tenant/users
   def index
@@ -29,8 +31,7 @@ class Tenant::UsersController < ApplicationController
   # GET /tenant/users/:id
   def show
     authorize @tenant_user
-    person = @tenant_user.ensure_person!
-    return refuse_tied if person.nil? && @tenant_user.refused_for_tie?
+    person, refusal = person_to_show
 
     collaborators = person ? FrameworkState::Collaborator.for_person(person.id).order(:framework_id, :role).to_a : []
     frameworks = person ? FrameworkState::Framework.all.to_a : []
@@ -40,10 +41,49 @@ class Tenant::UsersController < ApplicationController
       collaborator_rows: TenantUserCollaboratorRow.build_many(collaborators, frameworks),
       frameworks: frameworks,
       last_admin: last_admin?(@tenant_user),
+      no_person: person ? nil : @tenant_user.no_person_state,
+      refusal:,
       user: current_user,
       current_tenant: ActsAsTenant.current_tenant,
       tenants: tenants_for_user
     )
+  end
+
+  # GET /tenant/users/:id/link_candidates?q=
+  #
+  # The person picker's typeahead for {#link}: those an admin may link the
+  # account to.
+  def link_candidates
+    authorize @tenant_user
+    query = plain_param(:q)
+    render Views::Shared::PersonPickerCandidatesFrame.new(
+      frame_id: "link-candidates",
+      entries: OrgGraph::PersonCandidates.new.search(query, titles: false, among: Person.linkable_to(@tenant_user)),
+      query:
+    ), layout: false
+  end
+
+  # POST /tenant/users/:id/link
+  def link
+    authorize @tenant_user
+    person_ids = params[:person_ids].is_a?(Array) ? params[:person_ids].grep(String).compact_blank : []
+    return redirect_to(tenant_user_path(@tenant_user), alert: "Choose one person to link this account to.", status: :see_other) unless person_ids.one?
+
+    Operations::Tenants::LinkAccount.call(context: pundit_user, params: { account_id: @tenant_user.id, person_id: person_ids.sole })
+    redirect_to tenant_user_path(@tenant_user), notice: "Account linked.", status: :see_other
+  rescue Operations::Base::ParameterError => e
+    redirect_to tenant_user_path(@tenant_user), alert: "The account could not be linked: #{e.message.sub(/\A\w+: /, '')}.",
+                                                status: :see_other
+  end
+
+  # DELETE /tenant/users/:id
+  def destroy
+    authorize @tenant_user
+    Operations::Tenants::RemoveAccount.call(context: pundit_user, params: { account_id: @tenant_user.id })
+    redirect_to tenant_users_path, notice: "Account removed.", status: :see_other
+  rescue Operations::Base::ParameterError => e
+    redirect_to tenant_user_path(@tenant_user), alert: "The account could not be removed: #{e.message.sub(/\A\w+: /, '')}.",
+                                                status: :see_other
   end
 
   # GET /tenant/users/:id/collaborator_scope_picker
@@ -72,7 +112,12 @@ class Tenant::UsersController < ApplicationController
                          status: :see_other
     end
 
-    person = @tenant_user.ensure_person!
+    person, refusal = person_to_show
+    if refusal && new_role != "member"
+      return redirect_to tenant_user_path(@tenant_user), alert: "Link this account to a person here to make it an admin.",
+                                                         status: :see_other
+    end
+
     named = person ? { person_id: person.id } : { account_id: @tenant_user.id }
     Operations::Tenants::SetAccountRole.call(context: pundit_user, params: { **named, role: new_role })
     redirect_to tenant_user_path(@tenant_user), notice: "Tenant role updated.", status: :see_other
@@ -84,6 +129,14 @@ class Tenant::UsersController < ApplicationController
   end
 
   private
+
+  # The page still opens when the account's email can't link it, so an admin
+  # can link, demote or remove it from here.
+  def person_to_show
+    [ @tenant_user.ensure_person!, nil ]
+  rescue AccountGrants::Aggregate::LinkRefused => e
+    [ nil, e ]
+  end
 
   # Read from the admins now, not the one_admin row, which a tenant gets
   # only once a check has run there and which can lag a role change.
