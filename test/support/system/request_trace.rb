@@ -34,10 +34,10 @@ class RequestTrace
     def describe(entries)
       writes = entries.select { |e| e.wrote && e.finished_at }
       entries.flat_map do |entry|
-        marks = [ [ entry.started_at, "request #{entry.seq} started: #{entry.verb} #{entry.action}" ] ]
+        marks = [ [ entry.started_at.round, "request #{entry.seq} started: #{entry.verb} #{entry.action}" ] ]
         next marks unless entry.finished_at
 
-        marks << [ entry.finished_at, finished_line(entry, writes) ]
+        marks << [ entry.finished_at.round, finished_line(entry, writes) ]
       end
     end
 
@@ -48,7 +48,7 @@ class RequestTrace
         next if @entries.nil? || @entries.size >= MAX_ENTRIES
 
         entry = Entry.new(seq: @entries.size + 1, verb: env["REQUEST_METHOD"], action: "(not routed)",
-                          started_at: SignalTimeline.now)
+                          started_at: precise_now)
         @entries << entry
         entry
       end
@@ -58,12 +58,16 @@ class RequestTrace
     # @return [void]
     def finish(entry, **facts)
       @lock.synchronize do
-        entry.finished_at = SignalTimeline.now
+        entry.finished_at = precise_now
         facts.each { |name, value| entry[name] = value }
       end
     end
 
     private
+
+    # SignalTimeline's clock, unrounded, so two requests in one millisecond
+    # still order.
+    def precise_now = Time.now.to_f * 1000
 
     def finished_line(entry, writes)
       line = "request #{entry.seq} finished #{entry.status}: #{entry.verb} #{entry.action}, id #{entry.request_id || 'none'}; " \
@@ -71,7 +75,7 @@ class RequestTrace
              "wrote the session: #{wrote_phrase(entry.wrote)}"
       return line unless entry.wrote
 
-      overtaken = writes.select { |w| w.seq != entry.seq && entry.started_at <= w.finished_at && entry.finished_at > w.finished_at }
+      overtaken = writes.select { |w| w.seq != entry.seq && entry.started_at < w.finished_at && entry.finished_at > w.finished_at }
       overtaken.empty? ? line : "#{line} (began before request #{overtaken.map(&:seq).join(', ')} wrote the session, and wrote it again after)"
     end
 
