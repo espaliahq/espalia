@@ -74,9 +74,8 @@ class OrgGraph::ChangeBackHandler
 
   # Why {#change_back} would refuse the entry, read without taking a lock or
   # writing, so a screen offers the button only where it would work. A refusal
-  # that depends on the write itself, such as a person who has since left,
-  # still surfaces only from {#change_back}; a retirement's request checks
-  # for one here too. What it reads of the entry's whole cause is kept for
+  # that depends on the write itself still surfaces only from {#change_back};
+  # a retirement's request checks for one here too. What it reads of the entry's whole cause is kept for
   # the handler's life, which is one page.
   #
   # @param entry [OrgUnitActivity]
@@ -110,6 +109,28 @@ class OrgGraph::ChangeBackHandler
   rescue *UNREADABLE => e
     Rails.error.report(e, handled: true)
     0
+  end
+
+  # The people a retirement's change back would leave out if
+  # {#change_back_group} ran now: those it took out who weren't employed on
+  # every day since. Their memberships stay ended. Read as the write reads
+  # them, and once per page, as {#forget_reads} says. A fault reads as none,
+  # as the button it sits under is refused then too.
+  #
+  # @param cause_id [String]
+  # @return [Array<String>] person ids
+  def left_out(cause_id)
+    previewing do
+      ProjectionVersion.unless_rebuilding(ACTIVITY) do
+        entries = OrgUnitActivity.caused_by(cause_id).to_a
+        left_out_ends(entries, entries.select { it.event_type == "UnitRetired" }).map(&:person_id).uniq
+      end
+    end
+  rescue ProjectionVersion::Rebuilding
+    []
+  rescue *UNREADABLE => e
+    Rails.error.report(e, handled: true)
+    []
   end
 
   private
@@ -192,8 +213,9 @@ class OrgGraph::ChangeBackHandler
         ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
+        left_out = left_out_ends(entries, entries.select { it.event_type == "UnitRetired" })
         ends_kept = @repository.one_moment { as_refusal { write_inverses(entries, effective_on:, apart_from:) } }
-        entries.uniq(&:event_id).reject { cap?(it, entries) }.each { ensure_inverted!(it, earlier:) }
+        entries.uniq(&:event_id).reject { cap?(it, entries) || left_out.include?(it) }.each { ensure_inverted!(it, earlier:) }
         ends_kept
       end
     end
@@ -201,11 +223,12 @@ class OrgGraph::ChangeBackHandler
 
   # Sends each inverse through the handlers {#build_handlers} made, or a trial's.
   def write_inverses(entries, effective_on:, apart_from:)
+    left_out = left_out_ends(entries, entries.select { it.event_type == "UnitRetired" })
     inverted(entries).sum do |entry|
-      next 0 if created_kind?(entry)
+      next 0 if created_kind?(entry) || left_out.include?(entry)
 
       options = { effective_on: (effective_on || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
-      next undo_retirement(entry, options, entries) if entry.event_type == "UnitRetired"
+      next undo_retirement(entry, options, entries, left_out_of(entry, left_out)) if entry.event_type == "UnitRetired"
 
       if entry.event_type == "UnitCreated" && held_creation?(entry)
         undo_held_creation(entry)
@@ -321,7 +344,7 @@ class OrgGraph::ChangeBackHandler
   # What this handler read before the locks may have changed since, so the checks under them read afresh.
   # The event data it keeps by id never changes, so that stays.
   def forget_reads
-    @cause_refusals = @loaded_structure = @trial_bytes = nil
+    @cause_refusals = @loaded_structure = @trial_bytes = @absences = nil
   end
 
   def build_handlers(cause_id:)
@@ -591,10 +614,11 @@ class OrgGraph::ChangeBackHandler
       raise "Someone is still a member of #{unit_name(unit_for(retirement.unit_id))} from before its retirement, " \
             "so the retirement can't be changed back"
     end
+    left_out = left_out_ends(entries, retirements)
     entries.each do |entry|
-      next unless entry.event_type == "MembershipEnded"
+      next unless entry.event_type == "MembershipEnded" && left_out.exclude?(entry)
 
-      raise absence_refusal(entry, retirements) if absence_since?(entry)
+      raise absence_refusal(entry) if absence_since?(entry)
     end
     alongside(entries, retirements).each do |entry|
       next if entry.reversible? && entry.subject != "structure" && !across?(entry)
@@ -1101,10 +1125,16 @@ class OrgGraph::ChangeBackHandler
 
   # Bringing a membership back covers every day after its end, so it refuses unless the history holds the
   # person employed on each of them. It folds their events as the history does, so it reads the same days.
-  # Someone the Org Graph holds no status for refuses nothing.
+  # Someone the Org Graph holds no status for refuses nothing. Read once per
+  # end until {#forget_reads}, so the page's note and the write agree.
   #
   # @return [Boolean]
   def absence_since?(entry)
+    @absences ||= {}
+    @absences.fetch(entry.event_id) { @absences[entry.event_id] = read_absence_since?(entry) }
+  end
+
+  def read_absence_since?(entry)
     from = entry.effective_on.to_date + 1
     timeline = @repository.employment_timeline(entry.person_id)
     return false if timeline.empty?
@@ -1116,11 +1146,24 @@ class OrgGraph::ChangeBackHandler
     [ held, *timeline.select { |on, _| on > from } ].any? { |_, status| status != "employed" }
   end
 
-  def absence_refusal(entry, retirements)
-    unit = unit_name(unit_for(entry.unit_id))
-    taken = retirements.any? { retired_with?(entry, it) } ? "#{unit} lost in its retirement" : "this change took out of #{unit}"
-    "Someone #{taken} isn't known to have been employed on every day since, so the retirement can't be changed back"
+  def absence_refusal(entry)
+    "Someone this change took out of #{unit_name(unit_for(entry.unit_id))} isn't known to have been employed on every day since, " \
+      "so the retirement can't be changed back"
   end
+
+  # The ends a retirement made whose holders weren't employed on every day
+  # since. The unit comes back without them, and their memberships stay ended.
+  # The page's note and the write both read them here.
+  #
+  # @return [Array<OrgUnitActivity>]
+  def left_out_ends(entries, retirements)
+    entries.select do |entry|
+      entry.event_type == "MembershipEnded" && retirements.any? { retired_with?(entry, it) } && absence_since?(entry)
+    end
+  end
+
+  # @return [Array<String>] the people the retirement's change back leaves out
+  def left_out_of(retirement, left_out) = left_out.select { retired_with?(it, retirement) }.map(&:person_id).uniq
 
   def retired_with?(entry, retirement)
     return true if entry == retirement
@@ -1351,7 +1394,7 @@ class OrgGraph::ChangeBackHandler
   # do. Each end it held back lifts first, so the unit's return says how many
   # stayed where they were, and settles the caps of its own that did, and
   # those a later leaving correction replaced.
-  def undo_retirement(entry, options, entries)
+  def undo_retirement(entry, options, entries, left_out_ids)
     caps = caps_of([ entry ])
     people = caps.map(&:person_id).uniq
     latest = people.flat_map { @repository.load_person(it).latest_caps(entry.unit_id, capped_by_id: entry.event_id) }
@@ -1359,8 +1402,13 @@ class OrgGraph::ChangeBackHandler
     own, superseded = caps.select { it.cause_id == entry.cause_id }.partition { latest.include?(it.event_id) }
     kept_cap_ids = own.map(&:event_id) & kept
     @structure.change_retirement_back(entry.unit_id, **structure_back(entry, entries), **options,
-                                      ends_kept: kept.size, kept_cap_ids:, superseded_cap_ids: superseded.map(&:event_id))
+                                      ends_kept: kept.size, kept_cap_ids:, superseded_cap_ids: superseded.map(&:event_id),
+                                      left_out_ids:, returned_none: left_out_ids.any? && caps.empty? && all_left_out?(entry, entries, left_out_ids))
     kept.size
+  end
+
+  def all_left_out?(retirement, entries, left_out_ids)
+    entries.none? { it.event_type == "MembershipEnded" && retired_with?(it, retirement) && left_out_ids.exclude?(it.person_id) }
   end
 
   # A structure the retirement withdrew comes back over the units retired with it, as they come back too.
