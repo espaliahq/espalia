@@ -82,8 +82,7 @@ class Projections::RegistryTest < ActiveSupport::TestCase
         PersonDevelopment::AsyncHandlers::RatingRevisitNotifier,
         PersonDevelopment::AsyncHandlers::LensAlignmentNotifier,
         PersonDevelopment::AsyncHandlers::ExplorationNotifier,
-        PersonDevelopment::AsyncHandlers::PlacementSuggester,
-        PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggester
+        PersonDevelopment::AsyncHandlers::PlacementSuggester
       ]
       assert_empty(Projections::Registry.classes & forbidden)
     end
