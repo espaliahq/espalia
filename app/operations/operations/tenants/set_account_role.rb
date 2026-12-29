@@ -37,11 +37,9 @@ class Operations::Tenants::SetAccountRole < Operations::Base
   # @raise [AccountRefused] when promoting an account tied to someone forgotten or no longer admitted
   def perform
     role = params[:role].to_s
-    raise ParameterError, "role: must be one of #{AccountGrants::Aggregate::ROLES.join(', ')}" unless AccountGrants::Aggregate::ROLES.include?(role)
-
     account = named_account(role)
 
-    AccountGrants::CommandHandler.new.set_role(account, role, set_by_id: context.person&.id)
+    AccountGrants::CommandHandler.new.set_role(account, role, **acted_by(:set))
     { account_id: account.id, person_id: account.person_id, role: account.reload.role }
   rescue AccountGrants::Aggregate::LastAdmin
     raise ParameterError, "role: that is the last tenant administrator, so promote another member first"
@@ -50,6 +48,12 @@ class Operations::Tenants::SetAccountRole < Operations::Base
   end
 
   private
+
+  def check_params!
+    return if AccountGrants::Aggregate::ROLES.include?(params[:role].to_s)
+
+    raise ParameterError, "role: must be one of #{AccountGrants::Aggregate::ROLES.join(', ')}"
+  end
 
   def named_account(role)
     return sole_account!("the role can't be changed") if params[:person_id]

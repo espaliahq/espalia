@@ -70,13 +70,35 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
 
     in_tenant do
       cause = OrgUnitActivity.find_by!(event_id: last_status_event(:brook).event_id, unit_id: nil)
-      assert_equal [ "status:#{@org[:brook].id}", nil, "Espalia" ], [ cause.subject, cause.actor_id, OrgGraph::ActivityFeed.by(cause) ]
+      assert_equal [ "status:#{@org[:brook].id}", nil, OrgGraph::ActivityFeed::ADMIN_OR_EDITOR ], [ cause.subject, cause.actor_id, OrgGraph::ActivityFeed.by(cause) ]
       ended = OrgUnitActivity.where(event_type: "MembershipEnded", person_id: @org[:brook].id)
       assert_equal 2, ended.count
       change_back = OrgGraph::ChangeBackHandler.new(actor: AuthorizationContext.new(user: @admin.user, tenant_user: @admin, person: @admin.person))
       ended.each { assert_equal OrgGraph::ChangeBackHandler::STATUS, change_back.refusal(it) }
     end
     assert_equal [ account.user.id ], status_events(:brook).map { it.data[:marked_by_user_id] }
+  end
+
+  should "name the membership a marker with no person acted through on their leaving and return (#1253)" do
+    account = in_tenant { create(:tenant_user, tenant: @tenant, role: :admin, person: nil) }
+    mark_left(:brook, on: Date.current - 2, as: account)
+    mark_returned_as(account, @org[:brook].id, effective_on: Date.current)
+
+    assert_equal [ { marked_by_user_id: account.user.id, acting_account_id: account.id } ] * 2,
+                 status_events(:brook).map { it.data.slice(:marked_by_user_id, :acting_account_id, :as_platform_admin) }
+    assert_equal [ OrgGraph::ActivityFeed::ADMIN_OR_EDITOR ] * 2, status_bys(:brook)
+  end
+
+  should "name a platform admin with no membership here on the leaving and return they mark (#1253)" do
+    platform = AuthorizationContext.new(user: create(:user, global_admin: true), tenant_user: nil, person: nil)
+    in_tenant do
+      OrgGraph::CommandHandler.new(actor: platform).mark_left(@org[:brook].id, effective_on: Date.current - 2)
+      OrgGraph::CommandHandler.new(actor: platform).mark_returned(@org[:brook].id, effective_on: Date.current)
+    end
+
+    assert_equal [ { marked_by_user_id: platform.user.id, as_platform_admin: true } ] * 2,
+                 status_events(:brook).map { it.data.slice(:marked_by_user_id, :acting_account_id, :as_platform_admin) }
+    assert_equal [ HrisLeavingsConfirmation::PLATFORM_ADMIN ] * 2, status_bys(:brook)
   end
 
   context "refusals" do
@@ -893,6 +915,13 @@ class OrgGraph::MarkLeftTest < ActiveSupport::TestCase
   end
 
   def last_status_event(person) = status_events(person).last
+
+  def status_bys(person)
+    in_tenant do
+      OrgUnitActivity.where(event_id: status_events(person).map(&:event_id), unit_id: nil).order(:position)
+                     .map { OrgGraph::ActivityFeed.by(it) }
+    end
+  end
 
   def status_events_of(row)
     in_tenant do

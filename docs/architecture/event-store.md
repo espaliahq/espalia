@@ -11,6 +11,23 @@ rails db:migrate
 
 This creates `event_store_events` and `event_store_events_in_streams` tables. Optimistic concurrency via stream version.
 
+## Contexts and streams
+
+Each event-sourced context lives in `app/contexts/<context>/`. `EventStreamNaming` builds every stream name, each prefixed `tenant-{tenant_id}/`.
+
+| Context | Stream | Holds |
+|---|---|---|
+| `frameworks` | `Framework-{framework_id}` | One career framework: roles, capabilities, expectations, versions, suggestions |
+| `person_development` | `PersonDev-{person_id}-{framework_id}` | One person's journey against one framework |
+| `assessment_cycles` | `AssessmentCycle-{cycle_id}`, `CalibrationSession-{session_id}` | A cycle and its enrollments; a calibration session |
+| `org_graph` | `Person-{person_id}`, `OrgStructure` | One person's operational facts; the tenant's unit tree |
+| `team_planning` | `Plan-{plan_id}` | One plan's scenarios and every change in them |
+| `tenant_settings` | `TenantSettings` | The tenant's retention period and scheduled forgetting |
+| `account_grants` | `TenantAccountGrants` | Who was made an Org Graph editor or a planner, and each account's role. The older `AccountGrants` stream still takes the lock and a link to every grant, for a release that reads it |
+| `tenant_planning_inputs` | `TenantPlanningInputs` | The figures plans are costed with: pay bands, exchange rates, budget lines, rule defaults |
+
+`tenant_streams` is no context of its own: it holds the repository and reconciliation the three one-stream-per-tenant contexts share.
+
 ---
 
 ## Configuration
@@ -66,6 +83,8 @@ end
 ## Loading Aggregates
 
 Most repositories load an aggregate by replaying its whole stream, which stays cheap while a stream is one person's or one framework's. No repository uses `AggregateRoot::SnapshotRepository`.
+
+A Person Development write that another write to the same stream beat raises `PersonDevelopment::Repository::VersionConflict`, a `WrongExpectedEventVersion`, and stores nothing. Every operation refuses it as `Operations::Base::ConflictError` with a message asking the person to try again, which MCP answers as -32602 ([#651](https://github.com/espaliahq/espalia/issues/651)).
 
 The Org Graph structure stream is the exception. It holds a tenant's whole unit tree, and every structure command loads it, so each process keeps the aggregate it last loaded per tenant in `OrgGraph::StructureCache` ([#506](https://github.com/espaliahq/espalia/issues/506)). A load then reads only the events written since.
 

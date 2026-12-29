@@ -37,6 +37,8 @@ class OrgUnitActivity < ApplicationRecord
   belongs_to :other_unit, class_name: "OrgUnit", optional: true
   belongs_to :person, optional: true
   belongs_to :actor, class_name: "Person", optional: true
+  # The membership an actor with no person here acted through; gone once it is forgotten.
+  belongs_to :actor_account, class_name: "TenantUser", optional: true
 
   # Every event carries a correlation id; the event's own id stands in for one
   # recorded without.
@@ -130,12 +132,20 @@ class OrgUnitActivity < ApplicationRecord
   # @param apart_from [String, nil] a cause whose own later changes don't count
   # @param passing_over [Array<String>] event ids whose change backs don't count either
   # @return [Boolean] true when nothing has changed the same fact since
-  def latest?(apart_from: nil, passing_over: [])
+  def latest?(apart_from: nil, passing_over: []) = !later_changes(apart_from:, passing_over:).exists?
+
+  # @param apart_from [String, nil] a cause whose own later changes don't count
+  # @param passing_over [Array<String>] event ids whose change backs don't count either
+  # @return [OrgUnitActivity, nil] the first change to the same fact since
+  def next_change(apart_from: nil, passing_over: []) = later_changes(apart_from:, passing_over:).order(:position).first
+
+  def later_changes(apart_from:, passing_over:)
     later = self.class.where(unit_id:, subject:).where(position: (position + 1)..)
     later = later.where.not(cause_id: apart_from) if apart_from
     later = later.where(changes_back_id: nil).or(later.where.not(changes_back_id: passing_over)) if passing_over.any?
-    !later.exists?
+    later
   end
+  private :later_changes
 
   # @return [Boolean]
   def changed_back? = changed_back_by_id.present?
@@ -168,8 +178,16 @@ class OrgUnitActivity < ApplicationRecord
   # The days its value starts or stops being in force, replaying each step as dated history writes it: a
   # change back on its target's own day withdraws the target and every change back traced to it, and any
   # other step puts its value on the day history dates it. Each day is given as its step's own day.
-  def in_force_days
-    @in_force_days ||= standing_steps.then do |steps|
+  def in_force_days = @in_force_days ||= in_force_points.map { [ it[:on], it[:value] ] }
+
+  # The day dated history puts the last standing step of this entry's chain on, the day after its own for those
+  # it dates so. Nil once every step is withdrawn.
+  #
+  # @return [Date, nil]
+  def last_dated_on = in_force_points.last&.fetch(:dated)
+
+  def in_force_points
+    @in_force_points ||= standing_steps.then do |steps|
       steps.each_with_object([]) do |(step, value), points|
         on = step.effective_on
         dated = DATED_NEXT_DAY.include?(step.event_type) ? on + 1 : on
@@ -179,10 +197,10 @@ class OrgUnitActivity < ApplicationRecord
 
         points.reject! { it[:dated] == dated }
         points << { dated:, on:, value:, id: step.event_id }
-      end.sort_by { it[:dated] }.map { [ it[:on], it[:value] ] }
+      end.sort_by { it[:dated] }
     end
   end
-  private :in_force_days
+  private :in_force_days, :in_force_points
 
   # History folds an owner or a membership without a withdrawn withdrawal, since stepping can't bring back what the
   # first withdrawal took.

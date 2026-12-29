@@ -6,6 +6,13 @@
 # Injects tenant_id into event metadata automatically.
 #
 class PersonDevelopment::Repository
+  # Another write to the same person's stream landed between this one's load
+  # and its store, so nothing was stored. A subclass, so the retries that
+  # rescue the store's own error still catch it.
+  class VersionConflict < RubyEventStore::WrongExpectedEventVersion; end
+
+  VERSION_CONFLICT = "Another change to this person's assessment landed at the same moment, so yours wasn't saved. Please try again."
+
   # @param event_store [RailsEventStore::JSONClient] defaults to global config
   def initialize(event_store: Rails.configuration.event_store)
     @event_store = event_store
@@ -23,19 +30,26 @@ class PersonDevelopment::Repository
   # @param framework_id [String] UUID of the framework
   # @param forgotten [Symbol, nil] the reason from {FORGOTTEN_ALLOWED} this
   #   write goes ahead for a forgotten person; nil refuses them
+  # @param writer [String, nil] the person making the change, when it's
+  #   someone other than the subject: their row is held first and a forgotten
+  #   writer refused, as their erase holds them before the streams it touches
   # @yield [PersonDevelopment::Aggregate] the loaded aggregate
-  # @raise [PersonDevelopment::ForgottenSubject::Forgotten] when the person has been forgotten
-  def with_person_development(person_id, framework_id, forgotten: nil, &block)
+  # @raise [PersonDevelopment::ForgottenSubject::Forgotten] when the person or the writer has been forgotten
+  # @raise [VersionConflict] when another write to the stream landed first
+  def with_person_development(person_id, framework_id, forgotten: nil, writer: nil, &block)
     raise ArgumentError, "unknown forgotten-person exception #{forgotten.inspect}" if forgotten && !FORGOTTEN_ALLOWED.include?(forgotten)
+    raise ArgumentError, "a forgotten-person exception takes no writer" if forgotten && writer
 
     stream = EventStreamNaming.person_development_stream(person_id, framework_id)
     tenant = ActsAsTenant.current_tenant
     raise ArgumentError, "No tenant context available" unless tenant
 
     store = lambda do
-      ProjectionVersion.writing_stream(stream, what: "This assessment") do
-        @event_store.with_metadata(tenant_id: tenant.id, person_id: person_id, framework_id: framework_id) do
-          @repository.with_aggregate(PersonDevelopment::Aggregate.new, stream, &block)
+      Live::AssessmentChannel.coalescing do
+        ProjectionVersion.writing_stream(stream, what: "This assessment") do
+          @event_store.with_metadata(tenant_id: tenant.id, person_id: person_id, framework_id: framework_id) do
+            @repository.with_aggregate(PersonDevelopment::Aggregate.new, stream, &block)
+          end
         end
       end
     end
@@ -44,9 +58,12 @@ class PersonDevelopment::Repository
     return store.call if forgotten
 
     Person.transaction do
+      PersonDevelopment::ForgottenSubject.refuse_writer!(writer) if writer && writer != person_id
       PersonDevelopment::ForgottenSubject.refuse!(person_id)
       store.call
     end
+  rescue RubyEventStore::WrongExpectedEventVersion
+    raise VersionConflict, VERSION_CONFLICT
   end
 
   # @param person_id [String] UUID of the person

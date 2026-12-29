@@ -191,11 +191,16 @@ plans projection keeps the list in `scope_unit_ids`.
   never as the units it is spent in. A manager outside reads as `manager_outside: true`.
   A change that places someone inside brings them in; undoing it lets them go.
 - **A plan changes only the people, units and positions it covers.** A change about someone
-  outside is refused unless it is the assignment that places them in a covered unit, and the
-  refusal says nothing about them. A reporting line from someone inside to a manager outside
+  outside is refused unless it is the assignment that places them in a live covered unit, and
+  the refusal says nothing about them. A unit the scenario has retired brings no one in: in
+  the step written, a write that newly leaves someone from outside placed only in retired units
+  is refused, whether it sets, moves, pins, undoes or redoes a change or settles a conflict,
+  until the unit comes back. Someone brought in before their unit was retired stays, like the
+  people already there, and their placement can still change. A reporting line from someone inside to a manager outside
   is allowed. A change about a unit or position outside is refused unless it places that unit
   or position under a covered unit, and no change may place one outside. A unit a scenario
-  created inside and later moved out is treated like any other unit outside. A succession that
+  created inside and later moved out is treated like any other unit outside. No seat may move
+  into a unit the scenario has retired, or reopen there; a seat already there can still change. A succession that
   names a unit outside is refused.
 - **A plan covering some units holds only the budget lines its seats can draw on**
   ([#378](https://github.com/espaliahq/espalia/issues/378)). A budget line sits under no
@@ -818,8 +823,8 @@ ownership says who may edit a unit, not who manages it. One principle runs throu
 rules: a vacant seat and a filled one must stay comparable, so leaving a seat empty never
 flatters a scenario.
 
-- **A manager seat** is one with line reports, or a backfill of a leaver who had them, or a
-  role in `manager_role_ids`.
+- **A manager seat** is one with line reports, or a backfill of a leaver gone by the step's
+  last day who had them, or a role in `manager_role_ids`.
 - **A line to a position** goes to the one person in it, and to the open seat only while
   nobody is. A position two people share sends it to neither, and the report reads as
   unmanaged. So does a closed position, though someone still fills it. Otherwise a part-filled position would take every report and leave the person
@@ -840,8 +845,20 @@ flatters a scenario.
   sits above the seat even when the seat has no line to them, so they count against nobody,
   as the head of the tree does. A line-less member who owns nothing up the tree is still
   taken ([#341](https://github.com/espaliahq/espalia/issues/341)).
-- **A leaver is never a report.** Their reports pass to their backfill, or to nobody,
-  whether the line names the leaver or a position only the leaver fills.
+- **A leaver gone by the step's last day is never a report.** Their reports pass to their
+  backfill, or to nobody, whether the line names the leaver or a position only the leaver
+  fills. A leaver still in post on that day keeps their line and their reports, as the seat
+  count keeps their seat. A backfill with no part started, whose leavers are all still in
+  post, is not in the step, as it has no figure in the seat count: a line to it is a line to
+  its one leaver, or to nobody when it covers several, it is no manager seat by role, and it
+  counts against nobody, so nobody pays for the same seat twice. A backfill that also covers
+  someone already gone, or has a part started by the step's last day, is a real vacancy and
+  counts as one, at the FTE capacity counts for it, though never against a leaver it
+  replaces, nor beside one who manages in its unit as a second manager there.
+- **A placeholder hire who starts after the step's last day is not in it**, as the seat
+  count leaves them out. Their seat stays as open as it was before they were named, at its
+  own level and role. A line to them is a line to that seat, whichever way it is drawn, so it
+  reaches whoever is in post there, or the seat while it is vacant.
 - **A leaver keeps the positions they fill filled for the step**, so their capacity goes to
   their backfill or nowhere. Reopening those positions too would count the seat twice
   whenever a backfill exists.

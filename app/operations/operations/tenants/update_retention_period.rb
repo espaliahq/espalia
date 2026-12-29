@@ -28,15 +28,19 @@ class Operations::Tenants::UpdateRetentionPeriod < Operations::Base
   #   whether the change turned scheduled forgetting off
   def perform
     years = params[:never] ? nil : params[:retention_years]
-    raise ParameterError, "give retention_years, or never: true" if years.nil? && !params[:never]
-
-    if years && !(1..TenantSettings::Aggregate::MAX_RETENTION_YEARS).cover?(years)
-      raise ParameterError, "retention_years must be from 1 to #{TenantSettings::Aggregate::MAX_RETENTION_YEARS}"
-    end
-
     tenant = ActsAsTenant.current_tenant
     result = TenantSettings::CommandHandler.new(tenant).set_retention_period(years, set_by: context.tenant_user)
     { tenant_id: tenant.id, retention_years: result.retention_years,
       scheduled_forgetting_stopped: result.scheduled_forgetting_stopped }
+  end
+
+  private
+
+  def check_params!
+    years = params[:never] ? nil : params[:retention_years]
+    raise ParameterError, "give retention_years, or never: true" if years.nil? && !params[:never]
+    return if years.nil? || (1..TenantSettings::Aggregate::MAX_RETENTION_YEARS).cover?(years)
+
+    raise ParameterError, "retention_years must be from 1 to #{TenantSettings::Aggregate::MAX_RETENTION_YEARS}"
   end
 end

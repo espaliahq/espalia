@@ -31,7 +31,7 @@ class Assessments::EvidenceController < ApplicationController
     authorize @assignment, :create?, policy_class: EvidencePolicy
     touched = apply_evidence_diff
     render turbo_stream: touched.cells.uniq.map { |cap, level| cell_evidence_stream(cap, level) }
-  rescue Operations::Base::ParameterError, PersonDevelopment::Aggregate::CommandError => e
+  rescue Operations::Base::ParameterError, PersonDevelopment::Aggregate::CommandError, PersonDevelopment::Repository::VersionConflict => e
     redirect_back fallback_location: assessment_path(@assignment), alert: e.message, status: :see_other
   end
 
@@ -103,7 +103,7 @@ class Assessments::EvidenceController < ApplicationController
           status: :see_other, notice: "Feedback recorded."
       end
     end
-  rescue PersonDevelopment::Aggregate::CommandError => e
+  rescue PersonDevelopment::Aggregate::CommandError, PersonDevelopment::Repository::VersionConflict => e
     redirect_back fallback_location: assessment_path(@assignment),
       alert: "Could not record feedback: #{e.message}"
   end
@@ -141,7 +141,7 @@ class Assessments::EvidenceController < ApplicationController
       status: :see_other, notice: "Feedback updated."
   rescue ActiveRecord::RecordNotFound
     head :not_found
-  rescue PersonDevelopment::Aggregate::CommandError => e
+  rescue PersonDevelopment::Aggregate::CommandError, PersonDevelopment::Repository::VersionConflict => e
     fallback = @assignment ? assessment_path(@assignment) : assessments_path
     redirect_back fallback_location: fallback,
       alert: "Could not update feedback: #{e.message}"
@@ -191,7 +191,7 @@ class Assessments::EvidenceController < ApplicationController
     end
   rescue ActiveRecord::RecordNotFound
     head :not_found
-  rescue PersonDevelopment::Aggregate::CommandError => e
+  rescue PersonDevelopment::Aggregate::CommandError, PersonDevelopment::Repository::VersionConflict => e
     fallback = @assignment ? assessment_path(@assignment) : assessments_path
     redirect_back fallback_location: fallback,
       alert: "Could not link feedback: #{e.message}"
@@ -236,7 +236,7 @@ class Assessments::EvidenceController < ApplicationController
     end
   rescue ActiveRecord::RecordNotFound
     head :not_found
-  rescue PersonDevelopment::Aggregate::CommandError => e
+  rescue PersonDevelopment::Aggregate::CommandError, PersonDevelopment::Repository::VersionConflict => e
     fallback = @assignment ? assessment_path(@assignment) : assessments_path
     redirect_back fallback_location: fallback,
       alert: "Could not remove feedback link: #{e.message}"
@@ -257,7 +257,7 @@ class Assessments::EvidenceController < ApplicationController
       status: :see_other, notice: "Feedback withdrawn."
   rescue ActiveRecord::RecordNotFound
     head :not_found
-  rescue Operations::Base::ParameterError, PersonDevelopment::Aggregate::CommandError => e
+  rescue Operations::Base::ParameterError, PersonDevelopment::Aggregate::CommandError, PersonDevelopment::Repository::VersionConflict => e
     fallback = @assignment ? assessment_path(@assignment) : assessments_path
     redirect_back fallback_location: fallback,
       alert: "Could not withdraw feedback: #{e.message}"

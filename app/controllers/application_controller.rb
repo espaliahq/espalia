@@ -24,6 +24,7 @@ class ApplicationController < ActionController::Base
   rescue_from Pundit::NotAuthorizedError, with: :user_not_authorized
   rescue_from AccountGrants::Aggregate::LinkRefused, with: :link_refused
   rescue_from ProjectionVersion::Rebuilding, with: :rebuilding
+  rescue_from PersonDevelopment::Repository::VersionConflict, Operations::Base::ConflictError, with: :version_conflict
 
   # The only actions a request with no tenant reaches, by controller path; every other is
   # refused before its controller runs. :all covers a gem's controller.
@@ -33,6 +34,7 @@ class ApplicationController < ActionController::Base
     "settings/connected_clients" => [ %w[index destroy], "the account's own MCP tokens, found among its own" ],
     "settings/notifications" => [ %w[show update], "the account's own notification preferences" ],
     "settings/color_schemes" => [ %w[update], "the account's own display preference" ],
+    "settings/global_admin_changes" => [ %w[index], "the global admin audit belongs to no tenant, and only global admins reach it" ],
     "users/tenant_switches" => [ %w[create], "choosing a tenant among the account's memberships" ],
     "users/sessions" => [ :all, "signing in and out comes before any tenant" ],
     "users/omniauth_callbacks" => [ :all, "signing in with Google comes before any tenant" ],
@@ -191,6 +193,21 @@ class ApplicationController < ActionController::Base
       # A write that went through says so, though the page after it can't open.
       flash.keep(:notice)
       redirect_back fallback_location: root_path, alert: rebuild_message(exception), status: :see_other
+    end
+  end
+
+  # A write that another to the same person's stream beat. Nothing was
+  # stored, so the person can send it again.
+  #
+  # @param exception [PersonDevelopment::Repository::VersionConflict, Operations::Base::ConflictError]
+  # @return [void]
+  def version_conflict(exception)
+    if request.format.json?
+      render json: { error: exception.message }, status: :conflict
+    elsif turbo_frame_request?
+      render_turbo_frame_recovery(exception.message, status: :conflict)
+    else
+      redirect_back fallback_location: root_path, alert: exception.message, status: :see_other
     end
   end
 

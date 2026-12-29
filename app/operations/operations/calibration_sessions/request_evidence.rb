@@ -58,20 +58,19 @@ class Operations::CalibrationSessions::RequestEvidence < Operations::Base
 
     request_id = SecureRandom.uuid_v7
     begin
-      # Request first (it must exist before provenance can point at it);
-      # same command the assessment surface dispatches, so the requestee's
-      # notification, the hub card, and the reminder sweep all come along.
-      PersonDevelopment::CommandHandler.new.request_evidence(
-        params[:person_id], session.framework_id, request_id,
-        requested_by_id: context.person.id,
-        requestee_person_id: params[:requestee_person_id],
-        capability_stable_id: params[:capability_stable_id],
-        level_ordinal: params[:level_ordinal],
-        message: params[:message].presence,
-        due_at: params[:due_at].presence
-      )
-
-      begin
+      # One transaction: the request and its session provenance are on two
+      # streams, and a request whose provenance lost (the session closed
+      # mid-request) must not stand, nor notify its requestee.
+      ActiveRecord::Base.transaction do
+        PersonDevelopment::CommandHandler.new.request_evidence(
+          params[:person_id], session.framework_id, request_id,
+          requested_by_id: context.person.id,
+          requestee_person_id: params[:requestee_person_id],
+          capability_stable_id: params[:capability_stable_id],
+          level_ordinal: params[:level_ordinal],
+          message: params[:message].presence,
+          due_at: params[:due_at].presence
+        )
         command_handler.raise_evidence_request(
           session.id,
           request_id: request_id,
@@ -82,17 +81,8 @@ class Operations::CalibrationSessions::RequestEvidence < Operations::Base
           message: params[:message].presence,
           requested_by_id: context.person.id
         )
-      rescue RuntimeError
-        # The request committed but the provenance write lost a race (the
-        # session closed mid-request — every other session invariant is
-        # pre-checked against a frozen population). An error here would lie:
-        # the ask went out, the requestee was notified. Compensate by
-        # cancelling the orphaned request so the refusal is TRUE again, then
-        # re-raise the session's refusal.
-        cancel_orphaned_request(request_id)
-        raise
       end
-    rescue PersonDevelopment::Aggregate::CommandError, RuntimeError => e
+    rescue PersonDevelopment::Aggregate::CommandError, DomainRefusal => e
       # Aggregate refusals (a duplicate pending ask on the cell, session
       # lifecycle changes mid-request) are client-state problems — invalid
       # params (-32602 / flash), never a 500/-32603.
@@ -157,20 +147,6 @@ class Operations::CalibrationSessions::RequestEvidence < Operations::Base
 
     raise Operations::Base::ParameterError,
           "they already have a pending request on this behaviour"
-  end
-
-  # Best-effort undo of a request whose session provenance lost the race.
-  # If the cancel ITSELF fails (the requestee responded in the gap — the
-  # aggregate refuses cancelling a non-pending request), the request stands
-  # as a valid ask without session provenance — the documented trade-off of
-  # the two-stream, request-leads design.
-  def cancel_orphaned_request(request_id)
-    PersonDevelopment::CommandHandler.new.cancel_evidence_request(
-      params[:person_id], session.framework_id, request_id,
-      cancelled_by_id: context.person.id
-    )
-  rescue StandardError => e
-    Rails.error.report(e, handled: true, severity: :warning, context: { evidence_request_id: request_id })
   end
 
   # The per-person entitlement anchor — the same record the assessment

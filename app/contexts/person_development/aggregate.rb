@@ -92,7 +92,7 @@ class PersonDevelopment::Aggregate
   #   assignment; nil for system-driven HRIS syncs
   # @raise [RuntimeError] if already assigned
   def assign_to_framework(person_id, framework_id, role_id, level_id, assigned_by: nil)
-    raise "Person already assigned to this framework" if @assigned
+    raise DomainRefusal, "Person already assigned to this framework" if @assigned
 
     apply(PersonDevelopment::Events::PersonAssignedToFramework.new(data: {
       person_id: person_id,
@@ -116,7 +116,7 @@ class PersonDevelopment::Aggregate
   # @raise [RuntimeError] if not yet assigned, or if role is unchanged
   def change_role(new_role_id, new_level_id, reason: "hris_sync", changed_by: nil)
     ensure_assigned!
-    raise "Role unchanged" if @role_id == new_role_id
+    raise DomainRefusal, "Role unchanged" if @role_id == new_role_id
 
     apply(PersonDevelopment::Events::PersonRoleChanged.new(data: {
       previous_role_id: @role_id,
@@ -138,7 +138,7 @@ class PersonDevelopment::Aggregate
   # @raise [RuntimeError] if not yet assigned, or if level is unchanged
   def change_level(new_level_id, reason: "hris_sync", changed_by: nil)
     ensure_assigned!
-    raise "Level unchanged" if @level_id == new_level_id
+    raise DomainRefusal, "Level unchanged" if @level_id == new_level_id
 
     apply(PersonDevelopment::Events::PersonLevelChanged.new(data: {
       previous_level_id: @level_id,
@@ -169,7 +169,7 @@ class PersonDevelopment::Aggregate
   def unassign_from_framework(reason: "manual", unassigned_by: nil)
     ensure_assigned!
     unless @current_cycle_id.nil?
-      raise "Cannot unassign while enrolled in a cycle; leave the cycle first"
+      raise DomainRefusal, "Cannot unassign while enrolled in a cycle; leave the cycle first"
     end
 
     apply(PersonDevelopment::Events::PersonUnassignedFromFramework.new(data: {
@@ -468,9 +468,9 @@ class PersonDevelopment::Aggregate
   #   guard is defense-in-depth rather than the primary gate)
   def migrate_framework_version(framework_id, old_version, new_version, mappings)
     ensure_assigned!
-    raise "Framework_id #{framework_id} does not match assignment" unless @framework_id == framework_id
+    raise InvariantBroken, "Framework_id #{framework_id} does not match assignment" unless @framework_id == framework_id
     return if @last_migrated_to_version && @last_migrated_to_version >= new_version
-    raise "Cannot migrate a completed assessment cycle" if home_alignment_completed?
+    raise DomainRefusal, "Cannot migrate a completed assessment cycle" if home_alignment_completed?
 
     apply(PersonDevelopment::Events::FrameworkVersionMigrated.new(data: {
       framework_id: framework_id,
@@ -487,7 +487,7 @@ class PersonDevelopment::Aggregate
   # @raise [RuntimeError] if not assigned or already in a cycle
   def join_cycle(cycle_id, framework_version)
     ensure_assigned!
-    raise "Already in a cycle" unless @current_cycle_id.nil?
+    raise DomainRefusal, "Already in a cycle" unless @current_cycle_id.nil?
 
     apply(PersonDevelopment::Events::JoinedAssessmentCycle.new(data: {
       cycle_id: cycle_id,
@@ -509,7 +509,7 @@ class PersonDevelopment::Aggregate
     # Internal backstop only — AssessmentCycles::Aggregate#unenroll already
     # rejects the reserved reason at the user-facing boundary, so this can
     # only fire for a stale in-code caller still wiring closure to leave.
-    raise "Use conclude_cycle for cycle closure" if reason.to_s == "cycle_closed"
+    raise InvariantBroken, "Use conclude_cycle for cycle closure" if reason.to_s == "cycle_closed"
     ensure_in_cycle!(cycle_id)
 
     apply(PersonDevelopment::Events::LeftAssessmentCycle.new(data: {
@@ -548,7 +548,7 @@ class PersonDevelopment::Aggregate
                 source: "human", seeded_from_cycle_id: nil, via_role_id: nil)
     ensure_in_cycle!(cycle_id)
     ensure_individual_ratings_unfrozen!(capability_stable_id, level_ordinal)
-    raise "Invalid frequency: #{frequency}" unless FREQUENCIES.include?(frequency)
+    raise DomainRefusal, "Invalid frequency: #{frequency}" unless FREQUENCIES.include?(frequency)
 
     apply(PersonDevelopment::Events::SelfRated.new(data: {
       capability_stable_id: capability_stable_id,
@@ -575,8 +575,8 @@ class PersonDevelopment::Aggregate
                          via_role_id: nil)
     ensure_in_cycle!(cycle_id)
     ensure_individual_ratings_unfrozen!(capability_stable_id, level_ordinal)
-    raise "Invalid frequency: #{frequency}" unless FREQUENCIES.include?(frequency)
-    raise "No self-rating exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
+    raise DomainRefusal, "Invalid frequency: #{frequency}" unless FREQUENCIES.include?(frequency)
+    raise DomainRefusal, "No self-rating exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
       @self_ratings.key?([ capability_stable_id, level_ordinal ])
 
     apply(PersonDevelopment::Events::SelfRatingRevised.new(data: {
@@ -599,7 +599,7 @@ class PersonDevelopment::Aggregate
   def clear_self_rating(capability_stable_id, level_ordinal:, cycle_id:)
     ensure_in_cycle!(cycle_id)
     ensure_individual_ratings_unfrozen!(capability_stable_id, level_ordinal)
-    raise "No self-rating exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
+    raise DomainRefusal, "No self-rating exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
       @self_ratings.key?([ capability_stable_id, level_ordinal ])
 
     apply(PersonDevelopment::Events::SelfRatingCleared.new(data: {
@@ -626,7 +626,7 @@ class PersonDevelopment::Aggregate
     ensure_in_cycle!(cycle_id)
     ensure_individual_ratings_unfrozen!(capability_stable_id, level_ordinal)
     ensure_manager_authority!(rated_by_id, source)
-    raise "Invalid frequency: #{frequency}" unless FREQUENCIES.include?(frequency)
+    raise DomainRefusal, "Invalid frequency: #{frequency}" unless FREQUENCIES.include?(frequency)
 
     apply(PersonDevelopment::Events::ManagerRated.new(data: {
       capability_stable_id: capability_stable_id,
@@ -657,8 +657,8 @@ class PersonDevelopment::Aggregate
     ensure_in_cycle!(cycle_id)
     ensure_individual_ratings_unfrozen!(capability_stable_id, level_ordinal)
     ensure_manager_authority!(rated_by_id, "human")
-    raise "Invalid frequency: #{frequency}" unless FREQUENCIES.include?(frequency)
-    raise "No manager rating exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
+    raise DomainRefusal, "Invalid frequency: #{frequency}" unless FREQUENCIES.include?(frequency)
+    raise DomainRefusal, "No manager rating exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
       @manager_ratings.key?([ capability_stable_id, level_ordinal ])
 
     apply(PersonDevelopment::Events::ManagerRatingRevised.new(data: {
@@ -685,7 +685,7 @@ class PersonDevelopment::Aggregate
     ensure_in_cycle!(cycle_id)
     ensure_individual_ratings_unfrozen!(capability_stable_id, level_ordinal)
     ensure_manager_authority!(rated_by_id, "human")
-    raise "No manager rating exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
+    raise DomainRefusal, "No manager rating exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
       @manager_ratings.key?([ capability_stable_id, level_ordinal ])
 
     apply(PersonDevelopment::Events::ManagerRatingCleared.new(data: {
@@ -729,7 +729,7 @@ class PersonDevelopment::Aggregate
   def start_alignment(cycle_id, started_by_id:, role_id: nil, cell_keys: nil, level_ordinal: nil)
     ensure_in_cycle!(cycle_id)
     role_id ||= @home_role_id
-    raise "Alignment already started for this cycle" if @alignments.key?(role_id)
+    raise DomainRefusal, "Alignment already started for this cycle" if @alignments.key?(role_id)
 
     cells = cell_keys&.map { |stable_id, ordinal| [ stable_id, ordinal ] }
     apply(PersonDevelopment::Events::AlignmentStarted.new(data: {
@@ -796,7 +796,7 @@ class PersonDevelopment::Aggregate
                        aligned_by_id: nil, role_id: nil)
     ensure_in_cycle!(cycle_id)
     ensure_alignable!([ capability_stable_id, level_ordinal ], role_id: role_id)
-    raise "Invalid frequency: #{aligned_frequency}" unless FREQUENCIES.include?(aligned_frequency)
+    raise DomainRefusal, "Invalid frequency: #{aligned_frequency}" unless FREQUENCIES.include?(aligned_frequency)
 
     apply(PersonDevelopment::Events::AssessmentAligned.new(data: {
       capability_stable_id: capability_stable_id,
@@ -826,7 +826,7 @@ class PersonDevelopment::Aggregate
   def clear_alignment_rating(capability_stable_id, level_ordinal:, cycle_id:, cleared_by_id: nil)
     ensure_in_cycle!(cycle_id)
     ensure_alignable!([ capability_stable_id, level_ordinal ])
-    raise "No alignment exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
+    raise DomainRefusal, "No alignment exists for capability #{capability_stable_id} at level #{level_ordinal}" unless
       @aligned_ratings.key?([ capability_stable_id, level_ordinal ])
 
     apply(PersonDevelopment::Events::AlignmentCleared.new(data: {
@@ -902,12 +902,12 @@ class PersonDevelopment::Aggregate
     ensure_in_cycle!(cycle_id)
     role_id ||= @home_role_id
     alignment = @alignments[role_id]
-    raise "Alignment has not been started for this cycle" unless alignment
-    raise "Alignment already completed for this cycle" if alignment[:completed]
+    raise DomainRefusal, "Alignment has not been started for this cycle" unless alignment
+    raise DomainRefusal, "Alignment already completed for this cycle" if alignment[:completed]
 
     missing = Array(required_cell_keys).reject { |key| @aligned_ratings.key?(key) }
     if missing.any?
-      raise "#{missing.size} current-level #{missing.size == 1 ? 'cell lacks' : 'cells lack'} " \
+      raise DomainRefusal, "#{missing.size} current-level #{missing.size == 1 ? 'cell lacks' : 'cells lack'} " \
             "an agreed rating"
     end
 
@@ -940,8 +940,8 @@ class PersonDevelopment::Aggregate
     ensure_in_cycle!(cycle_id)
     role_id ||= @home_role_id
     alignment = @alignments[role_id]
-    raise "Alignment has not been started for this cycle" unless alignment
-    raise "Alignment is not completed for this cycle" unless alignment[:completed]
+    raise DomainRefusal, "Alignment has not been started for this cycle" unless alignment
+    raise DomainRefusal, "Alignment is not completed for this cycle" unless alignment[:completed]
 
     apply(PersonDevelopment::Events::AlignmentReopened.new(data: {
       cycle_id: cycle_id,
@@ -1208,14 +1208,14 @@ class PersonDevelopment::Aggregate
   end
 
   # Soft-deletes an evidence item. Original record stays in history;
-  # the read model flips `link_status` to "withdrawn".
+  # the read model flips `link_status` to "withdrawn". It needs no assignment:
+  # feedback about someone who has left the framework must stay withdrawable.
   #
   # @param evidence_id [String] UUID of the evidence
   # @param withdrawn_by_id [String] UUID of the Person withdrawing
   # @param reason [String, nil] optional explanation
-  # @raise [CommandError] if not assigned, evidence not found, or already withdrawn
+  # @raise [CommandError] if evidence not found, or already withdrawn
   def withdraw_evidence(evidence_id, withdrawn_by_id:, reason: nil)
-    ensure_assigned!
     state = @evidence[evidence_id]
     raise CommandError, "No evidence with id #{evidence_id}" unless state
     raise CommandError, "Evidence already withdrawn" if state[:status] == "withdrawn"
@@ -1587,7 +1587,7 @@ class PersonDevelopment::Aggregate
   end
 
   def ensure_assigned!
-    raise "Person not yet assigned to a framework" unless @assigned
+    raise DomainRefusal, "Person not yet assigned to a framework" unless @assigned
   end
 
   # Shared state reset for the two cycle-exit events — one place to extend
@@ -1626,8 +1626,8 @@ class PersonDevelopment::Aggregate
 
   def ensure_in_cycle!(expected_cycle_id)
     ensure_assigned!
-    raise "Not currently in an assessment cycle" if @current_cycle_id.nil?
-    raise "Cycle ID does not match current cycle" unless @current_cycle_id == expected_cycle_id
+    raise DomainRefusal, "Not currently in an assessment cycle" if @current_cycle_id.nil?
+    raise InvariantBroken, "Cycle ID does not match current cycle" unless @current_cycle_id == expected_cycle_id
   end
 
   # A self or manager rating is frozen once any alignment started this cycle
@@ -1635,7 +1635,7 @@ class PersonDevelopment::Aggregate
   # under one role while another role's conversation is about it.
   def ensure_individual_ratings_unfrozen!(capability_stable_id, level_ordinal)
     key = [ capability_stable_id, level_ordinal ]
-    raise "Self and manager ratings are frozen during alignment" if
+    raise DomainRefusal, "Self and manager ratings are frozen during alignment" if
       @alignments.each_value.any? { |alignment| covers?(alignment, key) }
   end
 
@@ -1643,16 +1643,16 @@ class PersonDevelopment::Aggregate
   # the cell is in progress — and never over one a completed alignment
   # already agreed, which is that conversation's record.
   def ensure_alignable!(key, role_id: nil)
-    raise "Alignment has not been started for this cycle" if @alignments.empty?
+    raise DomainRefusal, "Alignment has not been started for this cycle" if @alignments.empty?
 
     covering = @alignments.values.select { |alignment| covers?(alignment, key) }
     named = @alignments[role_id] if role_id
     covering << named if named && !named[:completed] && !covering.include?(named)
-    raise "Alignment has not been started against a role that reads this cell" if covering.empty?
+    raise DomainRefusal, "Alignment has not been started against a role that reads this cell" if covering.empty?
 
     completed, in_progress = covering.partition { |alignment| alignment[:completed] }
-    raise "Alignment has been completed for this cycle" if in_progress.empty?
-    raise "Alignment has been completed for this cycle" if completed.any? && @aligned_ratings.key?(key)
+    raise DomainRefusal, "Alignment has been completed for this cycle" if in_progress.empty?
+    raise DomainRefusal, "Alignment has been completed for this cycle" if completed.any? && @aligned_ratings.key?(key)
   end
 
   # @return [Boolean]
@@ -1805,15 +1805,9 @@ class PersonDevelopment::Aggregate
           [ cap == from ? to : cap, ordinal ]
         }.to_set
       end
-      # A role's frozen cells follow the survivor too, or a mid-alignment
-      # publish would thaw the evolved capability's cells.
-      @alignments.each_value do |alignment|
-        next if alignment[:cells] == :all
-
-        alignment[:cells] = alignment[:cells].to_set { |cap, ordinal| [ cap == from ? to : cap, ordinal ] }
-      end
       rekey_suggestions(from, to) unless from == to
       rekey_ratings(from, to) unless from == to || @ratings_frozen
+      rekey_alignment_cells(from, to) unless from == to
     end
   end
 
@@ -1829,6 +1823,20 @@ class PersonDevelopment::Aggregate
       @rated_cells << target
       [ @self_ratings, @manager_ratings, @aligned_ratings ].each do |ratings|
         ratings[target] = ratings.delete(cell) if ratings.key?(cell)
+      end
+    end
+  end
+
+  # A role's cells follow the survivor, or a mid-alignment publish would thaw
+  # the evolved capability's cells. A cell whose rating stayed under the
+  # retiring id, merged or frozen, stays covered as well.
+  def rekey_alignment_cells(from, to)
+    @alignments.each_value do |alignment|
+      next if alignment[:cells] == :all
+
+      alignment[:cells] = alignment[:cells].each_with_object(Set.new) do |(cap, ordinal), cells|
+        cells << [ cap, ordinal ] unless cap == from && !@rated_cells.include?([ cap, ordinal ])
+        cells << [ to, ordinal ] if cap == from
       end
     end
   end

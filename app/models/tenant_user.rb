@@ -58,7 +58,11 @@ class TenantUser < ApplicationRecord
 
   NO_ONE_HERE = "This account belongs to someone who is no longer here, so it can't be changed."
   NO_PERSON_YET = "This account has no person here yet, so it can't hold framework roles. " \
-                  "It links to its person once their email matches the one it signs in with."
+                  "It gets one when it signs in, unless another account already holds the person with its email."
+  LEFT_ADDRESS = "The person whose email this account signs in with has left, so it can't sign in here. " \
+                 "Link it to someone here to let it back in."
+  NO_PERSON_TIED = "This account has no person here yet, so it can't hold framework roles. " \
+                   "It links to the person it stood for once their email matches the one it signs in with."
 
   TIED_TO_UNADMITTED = <<~SQL.squish.freeze
     tenant_users.person_id IS NULL AND tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
@@ -157,18 +161,31 @@ class TenantUser < ApplicationRecord
   #
   # @return [String]
   def no_person_reason
-    reload.refused_for_tie? ? NO_ONE_HERE : NO_PERSON_YET
+    return NO_ONE_HERE if reload.refused_for_tie?
+    return LEFT_ADDRESS if left_address?
+
+    tied_person_id ? NO_PERSON_TIED : NO_PERSON_YET
   end
 
   # Why an account has no person, for the admin looking at it: :ended when
   # its tie names someone forgotten or gone, :refused when it names someone
-  # who has left, and :waiting when it waits for its person's address.
+  # who has left, :left_address when its login's address names someone who
+  # has left, :tied when it waits for the person it stood for to carry its
+  # address, and :waiting otherwise.
   #
-  # @return [Symbol] :ended, :refused or :waiting
+  # @return [Symbol] :ended, :refused, :left_address, :tied or :waiting
   def no_person_state
     return :ended if TenantUser.unscoped.where(id:).where(Arel.sql(TIED_FOR_GOOD)).exists?
+    return :refused if refused_for_tie?
 
-    refused_for_tie? ? :refused : :waiting
+    return :left_address if left_address?
+
+    tied_person_id ? :tied : :waiting
+  end
+
+  # @return [Boolean] whether the login's address names someone who has left
+  def left_address?
+    TenantUser.unscoped.where(id:).where(Arel.sql(LEAVER_ADDRESS)).exists?
   end
 
   # @return [Boolean]
@@ -182,13 +199,16 @@ class TenantUser < ApplicationRecord
   # @param person [Person]
   # @param match [Symbol, String] one of {AccountGrants::Aggregate::MATCHES}
   # @param linked_by_id [String, nil] person_id of the actor
+  # @param linked_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
+  # @param acting_account_id [String, nil] the membership that actor acted through, when they had one
   # @return [Person]
   # @raise [AccountGrants::Aggregate::LinkTaken] when the account or the person is linked elsewhere
   # @raise [AccountGrants::Aggregate::PersonForgotten] when the person was forgotten
   # @raise [AccountGrants::Aggregate::PersonLeft] when the person has left
   # @raise [AccountGrants::Aggregate::AccountGone] when this account has ended, or another login now holds it
-  def link_to!(person, match:, linked_by_id: nil)
-    AccountGrants::CommandHandler.new.link_account(self, person, match:, linked_by_id:)
+  def link_to!(person, match:, linked_by_id: nil, linked_by_user_id: nil, as_platform_admin: false, acting_account_id: nil)
+    AccountGrants::CommandHandler.new.link_account(self, person, match:, linked_by_id:, linked_by_user_id:, as_platform_admin:, acting_account_id:)
     self.person = person
     clear_attribute_changes(%i[person_id])
     person

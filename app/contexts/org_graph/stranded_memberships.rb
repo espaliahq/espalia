@@ -4,6 +4,9 @@
 # {OrgGraph::SyncHandlers::RetiredUnitMemberships} closes those a retirement
 # finds: a move to the retirement's successor when there is exactly one and
 # it is still live, otherwise an end, on the day that handler would choose.
+# A membership whose provider can't place people in the successor ends, and
+# Espalia places the person there, as the handler's move does
+# ([#1246](https://github.com/espaliahq/espalia/issues/1246)).
 # Every change goes through the command handler, so the person's stream, the
 # history and the projections agree.
 #
@@ -75,17 +78,22 @@ class OrgGraph::StrandedMemberships
                 **data.slice(:plan_id, :plan_change_id) }
     successor_id = live_successor_id(data)
     if successor_id && moved?(commands, person_id, unit_id, successor_id, moved_by_id: data[:retired_by_id], **options)
-      # The person's stream ends, rather than moves, a leaver's membership or
-      # one whose successor already holds them.
-      person.left? || person.membership_provider(successor_id) ? :ended : :moved
+      # A move can end the membership and place nobody: a leaver's, one whose
+      # successor already holds them, or one Espalia couldn't place there.
+      placed?(person, person_id, successor_id) ? :moved : :ended
     else
       commands.end_membership(person_id, unit_id, provider: person.membership_provider(unit_id), ended_by_id: data[:retired_by_id], **options)
       :ended
     end
   end
 
-  # A successor another provider supplies refuses the move. The membership
-  # then ends, as it would in a retirement with no successor.
+  def placed?(before, person_id, successor_id)
+    !before.membership_provider(successor_id) && repository.load_person(person_id).membership_provider(successor_id)
+  end
+
+  # A successor another provider supplies refuses the move of a membership
+  # Espalia holds. The membership then ends, as it would in a retirement with
+  # no successor.
   def moved?(commands, person_id, unit_id, successor_id, **options)
     ActiveRecord::Base.transaction(requires_new: true) { commands.move_membership(person_id, unit_id, successor_id, **options) }
     true

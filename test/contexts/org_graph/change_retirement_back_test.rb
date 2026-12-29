@@ -825,6 +825,21 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_empty as_tenant { OrgMembership.where(unit_id: @checkout, person_id: @ada.id) }
     end
 
+    should "name the HRIS that supplies a retirement, not the member it took out who has left since (#784)" do
+      lab = SecureRandom.uuid_v7
+      as_tenant do
+        @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department")
+        @system.create_unit(lab, "Lab", level_id: @department, provider: "hibob", external_ref: "dept-9", effective_on: @start)
+        @ada.update_columns(external_id: "ada-7", hris_source: "hibob")
+        @people.set_membership(@ada.id, lab, provider: "hibob", effective_on: (@start + 1).iso8601, allocation: 0.5)
+        @system.retire_unit(lab, provider: "hibob", effective_on: @retired_on)
+      end
+      cause_id = latest_cause(lab)
+      mark_left(@ada, on: @retired_on + 1)
+
+      assert_change_back_refused(cause_id, "#{HrisConfig.provider_label('hibob')} supplies a former member's membership; change it there")
+    end
+
     should "refuse a retirement whose member was away since, even when a sync later dates a leaving before it" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)
@@ -1373,6 +1388,19 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(cause_id, "Checkout's structure can't be matched to its retirement, so the retirement can't be changed back")
     end
 
+    should "name the HRIS that supplies a retirement written before retirements named their structure (#784)" do
+      lab = SecureRandom.uuid_v7
+      as_tenant do
+        @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department")
+        @system.create_unit(lab, "Lab", level_id: @department, provider: "hibob", external_ref: "dept-9", effective_on: @start)
+      end
+      declare_group(lab)
+      sync = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: SecureRandom.uuid_v7)
+      unlinked { as_tenant { sync.retire_unit(lab, provider: "hibob", effective_on: @retired_on) } }
+
+      assert_change_back_refused(latest_cause(lab), "#{HrisConfig.provider_label('hibob')} supplies this; change it there")
+    end
+
     should "refuse a retirement written before retirements named their structure, when its request withdrew the structure on the same date" do
       declare_group(@checkout)
       cause_id = SecureRandom.uuid_v7
@@ -1590,7 +1618,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_change_back_refused(child_cause, "#{HrisConfig.provider_label('hibob')} retired Engineering, so it can't come back")
     end
 
-    should "refuse a member an HRIS supplies, naming them" do
+    should "refuse a member an HRIS supplies, naming them while they are still employed (#784)" do
       as_tenant { @admin.set_level_provider(@department, "hibob", effective_on: @start, field: "department") }
       engineering = SecureRandom.uuid_v7
       as_tenant do
@@ -1658,7 +1686,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @admin.rename_unit(platform, "Hub", effective_on: @retired_on + 1)
       end
 
-      assert_change_back_refused("plan-apply", "A later change has replaced this one; change that back first")
+      assert_change_back_refused("plan-apply", "Renaming Hub on #{@retired_on + 1} replaced this since, so it can't be changed back")
       assert_equal "Hub", as_tenant { OrgUnit.find(platform).name }
       assert as_tenant { OrgUnit.find(@checkout).retired_on }
     end
@@ -2376,8 +2404,56 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
         @admin.withdraw_structure(@payments, conversion: { crew => @squad }, effective_on: @retired_on + 1)
       end
 
-      assert_refused_whole "plan-apply", "Payments's structure was withdrawn on #{@retired_on + 1}, so date the change then or later"
+      assert_refused_whole "plan-apply", "Payments's structure was withdrawn since, so the retirement can't be changed back; change that back first"
       assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+    end
+
+    should "name the later change, not a date, when the parent's structure stood withdrawn after the retirement (#784)" do
+      crew = SecureRandom.uuid_v7
+      as_tenant do
+        @admin.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @start)
+      end
+      retirement = retirement_cause(@checkout)
+      as_tenant do
+        @admin.withdraw_structure(@payments, conversion: { crew => @squad }, effective_on: @retired_on + 1)
+        @admin.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @today)
+      end
+
+      assert_refused_whole retirement, "Payments's structure changed since, so the retirement can't be changed back; change that back first"
+      assert as_tenant { OrgGraph::Repository.new.load_structure }.unit(@checkout).retired
+    end
+
+    should "name the later change when the structure that stood withdrawn belongs to a unit named in lower case (#784)" do
+      crew = SecureRandom.uuid_v7
+      as_tenant do
+        @admin.rename_unit(@payments, "payments", effective_on: @start)
+        @admin.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @start)
+      end
+      retirement = retirement_cause(@checkout)
+      as_tenant do
+        @admin.withdraw_structure(@payments, conversion: { crew => @squad }, effective_on: @retired_on + 1)
+        @admin.declare_structure(@payments, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                             conversion: { @squad => crew }, effective_on: @today)
+      end
+
+      assert_refused_whole retirement, "payments's structure changed since, so the retirement can't be changed back; change that back first"
+    end
+
+    should "name the later change when the structure that stood withdrawn is two units above the retired one (#784)" do
+      crew, cell = Array.new(2) { SecureRandom.uuid_v7 }
+      levels = [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true }, { level_id: cell, name: "Cell", parent_level_ids: [ crew ], top: false } ]
+      as_tenant { @admin.declare_structure(@payments, levels:, conversion: { @squad => crew }, effective_on: @start) }
+      till = create_unit("Till", cell, parent_id: @checkout)
+      retirement = retirement_cause(till)
+      as_tenant do
+        @admin.withdraw_structure(@payments, conversion: { crew => @squad, cell => @pod }, effective_on: @retired_on + 1)
+        @admin.declare_structure(@payments, levels:, conversion: { @squad => crew, @pod => cell }, effective_on: @today)
+      end
+
+      assert_refused_whole retirement, "Payments's structure changed since, so the retirement can't be changed back; change that back first"
     end
 
     should "change back a retirement whose request then withdrew the structure above it" do
@@ -2422,6 +2498,30 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       structure = as_tenant { OrgGraph::Repository.new.load_structure }
       assert structure.unit(platform).retired
       assert_equal [ hub, crew ], [ structure.unit(@checkout).parent_id, structure.unit(bench).level_id ]
+    end
+
+    should "give the request's own reason, not blame a structure declared since beneath the one it changed (#784)" do
+      hub_level, crew, pod = Array.new(3) { SecureRandom.uuid_v7 }
+      as_tenant do
+        @system.add_level(hub_level, "Hub", effective_on: @start)
+        @system.set_kind_parents(@squad, parent_ids: [ @tribe, hub_level ], top: false, effective_on: @start)
+      end
+      hub = create_unit("Hub", hub_level)
+      platform = create_unit("Platform", @tribe)
+      lab = create_unit("Lab", @tribe)
+      bench = create_unit("Bench", @squad, parent_id: lab)
+      as_tenant do
+        planned = OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply")
+        planned.declare_structure(lab, levels: [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true } ],
+                                       conversion: { @squad => crew }, effective_on: @retired_on)
+        planned.move_unit(@checkout, hub, effective_on: @retired_on)
+        planned.retire_unit(platform, effective_on: @retired_on)
+        @system.set_kind_parents(@squad, parent_ids: [ hub_level ], top: false, effective_on: @today)
+        @admin.declare_structure(bench, levels: [ { level_id: pod, name: "Pod", parent_level_ids: [], top: true } ],
+                                        conversion: {}, effective_on: @today)
+      end
+
+      assert_refused_whole "plan-apply", "Squad can't sit under Tribe"
     end
 
     should "give a moved unit's own reason when the structure it moved into changed in the same request" do

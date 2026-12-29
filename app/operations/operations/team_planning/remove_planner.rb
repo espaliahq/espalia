@@ -21,7 +21,7 @@ class Operations::TeamPlanning::RemovePlanner < Operations::Base
   # @raise [ParameterError] for a person with no account, or only admin ones without the right
   def perform
     ensure_removable!(:team_planner, "an admin may always create plans")
-    grant_handler.remove_from_person(:team_planner, params[:person_id].to_s.downcase, removed_by_id: context.person&.id)
+    grant_handler.remove_from_person(:team_planner, params[:person_id].to_s.downcase, **acted_by(:removed))
     planners_payload
   end
 end

@@ -38,7 +38,7 @@ module EvidenceDiffSubmit
       else               diff_new(params_hash)
       end
     end
-  rescue RubyEventStore::WrongExpectedEventVersion, ActiveRecord::Deadlocked
+  rescue RubyEventStore::WrongExpectedEventVersion, Operations::Base::ConflictError, ActiveRecord::Deadlocked
     raise Operations::Base::ParameterError, VERSION_CONFLICT
   end
 
@@ -124,7 +124,7 @@ module EvidenceDiffSubmit
     new_cells = desired - current_cells
     new_cells.each { |cell| valence_for!(valences, cell) }
     if p[:suggestion_ids].present? || p[:staged_suggestion_ids].present?
-      PersonDevelopment::SuggestionWrites.lock_ahead(item.person_id, [ item.id ])
+      PersonDevelopment::SuggestionWrites.lock_ahead(item.person_id, [ item.id ], writer: pundit_user.person&.id)
     end
     kept_suggestions = staged_suggestions(item, p[:suggestion_ids])
     ensure_staged_cells_exist!(item, kept_suggestions)

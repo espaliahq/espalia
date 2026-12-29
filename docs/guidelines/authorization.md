@@ -317,8 +317,21 @@ An admin who makes someone an Org Graph editor or a planner writes an event to
 the tenant's `TenantAccountGrants` stream (`tenant-{id}/TenantAccountGrants`):
 `OrgGraphEditorAdded`, `OrgGraphEditorRemoved`, `PlannerAdded` or
 `PlannerRemoved`. Each names the account, its person, the date it took effect
-and who gave or took back the grant. Holders are keyed by account, so a person
-who comes back with a new account starts without the old one's grants.
+and who gave or took back the grant: their person, or, for someone with no
+person here such as a platform admin, their login in `added_by_user_id` or
+`removed_by_user_id`, with the membership they acted through in
+`acting_account_id`, or `as_platform_admin: true` when they had none. Readers
+name them from that membership, so a login that comes back after it was
+forgotten isn't taken for its new holder. Role and link events do the same. The editor and
+planner lists, and the Org Graph's activity feed, name such a granter as the leaving confirmations name a
+confirmer: "A platform admin" from that flag, "An admin" for a member with no
+person, or a former member once forgotten. A leaving or return marked in
+Espalia records its marker the same way, in `marked_by_id` or
+`marked_by_user_id`. The feed names a member with no person who marked one
+"An admin or editor", since either may, and so names a marking stored before
+the membership was recorded with it. Holders are
+keyed by account, so a person who comes back with a new account starts
+without the old one's grants.
 The stream used to be `AccountGrants`. Its events are linked into the new
 stream under the lock, and nothing is linked back.
 

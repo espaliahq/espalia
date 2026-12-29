@@ -1703,6 +1703,16 @@ class PersonDevelopment::AggregateTest < ActiveSupport::TestCase
       end
       assert_match /already withdrawn/, err.message
     end
+
+    should "withdraw after the person left the framework" do
+      @aggregate.unassign_from_framework(reason: "left_company")
+
+      @aggregate.withdraw_evidence(@evidence_id, withdrawn_by_id: @author_id, reason: "Wrong person")
+
+      event = @aggregate.unpublished_events.to_a.last
+      assert_kind_of PersonDevelopment::Events::EvidenceWithdrawn, event
+      assert_equal "Wrong person", event.data[:reason]
+    end
   end
 
   context "#update_evidence" do

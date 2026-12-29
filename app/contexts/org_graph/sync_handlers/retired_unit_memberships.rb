@@ -9,7 +9,10 @@
 #   the "in no team" tray; the handler never guesses a successor.
 # - A retirement through a succession with one successor (a merge or a
 #   replacement) moves each membership to it, so nobody is ended and added
-#   again. A member who has left is ended instead.
+#   again. A member who has left is ended instead. A membership whose provider
+#   can't place people in the successor ends, and Espalia places the person
+#   there from the succession date
+#   ([#1246](https://github.com/espaliahq/espalia/issues/1246)).
 #
 # RES stamps every event published here with the retirement as its
 # causation_id, so each change carries the retirement as its cause.

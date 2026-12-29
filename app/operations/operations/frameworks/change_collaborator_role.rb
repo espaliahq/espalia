@@ -45,7 +45,6 @@ class Operations::Frameworks::ChangeCollaboratorRole < Operations::Base
 
   # @return [Hash] { framework_id:, person_id:, old_role:, new_role:, scope_type:, scope_id:, changed: }
   def perform
-    validate_roles_differ!
     ensure_currently_held!
     ensure_target_not_held!
 
@@ -69,7 +68,7 @@ class Operations::Frameworks::ChangeCollaboratorRole < Operations::Base
 
   private
 
-  def validate_roles_differ!
+  def check_params!
     return if params[:old_role] != params[:new_role]
 
     raise Operations::Base::ParameterError, "new_role must differ from old_role"

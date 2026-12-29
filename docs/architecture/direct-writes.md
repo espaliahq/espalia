@@ -2,9 +2,7 @@
 
 Every table is written by a projection from events, or it is not. This page lists the writes that are not: who makes them, from where, and whether the table should stay plain state or move to events. It is the catalogue part 2a of [#539](https://github.com/espaliahq/espalia/issues/539) asked for. Part 2b works through the recommendations. Some have landed, among them the planning inputs, `role` ([#540](https://github.com/espaliahq/espalia/issues/540)) and the retention settings; each section says where its table stands.
 
-Of the 74 tables, 47 are read models. The other 27 are below, with the columns on read-model tables that something besides their projection writes.
-
-The rules now live in [`config/write_ownership.yml`](../../config/write_ownership.yml), one entry per table, and CI holds every write to them. This page keeps the reasons at length.
+[`config/write_ownership.yml`](../../config/write_ownership.yml) names the owner of every table, and `test/db/write_ownership_test.rb` fails on a table it leaves out, so it is the count to trust. The tables a projection doesn't own are below, with the columns on read-model tables that something besides their projection writes. CI holds every write to the file's rules; this page keeps the reasons at length.
 
 ## Declaring a table or a writer
 
@@ -130,7 +128,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 | `slack_credentials`, `slack_team_id` | `Tenant#connect_slack!`, `#disconnect_slack!` |
 | `feedback_exchange_*`, `inbound_key_id`, `previous_inbound_key_id` | `Tenant#update_feedback_exchange!`, `#disconnect_feedback_exchange!` |
 | `ai_config`, `ai_credentials`, `settings` | `Tenant#update_ai_model!`, `#remove_ai_api_key!` |
-| `org_graph_config` | `Operations::OrgGraph::UpdateStalenessThreshold`; `TenantSettings::CommandHandler`, which deletes the retired retention keys |
+| `org_graph_config` | `Operations::OrgGraph::UpdateStalenessThreshold`; `TenantSettings::CommandHandler` and the migration `RemoveRetentionKeysFromOrgGraphConfig`, which each delete the retired retention keys |
 | `time_zone` | `SetTimeZone` |
 | `theme`, `custom_theme`, `settings` | `UpdateTheme` |
 | `comparison_config` | `UpdateComparisons` |
@@ -163,7 +161,7 @@ Each section names the writers the run saw and recommends one of two things: **k
 | Table | Writers |
 |---|---|
 | `hris_sync_issues` | `HrisSyncIssue.replace_in_structure`; `HrisSyncIssue.replace_refused_fields`; `Hris::LevelHandover#hand_back!`; `OrgGraph::SyncHandlers::UnwrittenLeavingClear` |
-| `hris_unit_parent_proposals` | `Hris::LevelMirror#reparent`, `#forget_unread_parents`, `#forget_parent_readings`, `#forget_every_parent_reading`; one `destroy!` with no recorded write (*unreached*, line 327) |
+| `hris_unit_parent_proposals` | `Hris::LevelMirror#store_reading`, `#reparent`, `#forget_unread_parents`, `#forget_parent_readings`, `#forget_every_parent_reading` |
 
 **Keep.** Each sync rebuilds them from what the HRIS reports; they are a to-do list, not a record. What an admin does about an issue already goes through Org Graph commands.
 

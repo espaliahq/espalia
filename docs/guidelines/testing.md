@@ -510,9 +510,11 @@ It accepts a Capybara element, a CSS selector, or a field locator. Use it wherev
 - the theming test asserted the *absence* of the old tenant's `<style>` — absent both before the switch landed and if it never landed;
 - a JS-fallback call passed `expect_selector: "body"`, so the landed-check succeeded instantly and the fallback could never arm.
 
-All three pass when the click is silently dropped, so they only fail when something *else* drifts — which is exactly what "flaky" looks like from the outside. The fix is the same each time: pick a signal that only exists on the far side of the click (a flash, a destination-only element, a row that changed shape), and prove it bites by neutering the click and watching the assertion fail.
+All three pass when the click is silently dropped, so they only fail when something *else* drifts — which is exactly what "flaky" looks like from the outside. The fix is the same each time: pick a signal that only exists on the far side of the click (a destination-only element, a row that changed shape), and prove it bites by neutering the click and watching the assertion fail.
 
 This applies doubly to the `expect_text:` / `expect_selector:` you hand a JS-fallback helper — a signal already on the page disarms the very fallback you added.
+
+**A toast is not a click's success signal: wait on what stays.** A flash toast removes itself after 5 seconds. On a slow runner the helper's check can come after it has gone, so the helper calls a click that landed dropped, its fallback finds nothing to click, and the test fails. Wait on the state the click leaves behind, and check the notice's wording in a controller test ([#739](https://github.com/espaliahq/espalia/issues/739), [#780](https://github.com/espaliahq/espalia/issues/780)).
 
 **The helpers now enforce this.** `assert_signal_is_a_transition!` runs before every guarded click and raises if `expect_text` / `expect_selector` is already true (or `expect_no_text` already absent), so a disarmed fallback fails loudly at authoring time instead of silently passing until CI. Arming it against the existing suite found thirteen such calls. If a click genuinely produces no visible transition, don't fake a signal — use a plain click and say in a comment why it's safe (usually: the next guarded step depends on it).
 
@@ -812,6 +814,17 @@ read 375 against 360 on CI, a scrollbar its own failure screenshot no longer
 showed. The helper polls until two reads in a row fit, so lasting overflow and
 a layout that keeps flipping both still fail.
 
+## A Stuck System Test Ends the Run by Name — `StallWatchdog`
+
+**A system test still running after 20 minutes ends the run with exit 1.** First it prints `[stall watchdog] <Class>#<test> still running after 1200.0s; ending the run` and the backtrace of every thread in the process, Puma's and Capybara's included, to stderr. Read those to see which thread waits on what ([#827](https://github.com/espaliahq/espalia/issues/827)).
+
+- It watches from `before_setup` until the test's teardown ends, so a hang in setup, teardown or Capybara's reset counts too.
+- It never raises into the stuck test. A raise there can land in teardown and skip the fixture rollback, or leave the browser's connection mid-response, which is worse than the hang.
+- A parallel worker sends TERM to the run's other workers and then its parent before it exits. Without that, the parent would wait for it for good, and the other workers would run on after the run had ended, holding the test database and their browsers. That run ends with no summary: the watchdog's report is what names the test.
+- CI's whole system job takes about four minutes. A failing test can take about 10 on the suite's own browser timeouts, so the limit sits above that and only a test that will not end reaches it. Don't lower the default to catch a slow test.
+- It counts only time the machine is awake, so a laptop that sleeps mid-run doesn't end it.
+- Set `SYSTEM_TEST_STALL_SECONDS` to change the limit for one run, e.g. a lower one while you hunt a stall. Set it to `0` to turn the watchdog off, as you must before you sit at a `debugger` breakpoint for long.
+
 ## A Test That Fails Only in the Full Run May Only Pass When Fast
 
 **Suspect a test that asserts and moves on before the page has settled.** The
@@ -830,6 +843,17 @@ controller, and the test had been hiding it.
   `before_teardown`: a `teardown` block runs after Capybara has reset the page.
 - **Then assert the settled state.** `assert_pane_settles "open"` waits until
   the pane is open, shown and has no fade class left.
+
+## `with_routing` Puts Back the Routes, Not Devise's Mappings
+
+**A `devise_for` drawn inside `with_routing` replaces `Devise.mappings` for the whole process.**
+Rails restores the routes when the block ends; Devise's mapping is its own global, and it kept
+Devise's default controllers. A failed Google sign-in later in the same worker then reached
+Devise's own callbacks controller, which isn't in `ApplicationController::TENANTLESS`, and was
+sent home instead of to sign-in
+([#1264](https://github.com/espaliahq/espalia/issues/1264)). `WithRoutingKeepsDevise`
+(`test/support/with_routing_keeps_devise.rb`) now saves and restores the mappings around every
+`with_routing` in an integration or controller test.
 
 ## Stimulus-Driven UI in System Tests (NON-NEGOTIABLE)
 

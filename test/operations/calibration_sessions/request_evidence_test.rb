@@ -7,6 +7,8 @@ require "test_helper"
 # notification) and records provenance on the session stream so the
 # follow-through page can track it.
 class Operations::CalibrationSessions::RequestEvidenceTest < ActiveSupport::TestCase
+  include ActiveJob::TestHelper
+
   setup do
     @tenant = create(:tenant)
     ActsAsTenant.current_tenant = @tenant
@@ -178,10 +180,9 @@ class Operations::CalibrationSessions::RequestEvidenceTest < ActiveSupport::Test
   end
 
   context "the two-stream race" do
-    should "cancel the committed request when the provenance write loses" do
+    should "store neither the request nor a notification when the provenance write loses" do
       # The only surviving race: the session closes between the pre-check
-      # and the serialized session-stream write. An error that leaves the
-      # request pending would lie — the requestee was already notified.
+      # and the serialized session-stream write.
       handler = AssessmentCycles::CalibrationCommandHandler.new
       Rails.configuration.event_store.with_metadata(tenant_id: @tenant.id) do
         handler.close_session(@session_id, closed_by_id: @dept_head.id)
@@ -190,10 +191,13 @@ class Operations::CalibrationSessions::RequestEvidenceTest < ActiveSupport::Test
       # pre-check still sees "started".
       CalibrationSession.find(@session_id).update!(status: "started")
 
+      jobs = enqueued_jobs.size
       error = assert_raises(Operations::Base::ParameterError) { request! }
       assert error.message.present?
-      assert_equal [ "cancelled" ], EvidenceRequest.pluck(:status),
-                   "the orphaned ask must be compensated, not left pending"
+      assert_equal 0, EvidenceRequest.count, "the ask must not outlive the refusal"
+      assert_equal jobs, enqueued_jobs.size, "nor notify its requestee"
+      stream = EventStreamNaming.person_development_stream(@report.id, @framework_id, tenant: @tenant)
+      refute(Rails.configuration.event_store.read.stream(stream).of_type(PersonDevelopment::Events::EvidenceRequested).to_a.any?, "nor leave the request on its stream")
     end
   end
 

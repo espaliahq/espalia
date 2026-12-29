@@ -47,9 +47,9 @@ class LeaverAccessTest < ActionDispatch::IntegrationTest
       member = create(:user, email: "member@example.com", password: PASSWORD)
       ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: member) }
 
-      assert_emails(1) { post user_password_path, params: { user: { email: @account.email } } }
+      assert_emails(1) { perform_enqueued_jobs { post user_password_path, params: { user: { email: @account.email } } } }
       leaver_answer = [ response.status, flash[:notice] ]
-      assert_emails(1) { post user_password_path, params: { user: { email: member.email } } }
+      assert_emails(1) { perform_enqueued_jobs { post user_password_path, params: { user: { email: member.email } } } }
 
       assert_equal [ response.status, flash[:notice] ], leaver_answer
     end

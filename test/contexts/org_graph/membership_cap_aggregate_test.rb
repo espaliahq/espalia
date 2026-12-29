@@ -186,6 +186,29 @@ class OrgGraph::MembershipCapAggregateTest < ActiveSupport::TestCase
     assert_equal [ [ first, "2026-07-15" ], [ second, "2026-07-10" ] ], periods.map { it.values_at(:entered_by, :last) }
   end
 
+  should "name a period the fold carries in each end move, so none moves by its day" do
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-10", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-07-10")
+    added = @aggregate.unpublished_events.to_a.last.event_id
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-10", changed_back_id: added)
+    taken = @aggregate.unpublished_events.to_a.last.event_id
+    @aggregate.set_membership(@unit, **ESPALIA, effective_on: "2026-07-10", changed_back_id: taken)
+    @aggregate.end_membership(@unit, **ESPALIA, effective_on: "2026-07-10", ended_by_id: SecureRandom.uuid_v7)
+    @aggregate.cap_membership_end(@unit, on: "2026-07-05", capped_by_id: @retirement)
+    @aggregate.lift_membership_caps(@unit, capped_by_id: @retirement)
+    fold = OrgGraph::MembershipFold.new
+    carried = []
+    @aggregate.unpublished_events.select { OrgGraph::MembershipFold::EVENTS.include?(it.class) }.each do |event|
+      if event.is_a?(OrgGraph::Events::MembershipEndMoved)
+        carried << fold.periods.fetch(@unit).any? { it[:entered_by] == event.data[:period_entered_by] }
+      end
+      fold.apply(event)
+    end
+
+    assert_equal [ true, true ], carried
+    assert_equal 2, fold.periods.fetch(@unit).count { it[:last] == "2026-07-10" }
+  end
+
   should "refuse to move an end when it can't name the period" do
     assert_raises(RuntimeError) { @aggregate.send(:entered_by, @unit, "2026-07-10") }
   end

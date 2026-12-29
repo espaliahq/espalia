@@ -6,10 +6,9 @@
 #
 # This is PROVENANCE, not the request: the request itself rides the
 # existing PersonDevelopment machinery (`EvidenceRequested` on the person's
-# stream — hub, reminders, notifications, the response flow). Two streams,
-# deliberately not atomic, request leads: a request without session
-# provenance is still a valid request; a provenance record pointing at
-# nothing is not. Fulfilment is read back from the {EvidenceRequest} read
+# stream — hub, reminders, notifications, the response flow). The operation
+# writes both streams in one transaction, request first, so neither stands
+# without the other. Fulfilment is read back from the {EvidenceRequest} read
 # model at render time — resolution state is never duplicated here.
 #
 # @!attribute [r] data

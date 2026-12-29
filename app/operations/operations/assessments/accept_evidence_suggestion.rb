@@ -30,7 +30,8 @@ class Operations::Assessments::AcceptEvidenceSuggestion < Operations::Base
   #   item now carries
   def perform
     valence = PersonDevelopment::SuggestionWrites.with_aggregate(evidence_item.person_id, evidence_item.framework_id,
-                                                                 evidence_ids: [ evidence_item.id ]) do |aggregate|
+                                                                 evidence_ids: [ evidence_item.id ],
+                                                                 writer: context.person&.id) do |aggregate|
       next unless suggestion.reload.pending? && cell_still_exists?
 
       place(aggregate, params[:valence] || suggestion.valence)

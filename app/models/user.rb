@@ -33,6 +33,14 @@ class User < ApplicationRecord
   # source. A validated save fails on `global_admin_source` instead.
   class GlobalAdminSourceMissing < StandardError; end
 
+  # Raised by a save that skips validation, names a source and sets `global_admin` to the value
+  # its copy loaded, after another save changed the stored flag. A validated save fails on
+  # `global_admin` instead.
+  class GlobalAdminChangedElsewhere < StandardError; end
+
+  GLOBAL_ADMIN_CHANGED_ELSEWHERE = "was changed by another save since this copy loaded, so this one would " \
+                                   "change nothing: reload the account and try again"
+
   # Row lock for credential changes. Weaker than FOR UPDATE so that a foreign key
   # check, which takes FOR KEY SHARE, never waits on it. Grant, approval and refresh
   # inserts take this lock on purpose, to queue behind {#end_mcp_access!}.
@@ -54,12 +62,14 @@ class User < ApplicationRecord
 
   # A source applies only to the attempt it was named for: one that leaves the flag alone, or
   # fails validation, uses it up, so a later change has to name its own.
+  before_validation :refuse_stale_global_admin, unless: :will_save_change_to_global_admin?
   before_validation -> { self.global_admin_source = nil }, unless: :will_save_change_to_global_admin?
   after_validation -> { self.global_admin_source = nil }, if: -> { errors.any? }
 
   # `update_column(s)`, `update_all`, `insert_all`, `upsert_all` and raw SQL skip these; see docs/architecture/domain-models.md.
   before_save :require_global_admin_source, if: :will_save_change_to_global_admin?
   before_save :read_stored_global_admin, if: :will_save_change_to_global_admin?
+  before_save :raise_on_stale_global_admin, unless: :will_save_change_to_global_admin?
   after_save :record_global_admin_change
 
   # Auto follows the operating system. Personal and cross-tenant: a tenant
@@ -279,14 +289,59 @@ class User < ApplicationRecord
     end
   end
 
-  # Sends nothing, and says so, while the address is disputed.
+  # The reset form's lookup. It queues the reset rather than sending it, so the
+  # request makes no token and sends no mail, and a failed enqueue answers as
+  # an unknown address does.
+  #
+  # @param attributes [Hash] the typed address
+  # @return [User] the account, or a new record carrying the lookup's errors
+  def self.send_reset_password_instructions(attributes = {})
+    recoverable = find_or_initialize_with_errors(reset_password_keys, attributes, :not_found)
+    if recoverable.persisted?
+      Users::ResetPasswordInstructionsJob.perform_later(recoverable, recoverable.credentials_stamp) do |job|
+        raise job.enqueue_error if job.enqueue_error
+      end
+    end
+    recoverable
+  rescue StandardError => e
+    Rails.error.report(e, handled: true, context: { user_id: recoverable&.id })
+    recoverable
+  end
+
+  # Sends nothing while the address is disputed. The reset form gives its usual
+  # answer, so it never says an account holds the address.
   #
   # @return [String, nil] the raw token, nil when nothing was sent
   def send_reset_password_instructions
     return super unless address_disputed?
 
-    errors.add(:base, :needs_attention)
     nil
+  end
+
+  # Sends the reset a request queued, unless the account's address or password
+  # changed since, as a credentials replacement ends every reset link.
+  #
+  # @param stamp [String] {#credentials_stamp} when the reset was requested
+  # @return [String, nil] the raw token, nil when nothing was sent
+  def send_requested_reset_password_instructions(stamp)
+    token = transaction do
+      lock!(CREDENTIALS_LOCK)
+      next unless credentials_stamp == stamp && !address_disputed?
+
+      set_reset_password_token
+    end
+    send_reset_password_instructions_notification(token) if token
+    token
+  end
+
+  # An HMAC of the address and password hash, keyed from the app's secret, so
+  # it changes whenever either does and nobody reading the job table can
+  # recover or test a guess at either.
+  #
+  # @return [String]
+  def credentials_stamp
+    key = Rails.application.key_generator.generate_key("users/credentials_stamp")
+    OpenSSL::HMAC.hexdigest("SHA256", key, "#{email}\0#{encrypted_password}")
   end
 
   # The value for `<html data-scheme>`: the explicit choice, or nil for Auto
@@ -497,6 +552,35 @@ class User < ApplicationRecord
 
     @global_admin_stored = self.class.where(id:).lock.pick(:global_admin)
     raise ActiveRecord::RecordNotFound.new("#{self.class} #{id} no longer exists", self.class.name, :id, id) if @global_admin_stored.nil?
+  end
+
+  # A copy that names a source and sets the flag it loaded sees no change, so the save would
+  # write nothing. When another save changed the stored flag since, that copy means to set it
+  # back, and returning true would tell it the flag is set.
+  #
+  # @return [Boolean]
+  def global_admin_changed_elsewhere?
+    return false if global_admin_source.blank? || new_record?
+
+    stored = self.class.where(id:).lock.pick(:global_admin)
+    raise ActiveRecord::RecordNotFound.new("#{self.class} #{id} no longer exists", self.class.name, :id, id) if stored.nil?
+
+    stored != global_admin
+  end
+
+  def refuse_stale_global_admin
+    return unless global_admin_changed_elsewhere?
+
+    errors.add(:global_admin, GLOBAL_ADMIN_CHANGED_ELSEWHERE)
+    self.global_admin_source = nil
+    throw :abort
+  end
+
+  def raise_on_stale_global_admin
+    return unless global_admin_changed_elsewhere?
+
+    self.global_admin_source = nil
+    raise GlobalAdminChangedElsewhere, "global_admin #{GLOBAL_ADMIN_CHANGED_ELSEWHERE}."
   end
 
   # Records only a change to the stored flag. Clears the source after every save, so a source

@@ -44,8 +44,10 @@ class Operations::Tenants::LinkAccount < Operations::Base
     person = Person.find_by(id: params[:person_id].to_s.downcase)
     raise ParameterError, "person_id: no person has that id here" unless person
 
-    account.link_to!(person, match: :admin, linked_by_id: context.person&.id)
+    account.link_to!(person, match: :admin, **acted_by(:linked))
     { account_id: account.id, person_id: person.id }
+  rescue AccountGrants::Aggregate::TieChanged => e
+    raise TemporaryError, REFUSALS.fetch(e.class)
   rescue *REFUSALS.keys => e
     raise ParameterError, REFUSALS.fetch(e.class)
   end

@@ -28,7 +28,9 @@ module Operations::TeamPlanning::ChangeWrite
   # @raise [Operations::Base::ParameterError] "No such plan" before any check, unless the caller edits it
   def set_change!(kind, subject_id:, end_state: {}, &check)
     refusing_bad_plans do
-      handler.set_change(plan_id!, kind, scenario_id: scenario_id!(:scenario_id), subject_id:, end_state:, note: params[:note]) do |plan|
+      scenario_id = scenario_id!(:scenario_id)
+      settled = ->(plan) { none_in_through_retired!(plan, scenario_id, kind.facet) }
+      handler.set_change(plan_id!, kind, scenario_id:, subject_id:, end_state:, note: params[:note], settled:) do |plan|
         check&.call(plan)
         within_scope!(plan, kind, subject_id, end_state)
       end

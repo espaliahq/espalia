@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_28_203202) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_29_124512) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -328,7 +328,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_203202) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.string "provider", null: false
-    t.index ["evidence_id", "capability_stable_id", "level_ordinal"], name: "idx_evidence_placement_suggestions_cell", unique: true
+    t.index ["evidence_id", "capability_stable_id", "level_ordinal"], name: "idx_evidence_placement_suggestions_by_cell"
+    t.index ["evidence_id", "capability_stable_id", "level_ordinal"], name: "idx_evidence_placement_suggestions_open_cell", unique: true, where: "((status)::text <> 'dismissed'::text)"
     t.index ["person_id", "framework_id", "status"], name: "idx_evidence_placement_suggestions_person"
     t.index ["tenant_id"], name: "index_evidence_placement_suggestions_on_tenant_id"
   end
@@ -740,6 +741,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_203202) do
     t.index ["tenant_id", "kind", "user_id"], name: "index_hris_sync_issues_on_tenant_id_and_kind_and_user_id", unique: true, where: "(user_id IS NOT NULL)"
     t.index ["tenant_id", "person_id"], name: "index_hris_sync_issues_one_leaving_date_held_per_person", unique: true, where: "((kind)::text = 'leaving_date_held'::text)"
     t.index ["tenant_id", "person_id"], name: "index_hris_sync_issues_one_leaving_unwritten_per_person", unique: true, where: "((kind)::text = 'leaving_unwritten'::text)"
+    t.index ["tenant_id", "person_id"], name: "index_hris_sync_issues_one_unrecorded_person_per_person", unique: true, where: "((kind)::text = 'unrecorded_person'::text)"
     t.index ["tenant_id", "setting"], name: "index_hris_sync_issues_one_refused_field_per_setting", unique: true, where: "((kind)::text = 'refused_field'::text)"
     t.index ["tenant_id"], name: "index_hris_sync_issues_on_tenant_id"
     t.index ["tenant_id"], name: "index_hris_sync_issues_one_leavings_held_per_tenant", unique: true, where: "((kind)::text = 'leavings_held'::text)"
@@ -1008,6 +1010,8 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_28_203202) do
     t.string "plan_id"
     t.string "plan_change_id"
     t.string "cause_id"
+    t.uuid "actor_account_id"
+    t.boolean "actor_as_platform_admin", default: false, null: false
     t.index ["tenant_id", "cause_id"], name: "index_org_unit_activities_on_tenant_id_and_cause_id"
     t.index ["tenant_id", "event_id", "unit_id"], name: "idx_on_tenant_id_event_id_unit_id_e1d30b18ce", unique: true
     t.index ["tenant_id", "event_id"], name: "index_org_unit_activities_organisation_wide", unique: true, where: "(unit_id IS NULL)"

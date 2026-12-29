@@ -23,7 +23,7 @@ class Operations::OrgGraph::AddEditor < Operations::Base
     raise ParameterError, "person_id: admins may already edit the Org Graph" if account.admin?
     raise ParameterError, "person_id: only someone still in the organisation can be an editor" unless account.person&.status == "active"
 
-    grant_handler.add(:org_graph_editor, account, added_by_id: context.person&.id)
+    grant_handler.add(:org_graph_editor, account, **acted_by(:added))
     editors_payload
   end
 end

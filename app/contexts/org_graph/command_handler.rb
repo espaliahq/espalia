@@ -33,11 +33,16 @@ class OrgGraph::CommandHandler
   # Records a person the Org Graph has not seen before.
   #
   # @param person_id [String] UUID of the person
+  # @param upcoming_left_on [Date, nil] a later leaving date the HRIS holds
+  #   for someone recorded as left, held as upcoming
   # @param facts [Hash] keywords accepted by {OrgGraph::PersonAggregate#record}
-  def record_person(person_id, **facts)
+  def record_person(person_id, upcoming_left_on: nil, **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
-    with_facts(person_id, plan, facts[:provider], *facts.keys) { |person| person.record(person_id, **facts) }
+    with_facts(person_id, plan, facts[:provider], *facts.keys) do |person|
+      person.record(person_id, **facts)
+      hold_upcoming_leaving(person, upcoming_left_on, **facts.slice(:provider, :effective_on)) if upcoming_left_on && facts[:employment_status] == "left"
+    end
   end
 
   # Applies the facts a provider supplies for one person in one load of their
@@ -83,6 +88,8 @@ class OrgGraph::CommandHandler
   # @param left_on_source [String, nil] where a leaving date worked out from
   #   the person's row came from; kept only when they are first recorded
   # @param withheld [Array<String>] fact kinds, such as "site", the provider read only part of
+  # @param upcoming_left_on [Date, nil] a later leaving date to hold for
+  #   someone first recorded as left on `left_on`; ignored once recorded
   # @param syncing_as [#call, nil] asked once the person's stream is locked,
   #   inside its transaction: the digest of the HRIS account the sync runs
   #   under, which an upcoming leaving date it records carries, or false when
@@ -92,7 +99,7 @@ class OrgGraph::CommandHandler
   #   date the stream holds in place of `left_on`, later or earlier, if a return held it
   # @return [Integer] how many events were written
   def sync_person(person_id, provider:, effective_on:, employment_status:, started_on: nil, left_on: nil, left_on_source: nil, withheld: [],
-                  syncing_as: nil, **facts)
+                  upcoming_left_on: nil, syncing_as: nil, **facts)
     plan, facts = OrgGraph::PlanReference.extract(facts)
     authorize_structure!
     written = 0
@@ -120,6 +127,7 @@ class OrgGraph::CommandHandler
         left_on = nil unless employment_status == "left"
         later_left_on = left_on if left_on.present? && left_on.to_date > effective_on.to_date && !leaves_before_start?(left_on, started_on)
         left_on = effective_on if later_left_on
+        later_left_on ||= upcoming_left_on if employment_status == "left" && upcoming_left_on.present? && upcoming_left_on.to_date > effective_on.to_date
         if employment_status == "left" && (left_on.blank? || leaves_before_start?(left_on, started_on))
           left_on, left_on_source = effective_on, "first_recorded"
         end
@@ -565,6 +573,8 @@ class OrgGraph::CommandHandler
         [ ensure_live_unit!(unit_id), existing_unit!(from_unit_id) ]
       end
       provider = person.membership_provider(from.id) or raise "Not a member of this unit"
+      next hand_to_espalia(person, person_id, from, unit, provider, options) if hands_to_espalia?(from, unit, provider)
+
       # Espalia keeps a membership it holds as it moves between one provider's units.
       unless provider == OrgGraph::StructureAggregate::ESPALIA && from.provider == unit.provider
         ensure_provides_unit!(unit, provider, person_id, held: nil)
@@ -699,8 +709,14 @@ class OrgGraph::CommandHandler
     raise "This would leave the organisation with no admin. Make someone else an admin first" unless TenantUser.uncached { TenantUser.admitted_admins.exists? }
   end
 
-  # Who marked a leaving or return: their person, or their account when they have none.
-  def marker = @actor.person ? { marked_by_id: @actor.person.id } : { marked_by_user_id: @actor.user&.id }
+  # Who marked a leaving or return: their person, or their login when they have none, with the membership
+  # they acted through, or as a platform admin when they had no membership here.
+  def marker
+    return { marked_by_id: @actor.person.id } if @actor.person
+
+    acting = @actor.tenant_user ? { acting_account_id: @actor.tenant_user.id.to_s } : { as_platform_admin: true }
+    { marked_by_user_id: @actor.user&.id, **acting }
+  end
 
   # @return [Date, nil] the leaving a start date can't pass: the one they are away on, or the one their return followed
   def ensure_start_read!(person, current)
@@ -731,6 +747,16 @@ class OrgGraph::CommandHandler
   end
 
   def today = ActsAsTenant.current_tenant.today
+
+  # Stamped with the account saved now, read under the lock a settings save
+  # takes, so a disconnect that commits after this drops the date. With the
+  # sync off, no drop would ever reach it, so none is held.
+  def hold_upcoming_leaving(person, left_on, provider:, effective_on:)
+    return if provider == ESPALIA
+
+    sync = ActsAsTenant.current_tenant.saved_hris_sync
+    person.match_status("left", provider:, effective_on:, left_on:, connection_digest: sync.connection_digest) if sync.writes
+  end
 
   # After a return the stream and the HRIS can each hold the later start, so
   # a leaving is dropped only when it falls before both. For someone employed,
@@ -811,8 +837,10 @@ class OrgGraph::CommandHandler
     OrgUnit.find_by(id: unit_id.to_s.downcase)
   end
 
-  # A unit keeps the provider it was created with, which was its level's then,
-  # so a retired unit's members can still be ended after its level changes hands.
+  # Whoever holds a membership of a retired unit may end it, whoever supplies
+  # the unit now: handing a level back gives its units to Espalia, and a
+  # retirement must still end what the HRIS placed there
+  # ([#1246](https://github.com/espaliahq/espalia/issues/1246)).
   # Espalia may place a person the unit's provider does not know, since its
   # sync will never place them; that membership stays Espalia's, and Espalia
   # can still end or move it once the provider comes to know them.
@@ -822,10 +850,42 @@ class OrgGraph::CommandHandler
   # ([#170](https://github.com/espaliahq/espalia/issues/170)).
   def ensure_provides_unit!(unit, provider, person_id, held:)
     return if unit.provider == provider.to_s
+    return if system? && unit.retired? && held == provider.to_s
     return if provider.to_s == OrgGraph::StructureAggregate::ESPALIA &&
               (held == provider.to_s || !known_to?(unit.provider, person_id))
 
     raise OrgGraph::ProviderRefused, "#{HrisConfig.provider_label(unit.provider)} supplies this unit; change its members there"
+  end
+
+  def may_place?(unit, provider) = unit.provider == provider || provider == OrgGraph::StructureAggregate::ESPALIA
+
+  # Only the system's own close of a retirement hands a membership on, and
+  # only out of a unit Espalia supplies now: nobody else ends what an HRIS holds.
+  def hands_to_espalia?(from, unit, provider)
+    system? && from.retired? && from.provider == OrgGraph::StructureAggregate::ESPALIA && !may_place?(unit, provider)
+  end
+
+  # The holder of a retired unit's membership can't place people in the
+  # successor, so it ends the membership and Espalia places them there on the
+  # same terms: a retirement drops nobody out of every team. The end names the
+  # membership's last day, so it falls the day before the place begins, as a
+  # move's does, unless the membership last changed on the move's day. Someone
+  # who has left, is already in the successor, or ended a membership there
+  # after that day is ended on the move's day and not placed, as a move would.
+  def hand_to_espalia(person, person_id, from, unit, provider, options)
+    options = attributed(options, :moved_by_id)
+    moved_by_id = options.delete(:moved_by_id)
+    on = Date.iso8601(options.delete(:effective_on).to_s)
+    last_day = person.membership_changed_on(from.id) < on ? on - 1 : on
+    ended_on = person.membership_ended_on(unit.id)
+    placing = !(person.left? || person.membership_provider(unit.id) || (ended_on && ended_on > last_day + 1))
+    ensure_provides_unit!(unit, OrgGraph::StructureAggregate::ESPALIA, person_id, held: nil) if placing
+    terms = person.membership_terms(from.id)
+    person.end_membership(from.id, provider:, ended_by_id: moved_by_id, effective_on: placing ? last_day : on, **options)
+    return unless placing
+
+    person.set_membership(unit.id, provider: OrgGraph::StructureAggregate::ESPALIA, **terms, set_by_id: moved_by_id,
+                                   effective_on: last_day + 1, **options)
   end
 
   def known_to?(provider, person_id)

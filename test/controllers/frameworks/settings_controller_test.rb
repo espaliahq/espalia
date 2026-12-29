@@ -108,6 +108,51 @@ class Frameworks::SettingsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    should "redirect back with an alert naming a threshold that isn't a number (#602)" do
+      sign_in @admin_user
+
+      %w[abc 1.2.3].each do |value|
+        patch framework_settings_path(framework_id: @framework_id),
+              params: { settings: { mastery_threshold: value, overperformance_cap: "2" } }
+
+        assert_redirected_to framework_settings_path(framework_id: @framework_id)
+        assert_equal "Mastery Threshold must be a number.", flash[:alert]
+      end
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_nil FrameworkState::Framework.find_by!(framework_id: @framework_id).mastery_threshold
+      end
+    end
+
+    should "refuse an over-performance cap that isn't a whole number rather than store 0 (#602)" do
+      sign_in @admin_user
+
+      %w[abc 2.5 Infinity 1e2 1e60000000].each do |value|
+        patch framework_settings_path(framework_id: @framework_id),
+              params: { settings: { overperformance_cap: value } }
+
+        assert_redirected_to framework_settings_path(framework_id: @framework_id)
+        assert_equal "Over-performance Cap must be a whole number.", flash[:alert]
+      end
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal PersonDevelopment::Scoring::DEFAULT_OVERPERFORMANCE_CAP,
+                     FrameworkState::Framework.find_by!(framework_id: @framework_id).overperformance_cap
+      end
+    end
+
+    should "store a cap typed as a whole number with a decimal point (#602)" do
+      sign_in @admin_user
+      patch framework_settings_path(framework_id: @framework_id),
+            params: { settings: { overperformance_cap: "2.0" } }
+
+      assert_redirected_to framework_settings_path(framework_id: @framework_id)
+      assert_nil flash[:alert]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal 2, FrameworkState::Framework.find_by!(framework_id: @framework_id).overperformance_cap
+      end
+    end
+
     should "emit a ScoringThresholdsConfigured event" do
       sign_in @admin_user
       stream = ActsAsTenant.with_tenant(@tenant) { EventStreamNaming.framework_stream(@framework_id) }

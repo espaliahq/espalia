@@ -120,9 +120,32 @@ namespace :events do
     # rebuild is a minute or two of refused writes in production. A variable
     # left set after its deploy (the runbook says to remove it; it was once
     # forgotten for four deploys) must therefore be inert once the stamp is current.
+    #
+    # REBUILD_ON_DEPLOY lives in a shared env group and is set ahead of a
+    # deploy, so it can name a projection this release predates. Skipping such
+    # a name keeps a typo or a name from an unmerged PR from blocking deploys;
+    # `verify` still checks every projection this release registers. A name
+    # the store has stamped is different: the data is newer than this release,
+    # which is a rollback, so that one fails.
     desc "Rebuild a projection only if its stamped version is behind CODE_VERSION (predeploy)."
     task :rebuild_if_stale, [ :name ] => :environment do |_, args|
       name = args.fetch(:name) { abort "Usage: events:projections:rebuild_if_stale[<name>]" }
+
+      unless Projections::Registry.names.include?(name)
+        registered = Projections::Registry.names.join(", ")
+        if (stamp = ProjectionVersion.find_by(name: name))
+          abort "#{name} is stamped at version #{stamp.version}, but this release doesn't register it, " \
+                "so the data is newer than the release: this deploy is a rollback. " \
+                "See docs/runbooks/projection-rebuild.md#a-name-the-release-doesnt-register. " \
+                "Registered: #{registered}"
+        end
+
+        warn "Skipping #{name}: this release doesn't register it, and nothing has stamped it. " \
+             "Check the spelling, or set it only for the deploy of the release that adds it. " \
+             "Registered: #{registered}"
+        next
+      end
+
       klass = Projections::Registry.fetch(name)
 
       # Check and rebuild under the same lock, so the stamp read here is the

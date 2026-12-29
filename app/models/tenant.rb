@@ -560,6 +560,9 @@ class Tenant < ApplicationRecord
       # A reconnect may point at a different workspace, where the cached
       # per-user Slack ids no longer resolve — clear them so they re-resolve.
       tenant_users.where.not(slack_user_id: nil).update_all(slack_user_id: nil)
+      # A reinstall hands back the same token, so nothing above may be dirty;
+      # Slack::Identity reads the bump as "reconnected".
+      touch
     end
     true
   end

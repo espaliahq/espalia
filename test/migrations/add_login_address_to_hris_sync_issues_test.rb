@@ -7,6 +7,7 @@ require Rails.root.join("db/migrate/20261221231217_allow_one_admin_hris_sync_iss
 require Rails.root.join("db/migrate/20261222075258_allow_leaving_date_held_hris_sync_issues")
 require Rails.root.join("db/migrate/20261228064708_allow_leaving_unwritten_hris_sync_issues")
 require Rails.root.join("db/migrate/20261228203202_allow_earlier_held_leaving_hris_sync_issues")
+require Rails.root.join("db/migrate/20261229033714_one_unrecorded_person_hris_sync_issue_per_person")
 
 class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
   self.use_transactional_tests = false
@@ -28,6 +29,9 @@ class AddLoginAddressToHrisSyncIssuesTest < ActiveSupport::TestCase
     end
     unless AllowEarlierHeldLeavingHrisSyncIssues.applied?(HrisSyncIssue.connection)
       ActiveRecord::Migration.suppress_messages { AllowEarlierHeldLeavingHrisSyncIssues.new.migrate(:up) }
+    end
+    unless HrisSyncIssue.connection.index_name_exists?(:hris_sync_issues, OneUnrecordedPersonHrisSyncIssuePerPerson::INDEX)
+      ActiveRecord::Migration.suppress_messages { OneUnrecordedPersonHrisSyncIssuePerPerson.new.migrate(:up) }
     end
     HrisSyncIssue.reset_column_information
     # Moving a column breaks the plans other pooled connections prepared before.

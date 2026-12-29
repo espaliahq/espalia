@@ -74,7 +74,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     ended = latest(@platform)
 
     assert_equal "MembershipEnded", ended.event_type
-    assert_raises(RuntimeError, match: "A later change has replaced this one") { change_back(moved) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Platform on 2026-02-01 replaced this since, so it can't be changed back") { change_back(moved) }
     assert_raises(RuntimeError, match: "can't join a unit") { change_back(ended) }
     assert_nil membership(@ada, @platform)
     assert_not moved.reload.changed_back?
@@ -202,7 +202,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
     set = latest(@payments)
     as_tenant { @handler.set_membership(@ada.id, @payments, **ESPALIA, allocation: 0.5) }
-    assert_raises(RuntimeError, match: "later change") { change_back(set) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Payments on 2026-02-01 replaced this") { change_back(set) }
 
     overtaking = latest(@payments)
     change_back(overtaking)
@@ -216,7 +216,49 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       @handler.set_membership(@ada.id, @payments, **ESPALIA)
     end
 
-    assert_raises(RuntimeError, match: "later change") { change_back(latest(@platform)) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Payments on 2026-02-01 replaced this") { change_back(latest(@platform)) }
+  end
+
+  should "name the change that replaced it, and give no advice a change back of it can't meet (#784)" do
+    as_tenant { @structure.rename_unit(@platform, "Ledger", effective_on: "2026-01-10") }
+    first = latest(@platform)
+    as_tenant { @structure.rename_unit(@platform, "Hub", effective_on: "2026-01-20") }
+    change_back(latest(@platform))
+
+    assert_raises(RuntimeError, match: "Renaming Ledger on 2026-01-20 replaced this since, so it can't be changed back") do
+      change_back(as_tenant { first.reload })
+    end
+  end
+
+  should "send a grant to the Org Graph settings a tenant admin keeps, not change it back (#784)" do
+    as_tenant do
+      account = create(:tenant_user, tenant: @tenant, person: @ada)
+      AccountGrants::CommandHandler.new.add(:org_graph_editor, account, added_by_id: @lead.id, effective_on: Date.new(2026, 2, 1))
+    end
+    grant = as_tenant { OrgUnitActivity.for_organisation.first }
+
+    assert_raises(RuntimeError, match: "A tenant admin changes who may edit the Org Graph in Org Graph settings") { change_back(grant) }
+  end
+
+  should "say a rename was already changed back before naming the unit's retirement since (#784)" do
+    as_tenant { @structure.rename_unit(@platform, "Ledger", effective_on: "2026-01-10") }
+    rename = latest(@platform)
+    change_back(rename)
+    as_tenant { @structure.retire_unit(@platform, effective_on: "2026-01-20") }
+
+    assert_raises(RuntimeError, match: "This change has already been changed back") { change_back(as_tenant { rename.reload }) }
+  end
+
+  should "name the unit's retirement since before a restoration that can't come back while it stands (#784)" do
+    as_tenant { @structure.rename_unit(@platform, "Ledger", effective_on: "2026-01-10") }
+    rename = latest(@platform)
+    change_back(rename)
+    change_back(latest(@platform))
+    as_tenant { @structure.retire_unit(@platform, effective_on: "2026-01-20") }
+
+    assert_raises(RuntimeError, match: "Ledger is retired, so change its retirement back first") do
+      change_back(as_tenant { rename.reload })
+    end
   end
 
   should "check for a later change only once it holds the lock ordinary writes take" do
@@ -229,7 +271,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       super(**options)
     end
 
-    assert_raises(RuntimeError, match: "later change") do
+    assert_raises(RuntimeError, match: "Renaming Payments Next on 2026-02-01 replaced this") do
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM, repository:).change_back(renamed) }
     end
     assert_not renamed.reload.changed_back?
@@ -332,7 +374,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
       assert_nil as_tenant { page.call.group_refusal(cause) }
       change_back(latest(@payments))
-      assert_match "Part of this change", as_tenant { page.call.group_refusal(cause) }
+      assert_equal "This change has already been changed back", as_tenant { page.call.group_refusal(cause) }
     end
 
     should "refuse once one part has been changed back alone, and point to changing back the rest one at a time" do
@@ -373,7 +415,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back(inverse_of(rename))
       as_tenant { @structure.rename_unit(@payments, "Ledger", effective_on: "2026-02-01") }
 
-      assert_raises(RuntimeError, match: "later change") { change_back_group("request-1") }
+      assert_raises(RuntimeError, match: "Renaming Ledger on 2026-02-01 replaced this") { change_back_group("request-1") }
       assert_equal "Ledger", unit_name(@payments)
     end
 
@@ -575,15 +617,57 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_history_rebuilds_as_live
     end
 
-    should "refuse to restore an owner removal on a later day once a withdrawal below it was withdrawn" do
+    should "restore an owner removal on a later day once a withdrawal below it was withdrawn, as dated history does" do
       removal = owner_removal_in_request
       change_back(removal)
       change_back(inverse_of(removal))
       change_back(as_tenant { OrgUnitActivity.where(changes_back_id: inverse_of(removal).event_id).sole })
       restored = as_tenant { OrgUnitActivity.find_by!(event_id: removal.reload.change_backs.last.event_id) }
 
-      assert_raises(RuntimeError, match: "had a change back withdrawn and brought back, so change this back on 2026-02-01") do
-        change_back(restored, effective_on: "2026-03-01")
+      assert_raises(RuntimeError, match: "so change this back on 2026-02-01 or later, or name no day") do
+        change_back(restored, effective_on: "2026-01-15")
+      end
+      change_back(restored, effective_on: "2026-03-01")
+
+      owned = owned_on_each_day(through: Date.new(2026, 3, 4))
+      assert_equal [ true ], owned.select { |date, _| date.between?(Date.new(2026, 2, 1), Date.new(2026, 3, 1)) }.values.uniq
+      assert_equal [ false ], owned.select { |date, _| date >= Date.new(2026, 3, 2) }.values.uniq
+      assert_not_includes as_tenant { OrgUnit.find(@payments).own_owners.ids }, @lead.id
+      assert_history_rebuilds_as_live
+    end
+
+    should "restore a rename or a move on a later day once a withdrawal on it was withdrawn, as dated history does" do
+      as_tenant do
+        request = OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.move_unit(@payments, @engineering, effective_on: "2026-02-01")
+        request.rename_unit(@platform, "Core", effective_on: "2026-02-01")
+      end
+      [ @payments, @platform ].each do |unit|
+        entry = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: unit) }
+        change_back(entry)
+        change_back(inverse_of(entry))
+        latest = as_tenant { OrgUnitActivity.where(unit_id: unit).order(:position).last }
+
+        assert_raises(RuntimeError, match: "had a change back withdrawn and brought back") { change_back(latest, effective_on: "2026-01-15") }
+        change_back(latest, effective_on: "2026-03-05")
+      end
+
+      before, after = [ "2026-03-04", "2026-03-05" ].map { |day| as_tenant { OrgGraph::AsOf.new(context: actor_for(@lead), date: Date.parse(day)).call } }
+      assert_equal [ "Core", @engineering ], [ before.units.find { it.id == @platform }.name, before.units.find { it.id == @payments }.parent_id ]
+      assert_equal as_tenant { [ OrgUnit.find(@platform).name, OrgUnit.find(@payments).parent_id ] },
+                   [ after.units.find { it.id == @platform }.name, after.units.find { it.id == @payments }.parent_id ]
+      assert_history_rebuilds_as_live
+    end
+
+    should "keep a membership end chain holding a withdrawn withdrawal to its latest step's own day" do
+      as_tenant { OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").end_membership(@ada.id, @payments, **ESPALIA) }
+      ending = as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @payments) }
+      change_back(ending)
+      change_back(inverse_of(ending))
+      latest = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
+
+      assert_raises(RuntimeError, match: "had a change back withdrawn and brought back, so change this back on 2026-02-01, or name no day") do
+        change_back(latest, effective_on: "2026-03-05")
       end
     end
 
@@ -604,22 +688,25 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_raises(RuntimeError, match: OrgGraph::ChangeBackHandler::WITHDREW_RESTORED) { change_back_group(inverse_cause) }
     end
 
-    should "refuse to change back a withdrawn withdrawal of an owner removal on any day but its own" do
+    should "refuse to change back a withdrawn withdrawal of an owner removal between its own day and the last step history dates" do
       removal = owner_removal_in_request
       change_back(removal)
       change_back(inverse_of(removal), effective_on: "2026-03-01")
       change_back_group(new_cause { change_back_group("request-1") })
       brought_back = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
-      refusal = "A change to Payments had a change back withdrawn and brought back, so change this back on 2026-02-01 or name no day"
+      refusal = "A change to Payments had a change back withdrawn and brought back, so change this back on 2026-02-01, " \
+                "on 2026-03-02 or later, or name no day"
 
-      [ "2026-01-15", "2026-02-15", "2026-03-01", "2026-03-02" ].each do |day|
+      [ "2026-01-15", "2026-02-15", "2026-03-01" ].each do |day|
         assert_raises(RuntimeError, match: refusal) { change_back(brought_back, effective_on: day) }
       end
-      [ "2026-02-15", "2026-03-01", "2026-03-02" ].each do |day|
+      [ "2026-02-15", "2026-03-01" ].each do |day|
         assert_raises(RuntimeError, match: "had a change back withdrawn and brought back, so change this back on 2026-02-01") do
           as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: day) }
         end
       end
+      change_back(brought_back, effective_on: "2026-03-02")
+      assert_history_rebuilds_as_live
     end
 
     should "read a withdrawn withdrawal built through commands as History holds it, and settle it on its latest step's day" do
@@ -650,7 +737,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       end
     end
 
-    should "refuse a named day on an owner chain four withdrawals deep" do
+    should "refuse a named day before the last dated step on an owner chain four withdrawals deep" do
       removal = owner_removal_in_request
       change_back(removal)
       change_back(inverse_of(removal), effective_on: "2026-03-01")
@@ -662,9 +749,11 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_raises(RuntimeError, match: "had a change back withdrawn and brought back") do
         as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: "2026-02-15") }
       end
+      change_back(latest, effective_on: "2026-03-02")
+      assert_history_rebuilds_as_live
     end
 
-    should "refuse to change back a withdrawn withdrawal of a membership on any day but its own" do
+    should "refuse to change back a withdrawn withdrawal of a membership between its own day and its last change" do
       as_tenant do
         OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1").set_membership(@lead.id, @payments, **ESPALIA, allocation: 1.0)
         OrgGraph::StructureCommandHandler.new(actor: SYSTEM, cause_id: "request-1").rename_unit(@platform, "Core", effective_on: "2026-02-01")
@@ -676,6 +765,8 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       brought_back = as_tenant { OrgUnitActivity.where(unit_id: @payments).order(:position).last }
 
       assert_raises(RuntimeError, match: "had a change back withdrawn and brought back") { change_back(brought_back, effective_on: "2026-02-15") }
+      change_back(brought_back, effective_on: "2026-03-01")
+      assert_history_rebuilds_as_live
     end
 
     should "on every named day, refuse or settle a chain that holds a withdrawal of a withdrawal as dated history does" do
@@ -695,6 +786,11 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
           change_back(inverse_of(add), effective_on: "2026-03-01")
         }
       }
+      chains[:same_day] = lambda {
+        removal = owner_removal_in_request
+        change_back(removal)
+        change_back(inverse_of(removal))
+      }
       chains[:owner_deep] = lambda {
         chains[:owner].call
         change_back_group(new_cause { change_back_group("request-1") })
@@ -705,6 +801,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
         group: ->(day) { as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM).change_back_group("request-1", effective_on: day) } }
       }
 
+      accepted = Hash.new { |hash, key| hash[key] = [] }
       chains.each do |chain, build|
         as_tenant do
           ActiveRecord::Base.transaction(requires_new: true) do
@@ -719,7 +816,10 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
                   rescue RuntimeError
                     true
                   end
-                  assert_chain_settled(chain, "#{chain} #{path} #{day}") unless refused
+                  unless refused
+                    assert_chain_settled(chain, "#{chain} #{path} #{day}")
+                    accepted[[ chain, path ]] << day
+                  end
                   raise ActiveRecord::Rollback
                 end
               end
@@ -727,6 +827,12 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
             raise ActiveRecord::Rollback
           end
         end
+      end
+
+      later = ->(first) { [ Date.new(2026, 2, 1), *(first..Date.new(2026, 3, 6)) ] }
+      chains.each_key do |chain|
+        first = { membership: Date.new(2026, 3, 1), same_day: Date.new(2026, 2, 1) }.fetch(chain, Date.new(2026, 3, 2))
+        paths.each_key { |path| assert_equal later.(first).uniq, accepted[[ chain, path ]], "#{chain} #{path}" }
       end
     end
 
@@ -941,6 +1047,29 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_not(as_tenant { OrgUnitActivity.caused_by("approval-1").any?(&:changed_back?) })
     end
 
+    should "say the whole group was changed back once every part has been, not that only part was (#784)" do
+      as_tenant do
+        request = OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.move_membership(@ada.id, @payments, @platform, effective_on: "2026-02-01")
+        request.move_membership(@grace.id, @payments, @platform, effective_on: "2026-02-01")
+      end
+      as_tenant { OrgUnitActivity.caused_by("request-1").where(unit_id: @platform).to_a }.each { change_back(it) }
+
+      assert_equal "This change has already been changed back", group_refusal("request-1")
+      assert_raises(RuntimeError, match: "This change has already been changed back") { change_back_group("request-1") }
+    end
+
+    should "still say only part was changed back while another part stands (#784)" do
+      as_tenant do
+        request = OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.move_membership(@ada.id, @payments, @platform, effective_on: "2026-02-01")
+        request.move_membership(@grace.id, @payments, @platform, effective_on: "2026-02-01")
+      end
+      change_back(as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @platform, person_id: @ada.id) })
+
+      assert_equal "Part of this change has already been changed back; change the rest back one entry at a time", group_refusal("request-1")
+    end
+
     should "refuse the whole group once a change from outside it has overtaken any part" do
       as_tenant do
         request = OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1")
@@ -949,7 +1078,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
         @handler.set_membership(@grace.id, @platform, **ESPALIA, allocation: 0.5)
       end
 
-      assert_raises(RuntimeError, match: "later change") { change_back_group("request-1") }
+      assert_raises(RuntimeError, match: "A change to someone's membership of Platform on 2026-02-01 replaced this") { change_back_group("request-1") }
       assert membership(@ada, @platform)
     end
 
