@@ -142,6 +142,12 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     retirement = groups.find { it[:cause_id] == "retire-payments" }
     assert_equal "Ada Quill will stay out, as they weren't here on every day since.", retirement[:left_out_on_change_back]
     assert_nil groups.find { it[:cause_id] != "retire-payments" }[:left_out_on_change_back]
+
+    ActsAsTenant.with_tenant(@tenant) { OrgGraph::ChangeBackHandler.new(actor: context_for(@admin)).change_back_group("retire-payments") }
+    parts = call({ unit_id: @org[:payments] })[:groups].find { it[:cause_id] == "retire-payments" }[:parts]
+    ada_end = parts.find { it[:event_type] == "MembershipEnded" && it[:person_id] == @org[:ada].id }
+    assert_equal [ true, false ], ada_end.values_at(:stayed_out, :changed_back)
+    assert parts.reject { it.equal?(ada_end) }.none? { it[:stayed_out] }
   end
 
   should "give the reason a change can't be changed back" do
