@@ -47,7 +47,7 @@ class TeamPlanning::CapacityModels::Units::Graph
     @waiting = map.people.reject { @people.key?(it.id) || map.gone_by_end?(it) }.index_by(&:id)
     @units = map.units.index_by(&:id)
     @positions = map.positions.index_by(&:id)
-    @replacing = map.backfills.select { |id, ids| ids.all? { @people.key?(it) } && (@not_started.include?(id) || !@open.key?(id)) }
+    @replacing = map.backfills.select { |id, ids| ids.one? && @people.key?(ids.first) && (@not_started.include?(id) || !@open.key?(id)) }.transform_values(&:first)
     @lines = Hash.new { |hash, key| hash[key] = [] }
     @unmanaged = []
     route_lines
@@ -123,7 +123,7 @@ class TeamPlanning::CapacityModels::Units::Graph
     filled, leaving = occupants_of(position_id).uniq(&:id).partition { !@map.gone_by_end?(it) }
     return filled.first.id if filled.one?
     return unless filled.empty?
-    return @replacing[position_id].then { it.first if it.one? } if replacing?(position_id)
+    return @replacing[position_id] if replacing?(position_id)
 
     backfills = leaving.filter_map { @backfill_of[it.id] }.uniq
     return seat_of(backfills.first, seen) if backfills.one?
@@ -141,9 +141,9 @@ class TeamPlanning::CapacityModels::Units::Graph
     placed + @people.values.select { it.backfill_id == position_id && it.memberships.any? { |membership| membership.position_id == position_id } }
   end
 
-  # While the leavers it replaces are in post and none of it has started, a
-  # backfill is their seat, not a second one: a line to it is a line to the one
-  # of them, it is no manager by role, and it counts against nobody.
+  # While the one leaver it replaces is in post and none of it has started, a
+  # backfill is their seat, not a second one: a line to it is a line to them,
+  # it is no manager by role, and it counts against nobody.
   def replacing?(position_id) = @replacing.key?(position_id)
 
   def manager_ids
@@ -154,6 +154,9 @@ class TeamPlanning::CapacityModels::Units::Graph
   def seats_by_unit
     by_unit = Hash.new { |hash, key| hash[key] = [] }
     @manager_ids.each do |id|
+      # A backfill never stands beside a leaver in post as a second manager of their unit.
+      next if @map.backfills.fetch(id, []).any? { @people.key?(it) }
+
       units = @people.key?(id) ? @people[id].memberships.map(&:unit_id) : [ @positions[id]&.unit_id ]
       units.compact.uniq.each { by_unit[it] << id }
     end

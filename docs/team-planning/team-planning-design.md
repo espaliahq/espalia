@@ -843,11 +843,12 @@ flatters a scenario.
 - **A leaver gone by the step's last day is never a report.** Their reports pass to their
   backfill, or to nobody, whether the line names the leaver or a position only the leaver
   fills. A leaver still in post on that day keeps their line and their reports, as the seat
-  count keeps their seat. Until they go, their backfill is their seat, not a second one: a
+  count keeps their seat. Until they go, a backfill for them alone is their seat, not a second one: a
   line to it is a line to them, it is no manager seat by role, and it counts against nobody,
-  so nobody pays for the same seat twice. A backfill that also covers someone already gone,
-  or has a part started by the step's last day, is a real vacancy and counts as one, at the
-  FTE capacity counts for it, though never against a leaver it replaces.
+  so nobody pays for the same seat twice. A backfill that also covers someone else, or has a
+  part started by the step's last day, is a real vacancy and counts as one, at the FTE
+  capacity counts for it, though never against a leaver it replaces nor beside one as a
+  second manager of their unit.
 - **A placeholder hire who starts after the step's last day is not in it**, as the seat
   count leaves them out. A line to them stays theirs, so the report counts against nobody
   for the step, and anyone else in their seat manages through it as its one person in post.

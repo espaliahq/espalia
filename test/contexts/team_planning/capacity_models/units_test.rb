@@ -446,6 +446,37 @@ class TeamPlanning::CapacityModels::UnitsTest < ActiveSupport::TestCase
     assert_includes Units::Graph.new(map:, facts:, manager_role_ids: []).span("lead").map(&:id), "d"
   end
 
+  should "count a backfill for several leavers in post as a vacancy, and a line to it as its own" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @positions << position("bf", "squad")
+    @open["bf"] = 1r
+    @not_started << "bf"
+    @people.map! do
+      case it.id
+      when "c", "b" then it.with(departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" })
+      when "d" then member("d", "squad", manager_position_id: "bf")
+      else it
+      end
+    end
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [])
+
+    assert_includes graph.span("bf").map(&:id), "d"
+    assert_not(graph.span("c").map(&:id).include?("bf") || graph.span("b").map(&:id).include?("bf"))
+  end
+
+  should "never count a backfill beside the leaver it replaces as a second manager of their unit" do
+    @step = Date.new(2027, 1, 1)..Date.new(2027, 3, 31)
+    @units << unit("pod", "root")
+    @positions += [ position("bf", "pod").with(fte: 2), position("pq", "pod") ]
+    @open.merge!("bf" => 1r, "pq" => 1r)
+    @roles["bf"] = [ "lead-role" ]
+    @people += [ member("l", "pod", departure: { leaves_in_id: "s1", position_id: "bf", leaves_on: "2027-06-30" }), member("r", "pod", manager_id: "l") ]
+    graph = Units::Graph.new(map:, facts:, manager_role_ids: [ "lead-role" ])
+
+    assert_includes graph.span("l").select { it.distance == "direct" }.map(&:id), "pq"
+    assert_empty graph.notes_for("pq")
+  end
+
   should "price a seat whose level resolves to none as nothing, with a reason" do
     figure = price("x", ordinal: nil)
 
