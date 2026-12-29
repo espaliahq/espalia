@@ -814,9 +814,11 @@ a layout that keeps flipping both still fail.
 
 ## A Stuck System Test Fails by Name — `StallWatchdog`
 
-**A system test that runs past 10 minutes fails as a `StallWatchdog::Stalled` error, and the run goes on.** Before it raises, it prints `[stall watchdog] <Class>#<test> still running after 600.0s` and the backtrace of every thread in the process, Puma's and Capybara's included, to stderr. Read those to see which thread waits on what ([#827](https://github.com/espaliahq/espalia/issues/827)).
+**A system test that runs past 10 minutes fails as a `StallWatchdog::Stalled` error.** Before it raises, it prints `[stall watchdog] <Class>#<test> still running after 600.0s` and the backtrace of every thread in the process, Puma's and Capybara's included, to stderr. Read those to see which thread waits on what ([#827](https://github.com/espaliahq/espalia/issues/827)).
 
-- It watches from `before_setup` to `after_teardown`, so a hang in setup, teardown or Capybara's reset counts too.
+- It raises only in setup or the test body. Minitest runs teardown outside its error capture, so a stall that comes during teardown is recorded once teardown ends.
+- `Stalled` is not a `StandardError`, so a helper's bare `rescue` can't swallow it.
+- If the test is still stuck 60 seconds after it failed, or a second test in the same process stalls, the watchdog prints the threads again and ends the process with exit 1. Whatever wedged the first test usually wedges the rest, so it stops the run rather than let each test wait out its own 10 minutes.
 - CI's whole system job takes about four minutes, so no healthy test comes near the limit. Don't lower the default to catch a slow test.
 - Set `SYSTEM_TEST_STALL_SECONDS` to change the limit for one run, e.g. a lower one while you hunt a stall.
 

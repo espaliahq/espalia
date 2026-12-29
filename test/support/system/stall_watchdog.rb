@@ -8,35 +8,64 @@ class StallWatchdog
   # minutes. SYSTEM_TEST_STALL_SECONDS overrides it.
   LIMIT = Float(ENV.fetch("SYSTEM_TEST_STALL_SECONDS", 600))
 
-  # Raised in the watched thread when its test runs past the limit.
-  class Stalled < StandardError; end
+  # How long a stalled test gets to unwind before the watchdog ends the process.
+  GRACE = 60
 
-  # Minitest hooks: watch from before setup to after teardown. Both lie inside
-  # Minitest's exception capture, so the raise always lands as a test error.
+  # Raised in the watched thread when its test runs past the limit. Not a
+  # StandardError, so a helper's bare `rescue` can't swallow it.
+  class Stalled < Exception; end # rubocop:disable Lint/InheritException
+
+  class << self
+    # @return [Boolean] whether a test in this process has stalled
+    attr_accessor :stalled
+  end
+
+  # Minitest hooks: watch the whole test, setup and teardown included.
   module Hooks
+    # Minitest runs its teardown hooks outside any exception capture, so
+    # Stalled may land only in setup or the test body. A stall in teardown
+    # ends the process once the grace period is up.
+    #
+    # @return [Minitest::Result]
+    def run
+      Thread.handle_interrupt(Stalled => :never) do
+        super
+      ensure
+        @stall_watchdog&.stop
+      end
+    rescue Stalled => e
+      failures << Minitest::UnexpectedError.new(e)
+      Minitest::Result.from(self)
+    end
+
+    # @return [void]
+    def capture_exceptions(&)
+      return super if @stall_watchdog_body_captured
+
+      @stall_watchdog_body_captured = true
+      super { Thread.handle_interrupt(Stalled => :immediate, &) }
+    end
+
     # @return [void]
     def before_setup
       @stall_watchdog = StallWatchdog.new("#{self.class.name}##{name}").start
       super
     end
-
-    # @return [void]
-    def after_teardown
-      super
-    ensure
-      @stall_watchdog&.stop
-    end
   end
 
   # @param name [String] the test's name, for the report
   # @param limit [Numeric] seconds before the watchdog fires
+  # @param grace [Numeric] seconds the test gets to unwind after it fires
   # @param out [IO] where the report goes
   # @param target [Thread] the thread to raise in
-  def initialize(name, limit: LIMIT, out: $stderr, target: Thread.current)
+  # @param exit [#call] ends the process
+  def initialize(name, limit: LIMIT, grace: GRACE, out: $stderr, target: Thread.current, exit: -> { Process.exit!(1) })
     @name = name
     @limit = limit
+    @grace = grace
     @out = out
     @target = target
+    @exit = exit
     @lock = Mutex.new
     @done = Thread::Queue.new
   end
@@ -46,12 +75,10 @@ class StallWatchdog
     @watcher = Thread.new do
       next if @done.pop(timeout: @limit)
 
-      @lock.synchronize do
-        next if @stopped
+      next unless fire
+      next if @done.pop(timeout: @grace)
 
-        @out.puts(report)
-        @target.raise(Stalled, "#{@name} ran past #{@limit}s; every thread's backtrace is on stderr")
-      end
+      end_process("is still stuck #{@grace}s after it failed")
     end
     self
   end
@@ -60,18 +87,49 @@ class StallWatchdog
   #
   # @return [void]
   def stop
-    @lock.synchronize { @stopped = true }
-    @done.push(true)
+    Thread.handle_interrupt(Stalled => :never) do
+      @lock.synchronize { @stopped = true }
+      @done.push(true)
+    end
     @watcher&.join
   end
 
+  # @param why [String, nil] why the process ends, if it does
   # @return [String] the test's name and every thread's backtrace
-  def report
+  def report(why = nil)
     lines = [ "[stall watchdog] #{@name} still running after #{@limit}s. Every thread:" ]
     Thread.list.each do |thread|
       lines << "-- #{thread.inspect}"
       lines.concat(Array(thread.backtrace).map { "     #{it}" })
     end
+    lines << "[stall watchdog] #{@name} #{why}; ending the process." if why
     lines.join("\n")
+  end
+
+  private
+
+  # @return [Boolean] whether it raised in the watched thread
+  def fire
+    poisoned = @lock.synchronize do
+      next false if @stopped
+      next true if StallWatchdog.stalled
+
+      StallWatchdog.stalled = true
+      @out.puts(report)
+      @target.raise(Stalled, "#{@name} ran past #{@limit}s; every thread's backtrace is on stderr")
+      return true
+    end
+    end_process("stalled after an earlier test did") if poisoned
+    false
+  end
+
+  def end_process(why)
+    @lock.synchronize do
+      next if @stopped
+
+      @out.puts(report(why))
+      @out.flush
+      @exit.call
+    end
   end
 end

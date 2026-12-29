@@ -4,6 +4,8 @@ require "test_helper"
 require Rails.root.join("test/support/system/stall_watchdog")
 
 class StallWatchdogTest < ActiveSupport::TestCase
+  teardown { StallWatchdog.stalled = false }
+
   should "fail a test that runs past the limit, naming it and printing every thread's backtrace" do
     out = StringIO.new
     watchdog = StallWatchdog.new("Frameworks::SomeSystemTest#test_stuck", limit: 0.05, out:).start
@@ -26,20 +28,70 @@ class StallWatchdogTest < ActiveSupport::TestCase
     assert_empty out.string
   end
 
-  should "turn a stall inside the hooks into an error on that test" do
+  should "end the process when the test is still stuck after the grace period" do
+    out = StringIO.new
+    exits = Thread::Queue.new
+    watchdog = StallWatchdog.new("SomeSystemTest#test_wedged", limit: 0.05, grace: 0.05, out:, exit: -> { exits << true }).start
+
+    assert_raises(StallWatchdog::Stalled) { sleep 5 }
+    assert exits.pop(timeout: 2)
+    watchdog.stop
+
+    assert_match "SomeSystemTest#test_wedged is still stuck 0.05s after it failed; ending the process", out.string
+  end
+
+  should "end the process at once when an earlier test in it has stalled" do
+    StallWatchdog.stalled = true
+    out = StringIO.new
+    exits = Thread::Queue.new
+    watchdog = StallWatchdog.new("SomeSystemTest#test_next", limit: 0.05, out:, exit: -> { exits << true }).start
+
+    assert exits.pop(timeout: 2)
+    watchdog.stop
+
+    assert_match "SomeSystemTest#test_next stalled after an earlier test did", out.string
+  end
+
+  context "inside the Minitest hooks" do
+    should "turn a stall into an error on that test" do
+      result = run_stalling { sleep 5 }
+
+      assert_kind_of StallWatchdog::Stalled, result.failures.first.error
+      assert_match "StalledExampleTest#test_stuck", @stderr.string
+    end
+
+    should "not let a helper's rescue swallow the stall" do
+      result = run_stalling do
+        sleep 5
+      rescue StandardError
+        nil
+      end
+
+      assert_kind_of StallWatchdog::Stalled, result.failures.first.error
+    end
+
+    should "record a stall that comes during teardown instead of raising it out of the run" do
+      result = run_stalling(teardown: -> { sleep 0.3 }) { nil }
+
+      assert_kind_of StallWatchdog::Stalled, result.failures.first.error
+    end
+  end
+
+  private
+
+  def run_stalling(teardown: -> { }, &body)
     test_class = Class.new(Minitest::Test) do
       include StallWatchdog::Hooks
 
       def self.name = "StalledExampleTest"
 
-      def test_stuck = sleep(5)
+      define_method(:test_stuck, &body)
+      define_method(:teardown, &teardown)
     end
+    @stderr = StringIO.new
     stub_const(StallWatchdog, :LIMIT, 0.05) do
-      $stderr = StringIO.new
-      result = test_class.new(:test_stuck).run
-
-      assert_kind_of StallWatchdog::Stalled, result.failures.first.error
-      assert_match "StalledExampleTest#test_stuck", $stderr.string
+      $stderr = @stderr
+      test_class.new(:test_stuck).run
     ensure
       $stderr = STDERR
     end
