@@ -26,6 +26,13 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
 
   def left_on(tenant, person) = ActsAsTenant.with_tenant(tenant) { OrgGraph::Repository.new.load_person(person.id).left_on }
 
+  def synced(tenant, at:, upcoming: at)
+    tenant.update!(hris_config: tenant.hris_config.tap do
+      it.last_synced_at = at
+      it.upcoming_leavings_synced_at = upcoming
+    end)
+  end
+
   should "write each date due, and leave the rest upcoming" do
     tenant, due = tenant_holding
     later = ActsAsTenant.with_tenant(tenant) do
@@ -301,5 +308,46 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
     assert_equal Date.new(2026, 3, 1), left_on(tenant, person)
   ensure
     cutover&.close
+  end
+
+  context "after a sync on a release that records no upcoming dates" do
+    should "write nothing for that tenant until a sync on this release has run" do
+      tenant, person = tenant_holding
+      synced(tenant, at: DUE - 2.hours)
+      synced(tenant, at: DUE - 1.hour, upcoming: DUE - 2.hours)
+      events = -> { ActsAsTenant.with_tenant(tenant) { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id)).count } }
+      before = events.call
+
+      travel_to(DUE) { assert_equal({ tenant.id => :skipped_until_current_sync }, OrgGraph::ApplyUpcomingLeavingsJob.perform_now) }
+      assert_equal before, events.call
+      assert_equal [ person.id ], ActsAsTenant.with_tenant(tenant) { OrgUpcomingLeaving.pluck(:person_id) }
+
+      synced(tenant, at: DUE + 30.minutes)
+      travel_to(DUE + 1.hour) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+      assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
+    end
+
+    should "skip a tenant that synced before upcoming dates were stamped at all, and go on with the others" do
+      stale, waiting = tenant_holding
+      synced(stale, at: DUE - 1.hour, upcoming: nil)
+      current, written = tenant_holding
+      synced(current, at: DUE - 1.hour)
+
+      result = travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+
+      assert_equal :skipped_until_current_sync, result[stale.id]
+      assert_equal({ applied: 1, refused: 0, disconnected: 0, failed: 0 }, result[current.id])
+      assert_equal Date.new(2026, 3, 1), left_on(stale, waiting)
+      assert_equal Date.new(2026, 3, 31), left_on(current, written)
+    end
+
+    should "write for a tenant whose stamp stands with no last sync, rather than wait forever" do
+      tenant, person = tenant_holding
+      synced(tenant, at: nil, upcoming: DUE - 1.hour)
+
+      travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+
+      assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
+    end
   end
 end

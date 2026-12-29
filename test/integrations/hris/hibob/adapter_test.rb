@@ -772,6 +772,14 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       assert_operator @tenant.hris_config.last_synced_at, :>, synced_before
     end
 
+    should "mark the sync as one that recorded upcoming leaving dates, at the same moment" do
+      build_adapter(@fixture["employees"]).sync_people
+
+      config = @tenant.reload.hris_config
+      assert_equal config.last_synced_at, config.upcoming_leavings_synced_at
+      assert config.upcoming_leavings_current?
+    end
+
     should "keep a role mapping an admin changed while the sync ran" do
       adapter = build_adapter(@fixture["employees"])
 

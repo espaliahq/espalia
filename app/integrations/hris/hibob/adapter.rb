@@ -383,7 +383,9 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     tenant.with_lock do
       next unless tenant.hris_account_as?(@began_as)
 
-      tenant.hris_config.last_synced_at = Time.current
+      synced_at = Time.current
+      tenant.hris_config.last_synced_at = synced_at
+      tenant.hris_config.upcoming_leavings_synced_at = synced_at
       tenant.hris_config.first_sync_stopped = nil
       tenant.hris_config.first_sync_stopped_at = nil
       tenant.save!

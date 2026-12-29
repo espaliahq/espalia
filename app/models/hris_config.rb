@@ -38,6 +38,12 @@ class HrisConfig
   attribute :level_field_id, :string
   attribute :sync_enabled, :boolean, default: false
   attribute :last_synced_at, :datetime
+  # Set with {#last_synced_at} by every sync on a release that records
+  # upcoming leaving dates. A release from before
+  # [#1143](https://github.com/espaliahq/espalia/issues/1143) moves
+  # last_synced_at alone, so this falling behind it marks a sync that left
+  # those dates unrefreshed.
+  attribute :upcoming_leavings_synced_at, :datetime
   # Why the last attempt at a first sync stopped without writing anyone, and
   # when, for the HRIS page. A sync that finishes clears both.
   attribute :first_sync_stopped, :string
@@ -66,6 +72,17 @@ class HrisConfig
     provider.present? &&
       sync_enabled? &&
       tenant.hris_secrets.complete?
+  end
+
+  # Whether the latest sync ran on a release that records upcoming leaving
+  # dates, so the dates the Org Graph holds are as current as that sync. A
+  # tenant that never synced has nothing to fall behind.
+  #
+  # @return [Boolean]
+  def upcoming_leavings_current?
+    return true if last_synced_at.nil?
+
+    upcoming_leavings_synced_at.present? && upcoming_leavings_synced_at >= last_synced_at
   end
 
   # Whether Espalia can talk to the HRIS: a provider it knows, with its

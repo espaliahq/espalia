@@ -15,6 +15,12 @@
 # once their stream is locked, so a sync turned off mid-run writes nothing
 # after.
 #
+# It writes nothing for a tenant whose latest sync ran on a release from before
+# upcoming dates were recorded, such as one rolled back to, since that sync
+# neither replaced nor dropped a date HiBob changed
+# ({HrisConfig#upcoming_leavings_current?}). Its dates wait until a sync on
+# this release has run.
+#
 # It finds the dates from `org_upcoming_leavings`, so a tenant is skipped while
 # that table, the structure or any projection a leaving writes is rebuilt, and
 # while its people cut-over runs. Each person is written under the cut-over's
@@ -34,7 +40,8 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
   limits_concurrency to: 1, key: "org_graph_apply_upcoming_leavings", duration: 6.hours
 
   # @return [Hash{String => Hash, Symbol}] tenant id to its counts, or
-  #   :skipped_while_sync_off, :skipped_during_cutover, :skipped_while_rebuilding or :failed
+  #   :skipped_while_sync_off, :skipped_during_cutover, :skipped_until_current_sync,
+  #   :skipped_while_rebuilding or :failed
   def perform
     tenant_ids = ActsAsTenant.without_tenant { OrgUpcomingLeaving.distinct.pluck(:tenant_id) }
     AuditMetadata.with(acting_via: :system, correlation_id: job_id) do
@@ -49,6 +56,7 @@ class OrgGraph::ApplyUpcomingLeavingsJob < ApplicationJob
   # One tenant's failure must not stop the others.
   def apply_in(tenant)
     return skipped(tenant, :skipped_during_cutover) unless OrgGraph::PeopleCutover.clear_to_hold?(tenant)
+    return skipped(tenant, :skipped_until_current_sync) unless tenant.hris_config.upcoming_leavings_current?
 
     writes = tenant.hris_config.configured?(tenant)
     counts = ActsAsTenant.with_tenant(tenant) do
