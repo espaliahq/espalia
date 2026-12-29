@@ -26,11 +26,23 @@ class Assessments::ReviewableAssignments
 
   # @return [ActiveRecord::Relation<PersonFrameworkAssignment>]
   def team
-    @team ||= begin
-      ids = (direct_report_assignment_ids + delegated_assignment_ids).uniq
-      scope = ids.empty? ? PersonFrameworkAssignment.none : PersonFrameworkAssignment.where(id: ids)
-      preload(scope)
-    end
+    @team ||= preload(team_ids.empty? ? PersonFrameworkAssignment.none : PersonFrameworkAssignment.where(id: team_ids))
+  end
+
+  # @return [Array<String>] the ids of the {#team} assignments
+  def team_ids
+    @team_ids ||= (direct_report_assignment_ids + delegated_assignment_ids).uniq
+  end
+
+  # {#team} and {#skip_level} as one list, oldest assignment first, for a
+  # walk that pages both: a delegation granted or revoked mid-walk moves an
+  # assignment between the two, never out of this list.
+  #
+  # @return [ActiveRecord::Relation<PersonFrameworkAssignment>]
+  def reviewed
+    scope = PersonFrameworkAssignment.where(id: team_ids)
+    scope = scope.or(PersonFrameworkAssignment.where(person_id: skip_person_ids)) if skip_person_ids.any?
+    preload(scope.order(:created_at, :id))
   end
 
   # Deterministically ordered (oldest assignment first; id tiebreak — the PK
@@ -40,12 +52,10 @@ class Assessments::ReviewableAssignments
   # @return [ActiveRecord::Relation<PersonFrameworkAssignment>]
   def skip_level
     @skip_level ||= begin
-      skip_person_ids = @person.all_reports.remembered.pluck(:id) - direct_report_person_ids
       scope =
         if skip_person_ids.empty?
           PersonFrameworkAssignment.none
         else
-          team_ids = team.map(&:id)
           rel = PersonFrameworkAssignment.where(person_id: skip_person_ids)
           team_ids.any? ? rel.where.not(id: team_ids) : rel
         end
@@ -71,6 +81,10 @@ class Assessments::ReviewableAssignments
 
   def preload(scope)
     scope.includes(:framework, :role, :level)
+  end
+
+  def skip_person_ids
+    @skip_person_ids ||= @person.all_reports.remembered.pluck(:id) - direct_report_person_ids
   end
 
   def direct_report_person_ids
