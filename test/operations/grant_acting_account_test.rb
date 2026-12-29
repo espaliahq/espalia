@@ -23,6 +23,8 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
     ActsAsTenant.with_tenant(@tenant) { "Operations::#{operation}".constantize.call(context:, params:) }
   end
 
+  def added_by_names = call("OrgGraph::Editors")[:editors].to_h { [ it[:name], it[:added_by] ] }
+
   def last_event
     Rails.configuration.event_store.read.stream(EventStreamNaming.tenant_account_grants_stream(tenant: @tenant)).backward.first
   end
@@ -83,5 +85,35 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
 
     assert_nil last_event.data[:added_by_id]
     assert_equal @admin_with_no_person.user_id, last_event.data[:added_by_user_id]
+  end
+
+  context "the editor list" do
+    should "say a platform admin gave the grant, and never their address" do
+      call("OrgGraph::AddEditor", person_id: @member.person_id)
+
+      assert_equal({ "Mo Member" => HrisLeavingsConfirmation::PLATFORM_ADMIN }, added_by_names)
+    end
+
+    should "say an admin with no person gave it, then a former member once their membership is forgotten" do
+      call("OrgGraph::AddEditor", context: as_account(@admin_with_no_person), person_id: @member.person_id)
+      assert_equal({ "Mo Member" => HrisLeavingsConfirmation::AN_ADMIN }, added_by_names)
+
+      @admin_with_no_person.update_columns(forgotten_at: Time.current)
+      assert_equal({ "Mo Member" => Person::FORMER_MEMBER }, added_by_names)
+    end
+
+    should "name an admin who has been linked to a person since" do
+      call("OrgGraph::AddEditor", context: as_account(@admin_with_no_person), person_id: @member.person_id)
+      ActsAsTenant.with_tenant(@tenant) { @admin_with_no_person.update_columns(person_id: create(:person, tenant: @tenant, name: "Lin Later").id) }
+
+      assert_equal({ "Mo Member" => "Lin Later" }, added_by_names)
+    end
+
+    should "leave a grant a reconcile recorded with no granter" do
+      @member.update_columns(org_graph_editor: true)
+      ActsAsTenant.with_tenant(@tenant) { AccountGrants::CommandHandler.new.add(:org_graph_editor, @member, already_held: true) }
+
+      assert_equal({ "Mo Member" => nil }, added_by_names)
+    end
   end
 end
