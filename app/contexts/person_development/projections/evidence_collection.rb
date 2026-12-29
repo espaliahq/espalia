@@ -30,7 +30,9 @@ class PersonDevelopment::Projections::EvidenceCollection
   #     `FrameworkVersionMigrated` maintain link rows. The
   #     `evidence_items` content row (incl. its origin coordinate columns)
   #     is unchanged from v2.
-  CODE_VERSION = 3
+  # 4 — an item whose last link an `archived` mapping removes stays active,
+  #     unplaced, instead of being withdrawn as orphaned (#616).
+  CODE_VERSION = 4
 
   # @return [Array<Class>] event classes this projection handles
   def self.handled_events
@@ -86,14 +88,16 @@ class PersonDevelopment::Projections::EvidenceCollection
   # there — see `rekey_links`); `same` carries no survivor and is a no-op, as
   # is a self-mapping; `archived`/`split` remove the matching link rows (the
   # underlying capability is gone, so the evidence has nowhere to live
-  # there). An item is withdrawn only when it has NO remaining active links
-  # after the pass — multi-link items that still have a home survive. `new`
-  # is a no-op (no predecessor evidence).
+  # there). An item an `archived` mapping leaves with no active link stays
+  # active and unplaced, waiting for a new placement: it is history, and its
+  # origin columns still name the retired cell. One only a `split` leaves
+  # with none is withdrawn. `new` is a no-op (no predecessor evidence).
   def handle_framework_version_migrated(event)
     person_id = event.metadata[:person_id]
     framework_id = event.data[:framework_id]
     timestamp = event.metadata[:timestamp] || Time.current
     touched_evidence_ids = []
+    stranded_evidence_ids = []
 
     event.data[:mappings].each do |mapping|
       link_scope = EvidenceLink.where(
@@ -115,7 +119,8 @@ class PersonDevelopment::Projections::EvidenceCollection
         rekey_links(link_scope, to_stable_id, timestamp)
         item_scope.update_all(capability_stable_id: to_stable_id, updated_at: Time.current)
       when "archived", "split"
-        touched_evidence_ids.concat(link_scope.pluck(:evidence_id))
+        (mapping[:mapping_type] == "archived" ? stranded_evidence_ids : touched_evidence_ids)
+          .concat(link_scope.pluck(:evidence_id))
         link_scope.where(link_status: "active").update_all(
           link_status: "removed",
           removed_at: timestamp,
@@ -126,7 +131,7 @@ class PersonDevelopment::Projections::EvidenceCollection
       end
     end
 
-    withdraw_items_without_active_links(touched_evidence_ids.uniq, timestamp)
+    withdraw_items_without_active_links(touched_evidence_ids.uniq - stranded_evidence_ids, timestamp)
   end
 
   # Moves every link in `scope` (links anchored on the retiring capability)

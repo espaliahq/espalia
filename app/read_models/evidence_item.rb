@@ -116,9 +116,10 @@ class EvidenceItem < ApplicationRecord
   scope :for_cycle, ->(cycle_id) { where(cycle_id: cycle_id) }
   scope :for_capability, ->(stable_id) { where(capability_stable_id: stable_id) }
   scope :at_level, ->(ordinal) { where(level_ordinal: ordinal) }
-  # Active items with no ACTIVE link. Only an item recorded unplaced can be
-  # here: the aggregate refuses to remove a placed item's last link, and a
-  # framework migration that strips every link withdraws the item.
+  # Active items with no ACTIVE link: one recorded unplaced, or one whose
+  # last link a publish removed by archiving its capability. The aggregate
+  # refuses to remove a placed item's last link, so only an item stranded by
+  # a publish keeps its origin columns here (see {#stranded?}).
   scope :unplaced, -> {
     active.where.not(EvidenceLink.active.where("evidence_links.evidence_id = evidence_items.id").arel.exists)
   }
@@ -204,6 +205,14 @@ class EvidenceItem < ApplicationRecord
   # @return [Boolean]
   def unplaced?
     !withdrawn? && !evidence_links.active.exists?
+  end
+
+  # Whether a publish archived the capability holding this item's last link.
+  # An item recorded unplaced has no origin until its first placement.
+  #
+  # @return [Boolean]
+  def stranded?
+    capability_stable_id.present? && unplaced?
   end
 
   private
