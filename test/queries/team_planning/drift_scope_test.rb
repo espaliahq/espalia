@@ -220,6 +220,19 @@ class TeamPlanning::DriftScopeTest < ActiveSupport::TestCase
     assert_equal "Field", scope.name_of("field")
   end
 
+  should "judge who leaves on a unit move by the units it carries, not by the whole tree" do
+    teams = Array.new(300) { "team-#{it}" }
+    @base = @base.with(units: [ Unit.new(@engineering, nil), *teams.map { Unit.new(it, @engineering) } ])
+    scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })
+    moves = teams.map { change(:unit_moved, 5, person_id: nil, unit_id: it, before: { "parent_id" => @engineering }, after: { "parent_id" => @sales }) }
+    walks = 0
+    scope.singleton_class.prepend(Module.new { define_method(:covered_unit?) { |*args| walks += 1; super(*args) } })
+    scope.call(moves, through: Date.new(2026, 1, 10))
+
+    assert_operator walks, :<, 10 * moves.size
+    assert_equal [ "Team-0", "Team-299" ], [ scope.name_of("team-0"), scope.name_of("team-299") ]
+  end
+
   should "still cover a unit the plan covers today that was renamed outside before today and brought back" do
     @base = @base.with(units: [ Unit.new(@engineering, nil), Unit.new("field", @engineering) ])
     scope = TeamPlanning::DriftScope.new(@base, [ @base ], parents: { @sales => nil })

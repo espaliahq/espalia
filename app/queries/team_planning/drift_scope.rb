@@ -66,7 +66,7 @@ class TeamPlanning::DriftScope
     @shown = based | @pinned | base.known_unit_ids | @roots
     @unseen = Set.new
     @names = names.merge(base.units.to_h { [ it.id, it.name ] })
-    @inside = (@parents.keys | @roots.to_a).select { covered_unit?(it) }.to_set
+    @children = @parents.each_with_object(Hash.new { |children, id| children[id] = Set.new }) { |(id, parent_id), children| children[parent_id] << id if parent_id }
     @left = {}
     @known = Set.new
     @settled = nil
@@ -199,11 +199,24 @@ class TeamPlanning::DriftScope
   # Holds the name each unit had as it stopped being covered, by its own move
   # or one above it.
   def regroup(change)
-    @names[change.unit_id] = change.after&.dig("name") if change.kind == :unit_created
-    @parents[change.unit_id] = change.after&.dig("parent_id")
-    now = (@parents.keys | @roots.to_a).select { covered_unit?(it) }.to_set
-    (@inside - now).each { @left[it] = @names[it] }
-    @inside = now
+    unit_id = change.unit_id
+    @names[unit_id] = change.after&.dig("name") if change.kind == :unit_created
+    carried = carried(unit_id)
+    inside = carried.select { covered_unit?(it) }
+    @children[@parents[unit_id]].delete(unit_id) if @parents[unit_id]
+    @parents[unit_id] = change.after&.dig("parent_id")
+    @children[@parents[unit_id]] << unit_id if @parents[unit_id]
+    inside.each { @left[it] = @names[it] unless covered_unit?(it) }
+  end
+
+  # The unit and every unit beneath it, which a move of the unit carries.
+  def carried(unit_id)
+    seen = Set[unit_id]
+    queue = [ unit_id ]
+    while (id = queue.shift)
+      @children.fetch(id, []).each { queue << it if seen.add?(it) }
+    end
+    seen
   end
 
   def renamed(change)
