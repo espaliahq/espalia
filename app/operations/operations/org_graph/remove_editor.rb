@@ -21,7 +21,7 @@ class Operations::OrgGraph::RemoveEditor < Operations::Base
   # @raise [ParameterError] for a person with no account, or only admin ones without the right
   def perform
     ensure_removable!(:org_graph_editor, "an admin may always edit the Org Graph")
-    grant_handler.remove_from_person(:org_graph_editor, params[:person_id].to_s.downcase, removed_by_id: context.person&.id)
+    grant_handler.remove_from_person(:org_graph_editor, params[:person_id].to_s.downcase, **acted_by(:removed))
     editors_payload
   end
 end

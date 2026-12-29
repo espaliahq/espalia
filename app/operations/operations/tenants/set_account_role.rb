@@ -41,7 +41,7 @@ class Operations::Tenants::SetAccountRole < Operations::Base
 
     account = named_account(role)
 
-    AccountGrants::CommandHandler.new.set_role(account, role, set_by_id: context.person&.id)
+    AccountGrants::CommandHandler.new.set_role(account, role, **acted_by(:set))
     { account_id: account.id, person_id: account.person_id, role: account.reload.role }
   rescue AccountGrants::Aggregate::LastAdmin
     raise ParameterError, "role: that is the last tenant administrator, so promote another member first"

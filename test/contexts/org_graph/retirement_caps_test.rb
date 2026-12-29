@@ -26,6 +26,19 @@ class OrgGraph::RetirementCapsTest < ActiveSupport::TestCase
     end
   end
 
+  should "say a retirement changed back whole was changed back, though an end it capped stays (#784)" do
+    as_tenant do
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-15")
+      @structure.retire_unit(@billing, effective_on: "2026-07-10")
+      @people.leave(@ada.id, provider: "espalia", effective_on: "2026-07-05")
+    end
+    cause = retirement_cause
+    assert_includes as_tenant { OrgUnitActivity.caused_by(cause).map(&:event_type) }, "MembershipEndMoved"
+    assert_equal 1, change_back_retirement
+
+    assert_equal "This change has already been changed back", as_tenant { handler.group_refusal(cause) }
+  end
+
   context "a leaving corrected past a retirement" do
     setup do
       as_tenant do

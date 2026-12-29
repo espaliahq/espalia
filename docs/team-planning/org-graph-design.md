@@ -509,7 +509,8 @@ wherever the change itself would be. It is refused, too:
 - for a change already changed back;
 - for a change to a unit retired since, or a move back beneath a parent retired since, which asks for that retirement to be changed back first, naming the unit, or says so where a succession or an HRIS retired it;
 - for one a later change to the same fact has overtaken, in any unit it touched, so a
-  correction never silently undoes someone else's;
+  correction never silently undoes someone else's. The refusal names that change and its date,
+  and where another provider supplied it;
 - for creating or succeeding a unit, which reshape the structure rather than
   change one fact.
 - when the aggregate would write something else, such as ending a moved membership

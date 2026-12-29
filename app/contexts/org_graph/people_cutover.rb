@@ -81,32 +81,38 @@ class OrgGraph::PeopleCutover
   # The facts to record someone with from their row. A person carrying an
   # HRIS external id is recorded as that provider's; anyone else, such as
   # someone added by hand or on first sign-in, as Espalia's. A leaver leaves
-  # on the date {leaving} finds.
+  # on the date {leaving} finds; a later termination date is kept only for
+  # someone recorded as their HRIS's, as Espalia holds no HRIS date.
   #
   # @param person [Person]
   # @param on [Date] the cut-over date, the tenant's today unless given
   # @return [Hash] keywords for {OrgGraph::CommandHandler#record_person}
   def self.row_facts(person, on: Tenant.today)
     employment_status = OrgGraph::Projections::PeopleColumns.employment_status(person.status)
-    { provider: provider_for(person), effective_on: on, employment_status:,
-      title: person.job_title, manager_id: person.manager_id == person.id ? nil : person.manager_id,
-      **(leaving(person, on:) if employment_status == "left") }
+    provider = provider_for(person)
+    leaving = leaving(person, on:) if employment_status == "left"
+    leaving = leaving.except(:upcoming_left_on) if leaving && provider == OrgGraph::StructureAggregate::ESPALIA
+    { provider:, effective_on: on, employment_status:,
+      title: person.job_title, manager_id: person.manager_id == person.id ? nil : person.manager_id, **leaving }
   end
 
   # When a leaver left, from the best evidence their row holds, shared by
   # the cut-over and a sync so the two agree. Nothing records when a row
   # became inactive, so an inactive row's last update stands in for it, but
   # only from before that day. Any later write moves it, so it can fall
-  # after they truly left.
+  # after they truly left. A termination date after `on` doesn't date the
+  # leaving; it is held as upcoming, to correct the date on its day.
   #
   # @param person [Person]
   # @param on [Date] the day they are first recorded: the cut-over date, or a sign-in or sync after it
-  # @return [Hash] :left_on and :left_on_source, one of {OrgGraph::PersonAggregate::LEFT_ON_SOURCES}
+  # @return [Hash] :left_on and :left_on_source, one of {OrgGraph::PersonAggregate::LEFT_ON_SOURCES},
+  #   and :upcoming_left_on when the termination date falls after `on`
   def self.leaving(person, on: Tenant.today)
-    evidence = { "hris_termination_date" => Hris::BaseAdapter.terminated_on(person)&.then { Date.iso8601(it) },
+    terminated_on = Hris::BaseAdapter.terminated_on(person)&.then { Date.iso8601(it) }
+    evidence = { "hris_termination_date" => terminated_on,
                  "row_updated" => (Tenant.current!.today(at: person.updated_at) if person.updated_at && person.status == "inactive")&.then { it if it < on } }
     source, left_on = evidence.find { |_, date| date && date <= on } || [ "first_recorded", on ]
-    { left_on:, left_on_source: source }
+    { left_on:, left_on_source: source, **({ upcoming_left_on: terminated_on } if terminated_on && terminated_on > on) }
   end
 
   # The provider {OrgGraph::CommandHandler} lets record the person: their

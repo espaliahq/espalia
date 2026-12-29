@@ -74,7 +74,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
     ended = latest(@platform)
 
     assert_equal "MembershipEnded", ended.event_type
-    assert_raises(RuntimeError, match: "A later change has replaced this one") { change_back(moved) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Platform on 2026-02-01 replaced this since, so it can't be changed back") { change_back(moved) }
     assert_raises(RuntimeError, match: "can't join a unit") { change_back(ended) }
     assert_nil membership(@ada, @platform)
     assert_not moved.reload.changed_back?
@@ -202,7 +202,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
     set = latest(@payments)
     as_tenant { @handler.set_membership(@ada.id, @payments, **ESPALIA, allocation: 0.5) }
-    assert_raises(RuntimeError, match: "later change") { change_back(set) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Payments on 2026-02-01 replaced this") { change_back(set) }
 
     overtaking = latest(@payments)
     change_back(overtaking)
@@ -216,7 +216,49 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       @handler.set_membership(@ada.id, @payments, **ESPALIA)
     end
 
-    assert_raises(RuntimeError, match: "later change") { change_back(latest(@platform)) }
+    assert_raises(RuntimeError, match: "A change to someone's membership of Payments on 2026-02-01 replaced this") { change_back(latest(@platform)) }
+  end
+
+  should "name the change that replaced it, and give no advice a change back of it can't meet (#784)" do
+    as_tenant { @structure.rename_unit(@platform, "Ledger", effective_on: "2026-01-10") }
+    first = latest(@platform)
+    as_tenant { @structure.rename_unit(@platform, "Hub", effective_on: "2026-01-20") }
+    change_back(latest(@platform))
+
+    assert_raises(RuntimeError, match: "Renaming Ledger on 2026-01-20 replaced this since, so it can't be changed back") do
+      change_back(as_tenant { first.reload })
+    end
+  end
+
+  should "send a grant to the Org Graph settings a tenant admin keeps, not change it back (#784)" do
+    as_tenant do
+      account = create(:tenant_user, tenant: @tenant, person: @ada)
+      AccountGrants::CommandHandler.new.add(:org_graph_editor, account, added_by_id: @lead.id, effective_on: Date.new(2026, 2, 1))
+    end
+    grant = as_tenant { OrgUnitActivity.for_organisation.first }
+
+    assert_raises(RuntimeError, match: "A tenant admin changes who may edit the Org Graph in Org Graph settings") { change_back(grant) }
+  end
+
+  should "say a rename was already changed back before naming the unit's retirement since (#784)" do
+    as_tenant { @structure.rename_unit(@platform, "Ledger", effective_on: "2026-01-10") }
+    rename = latest(@platform)
+    change_back(rename)
+    as_tenant { @structure.retire_unit(@platform, effective_on: "2026-01-20") }
+
+    assert_raises(RuntimeError, match: "This change has already been changed back") { change_back(as_tenant { rename.reload }) }
+  end
+
+  should "name the unit's retirement since before a restoration that can't come back while it stands (#784)" do
+    as_tenant { @structure.rename_unit(@platform, "Ledger", effective_on: "2026-01-10") }
+    rename = latest(@platform)
+    change_back(rename)
+    change_back(latest(@platform))
+    as_tenant { @structure.retire_unit(@platform, effective_on: "2026-01-20") }
+
+    assert_raises(RuntimeError, match: "Ledger is retired, so change its retirement back first") do
+      change_back(as_tenant { rename.reload })
+    end
   end
 
   should "check for a later change only once it holds the lock ordinary writes take" do
@@ -229,7 +271,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       super(**options)
     end
 
-    assert_raises(RuntimeError, match: "later change") do
+    assert_raises(RuntimeError, match: "Renaming Payments Next on 2026-02-01 replaced this") do
       as_tenant { OrgGraph::ChangeBackHandler.new(actor: SYSTEM, repository:).change_back(renamed) }
     end
     assert_not renamed.reload.changed_back?
@@ -332,7 +374,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
 
       assert_nil as_tenant { page.call.group_refusal(cause) }
       change_back(latest(@payments))
-      assert_match "Part of this change", as_tenant { page.call.group_refusal(cause) }
+      assert_equal "This change has already been changed back", as_tenant { page.call.group_refusal(cause) }
     end
 
     should "refuse once one part has been changed back alone, and point to changing back the rest one at a time" do
@@ -373,7 +415,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       change_back(inverse_of(rename))
       as_tenant { @structure.rename_unit(@payments, "Ledger", effective_on: "2026-02-01") }
 
-      assert_raises(RuntimeError, match: "later change") { change_back_group("request-1") }
+      assert_raises(RuntimeError, match: "Renaming Ledger on 2026-02-01 replaced this") { change_back_group("request-1") }
       assert_equal "Ledger", unit_name(@payments)
     end
 
@@ -1005,6 +1047,29 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
       assert_not(as_tenant { OrgUnitActivity.caused_by("approval-1").any?(&:changed_back?) })
     end
 
+    should "say the whole group was changed back once every part has been, not that only part was (#784)" do
+      as_tenant do
+        request = OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.move_membership(@ada.id, @payments, @platform, effective_on: "2026-02-01")
+        request.move_membership(@grace.id, @payments, @platform, effective_on: "2026-02-01")
+      end
+      as_tenant { OrgUnitActivity.caused_by("request-1").where(unit_id: @platform).to_a }.each { change_back(it) }
+
+      assert_equal "This change has already been changed back", group_refusal("request-1")
+      assert_raises(RuntimeError, match: "This change has already been changed back") { change_back_group("request-1") }
+    end
+
+    should "still say only part was changed back while another part stands (#784)" do
+      as_tenant do
+        request = OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1")
+        request.move_membership(@ada.id, @payments, @platform, effective_on: "2026-02-01")
+        request.move_membership(@grace.id, @payments, @platform, effective_on: "2026-02-01")
+      end
+      change_back(as_tenant { OrgUnitActivity.caused_by("request-1").find_by!(unit_id: @platform, person_id: @ada.id) })
+
+      assert_equal "Part of this change has already been changed back; change the rest back one entry at a time", group_refusal("request-1")
+    end
+
     should "refuse the whole group once a change from outside it has overtaken any part" do
       as_tenant do
         request = OrgGraph::CommandHandler.new(actor: SYSTEM, cause_id: "request-1")
@@ -1013,7 +1078,7 @@ class OrgGraph::ChangeBackHandlerTest < ActiveSupport::TestCase
         @handler.set_membership(@grace.id, @platform, **ESPALIA, allocation: 0.5)
       end
 
-      assert_raises(RuntimeError, match: "later change") { change_back_group("request-1") }
+      assert_raises(RuntimeError, match: "A change to someone's membership of Platform on 2026-02-01 replaced this") { change_back_group("request-1") }
       assert membership(@ada, @platform)
     end
 
