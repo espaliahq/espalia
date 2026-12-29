@@ -83,8 +83,11 @@ class Frameworks::SettingsController < ApplicationController
   def resolve_int_value(value, key)
     return nil if value.blank?
 
-    Integer(value.to_s, 10, exception: false) ||
-      raise(Operations::Base::ParameterError, "#{setting_label(key)} must be a whole number.")
+    # The browser's number field sends a whole number as typed, "2.0" included.
+    number = BigDecimal(value.to_s, exception: false)
+    return number.to_i if number&.finite? && number.frac.zero?
+
+    raise Operations::Base::ParameterError, "#{setting_label(key)} must be a whole number."
   end
 
   # @param key [Symbol]

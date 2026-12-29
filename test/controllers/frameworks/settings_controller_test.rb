@@ -127,7 +127,7 @@ class Frameworks::SettingsControllerTest < ActionDispatch::IntegrationTest
     should "refuse an over-performance cap that isn't a whole number rather than store 0 (#602)" do
       sign_in @admin_user
 
-      %w[abc 2.5].each do |value|
+      %w[abc 2.5 Infinity].each do |value|
         patch framework_settings_path(framework_id: @framework_id),
               params: { settings: { overperformance_cap: value } }
 
@@ -138,6 +138,18 @@ class Frameworks::SettingsControllerTest < ActionDispatch::IntegrationTest
       ActsAsTenant.with_tenant(@tenant) do
         assert_equal PersonDevelopment::Scoring::DEFAULT_OVERPERFORMANCE_CAP,
                      FrameworkState::Framework.find_by!(framework_id: @framework_id).overperformance_cap
+      end
+    end
+
+    should "store a cap typed as a whole number with a decimal point (#602)" do
+      sign_in @admin_user
+      patch framework_settings_path(framework_id: @framework_id),
+            params: { settings: { overperformance_cap: "2.0" } }
+
+      assert_redirected_to framework_settings_path(framework_id: @framework_id)
+      assert_nil flash[:alert]
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_equal 2, FrameworkState::Framework.find_by!(framework_id: @framework_id).overperformance_cap
       end
     end
 
