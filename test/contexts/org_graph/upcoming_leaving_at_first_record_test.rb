@@ -6,7 +6,7 @@ require "test_helper"
 # date the evidence gives today and holds the later one as upcoming.
 class OrgGraph::UpcomingLeavingAtFirstRecordTest < ActiveSupport::TestCase
   setup do
-    @tenant = create(:tenant)
+    @tenant = create(:tenant, :with_hibob_config)
     @handler = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
     @today = @tenant.today
     @terminates = @today + 30
@@ -59,6 +59,16 @@ class OrgGraph::UpcomingLeavingAtFirstRecordTest < ActiveSupport::TestCase
       record
 
       assert as_tenant { @handler.drop_disconnected_upcoming_leaving(@leaver.id, provider: "hibob", today: @today, connected_as: -> { "another" }) }
+      assert_nil person.upcoming_leaving
+    end
+
+    should "hold no termination date while the HRIS sync is off" do
+      @tenant.hris_config.sync_enabled = false
+      @tenant.save!
+
+      record
+
+      assert_equal Date.new(2025, 6, 30), person.left_on
       assert_nil person.upcoming_leaving
     end
 

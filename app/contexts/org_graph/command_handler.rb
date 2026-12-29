@@ -736,11 +736,13 @@ class OrgGraph::CommandHandler
   def today = ActsAsTenant.current_tenant.today
 
   # Stamped with the account saved now, read under the lock a settings save
-  # takes, so a disconnect that commits after this drops the date.
+  # takes, so a disconnect that commits after this drops the date. With the
+  # sync off, no drop would ever reach it, so none is held.
   def hold_upcoming_leaving(person, left_on, provider:, effective_on:)
     return if provider == ESPALIA
 
-    person.match_status("left", provider:, effective_on:, left_on:, connection_digest: ActsAsTenant.current_tenant.saved_hris_connection_digest)
+    sync = ActsAsTenant.current_tenant.saved_hris_sync
+    person.match_status("left", provider:, effective_on:, left_on:, connection_digest: sync.connection_digest) if sync.writes
   end
 
   # After a return the stream and the HRIS can each hold the later start, so
