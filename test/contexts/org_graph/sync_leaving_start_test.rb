@@ -27,6 +27,19 @@ class OrgGraph::SyncLeavingStartTest < ActiveSupport::TestCase
     sync("2026-11-01", "left", left_on: "2026-11-01")
   end
 
+  # An upcoming date as a stream written before this floor could hold it.
+  def hold(left_on)
+    as_tenant do
+      Rails.configuration.event_store.publish(
+        OrgGraph::Events::UpcomingLeavingDateRecorded.new(data: { person_id: @ada.id, **ESPALIA, effective_on: "2026-11-02", left_on: },
+                                                         metadata: { tenant_id: @tenant.id }),
+        stream_name: EventStreamNaming.person_stream(@ada.id)
+      )
+    end
+  end
+
+  def apply(today) = as_tenant { @handler.apply_upcoming_leaving(@ada.id, today: Date.parse(today)) }
+
   context "a sync moving someone to left" do
     should "date a leaving before every recorded start on the sync's day" do
       hire_with_start_ahead
@@ -81,6 +94,25 @@ class OrgGraph::SyncLeavingStartTest < ActiveSupport::TestCase
       sync("2026-05-01", "left", left_on: "2026-03-31")
 
       assert_equal Date.new(2026, 3, 31), person.left_on
+    end
+  end
+
+  context "the hourly job applying a held date" do
+    setup { left_before_start_ahead }
+
+    should "refuse a held date before every recorded start" do
+      hold("2026-11-10")
+
+      assert_equal :refused, apply("2026-11-10")
+      assert_equal Date.new(2026, 11, 1), person.left_on
+      assert_nil person.upcoming_leaving
+    end
+
+    should "apply a held date on or after the earliest recorded start" do
+      hold("2026-11-25")
+
+      assert_equal :applied, apply("2026-11-25")
+      assert_equal Date.new(2026, 11, 25), person.left_on
     end
   end
 

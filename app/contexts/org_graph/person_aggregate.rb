@@ -707,7 +707,7 @@ class OrgGraph::PersonAggregate
       return :disconnected
     end
 
-    return refuse_upcoming_leaving(today) unless provider_holds && !before_start?(left_on) && !before_return?(left_on)
+    return refuse_upcoming_leaving(today) unless provider_holds && !before_first_start?(left_on) && !before_start?(left_on) && !before_return?(left_on)
 
     correct_leaving_date(left_on, @upcoming_leaving[:provider], upcoming_since: @upcoming_leaving[:upcoming_since])
     :applied
