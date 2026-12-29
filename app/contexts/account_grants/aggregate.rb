@@ -34,7 +34,7 @@ class AccountGrants::Aggregate
   # What the addition that gave a held grant recorded: when it took effect,
   # who gave it, and whether it was held before grants were events.
   # An actor with no person here is named by their login, in added_by_user_id.
-  Holding = Data.define(:person_id, :since, :added_by_id, :added_by_user_id, :already_held)
+  Holding = Data.define(:person_id, :since, :added_by_id, :added_by_user_id, :as_platform_admin, :already_held)
 
   # An account's roles, named as TenantUser's.
   ROLES = TenantUser::ROLES.values.freeze
@@ -179,15 +179,16 @@ class AccountGrants::Aggregate
   # @param effective_on [Date, String]
   # @param added_by_id [String, nil] person_id of the actor
   # @param added_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
   # @param already_held [Boolean] true when recording a grant held before it was an event
   # @raise [KeyError] for an unknown grant
-  def add(grant, tenant_user_id:, person_id:, effective_on:, added_by_id: nil, added_by_user_id: nil, already_held: false)
+  def add(grant, tenant_user_id:, person_id:, effective_on:, added_by_id: nil, added_by_user_id: nil, as_platform_admin: false, already_held: false)
     added = EVENTS.fetch(grant).fetch(:added)
     return if holds?(grant, tenant_user_id)
 
     apply(added.new(data: {
       tenant_user_id: tenant_user_id.to_s, person_id: person_id, effective_on: effective_on.to_date.iso8601,
-      added_by_id: added_by_id, already_held: already_held, **by_user(:added, added_by_id, added_by_user_id)
+      added_by_id: added_by_id, already_held: already_held, **by_user(:added, added_by_id, added_by_user_id, as_platform_admin)
     }))
   end
 
@@ -197,14 +198,15 @@ class AccountGrants::Aggregate
   # @param effective_on [Date, String]
   # @param removed_by_id [String, nil] person_id of the actor
   # @param removed_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
   # @raise [KeyError] for an unknown grant
-  def remove(grant, tenant_user_id:, person_id:, effective_on:, removed_by_id: nil, removed_by_user_id: nil)
+  def remove(grant, tenant_user_id:, person_id:, effective_on:, removed_by_id: nil, removed_by_user_id: nil, as_platform_admin: false)
     removed = EVENTS.fetch(grant).fetch(:removed)
     return unless holds?(grant, tenant_user_id)
 
     apply(removed.new(data: {
       tenant_user_id: tenant_user_id.to_s, person_id: person_id, effective_on: effective_on.to_date.iso8601,
-      removed_by_id: removed_by_id, **by_user(:removed, removed_by_id, removed_by_user_id)
+      removed_by_id: removed_by_id, **by_user(:removed, removed_by_id, removed_by_user_id, as_platform_admin)
     }))
   end
 
@@ -217,12 +219,13 @@ class AccountGrants::Aggregate
   # @param effective_on [Date, String]
   # @param set_by_id [String, nil] person_id of the actor
   # @param set_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
   # @param already_held [Boolean] true when recording a role held before it was an event
   # @param admitted [Array<String>, nil] the tenant's admitted accounts, so only they count as
   #   admins; nil where no admin can be demoted, as for an account just inserted
   # @raise [ArgumentError] for an unknown role
   # @raise [LastAdmin] when it would demote the tenant's last admitted admin
-  def set_role(tenant_user_id:, person_id:, role:, effective_on:, set_by_id: nil, set_by_user_id: nil, already_held: false,
+  def set_role(tenant_user_id:, person_id:, role:, effective_on:, set_by_id: nil, set_by_user_id: nil, as_platform_admin: false, already_held: false,
                admitted: nil)
     role = role.to_s
     raise ArgumentError, "unknown role: #{role}" unless ROLES.include?(role)
@@ -233,7 +236,7 @@ class AccountGrants::Aggregate
 
     apply(AccountGrants::Events::AccountRoleSet.new(data: {
       tenant_user_id: id, person_id: person_id, role: role, effective_on: effective_on.to_date.iso8601,
-      set_by_id: set_by_id, already_held: already_held, **by_user(:set, set_by_id, set_by_user_id)
+      set_by_id: set_by_id, already_held: already_held, **by_user(:set, set_by_id, set_by_user_id, as_platform_admin)
     }))
   end
 
@@ -242,13 +245,14 @@ class AccountGrants::Aggregate
   # @param effective_on [Date, String]
   # @param removed_by_id [String, nil] person_id of the actor, nil when reconcile records it
   # @param removed_by_user_id [String, nil] user_id of an actor with no person here
-  def remove_role(tenant_user_id:, person_id:, effective_on:, removed_by_id: nil, removed_by_user_id: nil)
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
+  def remove_role(tenant_user_id:, person_id:, effective_on:, removed_by_id: nil, removed_by_user_id: nil, as_platform_admin: false)
     id = tenant_user_id.to_s
     return unless @roles.key?(id)
 
     apply(AccountGrants::Events::AccountRoleRemoved.new(data: {
       tenant_user_id: id, person_id: person_id, effective_on: effective_on.to_date.iso8601,
-      removed_by_id: removed_by_id, **by_user(:removed, removed_by_id, removed_by_user_id)
+      removed_by_id: removed_by_id, **by_user(:removed, removed_by_id, removed_by_user_id, as_platform_admin)
     }))
   end
 
@@ -260,6 +264,7 @@ class AccountGrants::Aggregate
   # @param effective_on [Date, String]
   # @param linked_by_id [String, nil] person_id of the actor
   # @param linked_by_user_id [String, nil] user_id of an actor with no person here
+  # @param as_platform_admin [Boolean] true when that actor had no membership here
   # @param match [String, nil] one of {MATCHES}, nil when recorded as held
   # @param already_held [Boolean] true when recording a link made before links were events
   # @param tie_released [Boolean] true when the person the account is tied to is no longer admitted
@@ -271,7 +276,7 @@ class AccountGrants::Aggregate
   # @raise [PersonForgotten] when the person was forgotten
   # @raise [TiedElsewhere] when a link other than an admin's names someone the account isn't tied to
   # @raise [PersonTiedElsewhere] when an admin's link names someone another account with no person is tied to
-  def link_account(tenant_user_id:, person_id:, effective_on:, linked_by_id: nil, linked_by_user_id: nil, match: nil,
+  def link_account(tenant_user_id:, person_id:, effective_on:, linked_by_id: nil, linked_by_user_id: nil, as_platform_admin: false, match: nil,
                    already_held: false, tie_released: false, linked_in_column: false, tied_in_column: false, live: nil)
     raise ArgumentError, "unknown match: #{match}" unless match.nil? || MATCHES.include?(match.to_s)
 
@@ -292,7 +297,7 @@ class AccountGrants::Aggregate
     apply(AccountGrants::Events::AccountLinkedToPerson.new(data: {
       tenant_user_id: id, person_id: person_id, effective_on: effective_on.to_date.iso8601,
       linked_by_id: linked_by_id, match: match&.to_s, already_held: already_held,
-      **by_user(:linked, linked_by_id, linked_by_user_id)
+      **by_user(:linked, linked_by_id, linked_by_user_id, as_platform_admin)
     }))
   end
 
@@ -345,7 +350,8 @@ class AccountGrants::Aggregate
       data = event.data
       @holdings[grant][data[:tenant_user_id]] = Holding.new(
         person_id: data[:person_id], since: Date.iso8601(data[:effective_on]),
-        added_by_id: data[:added_by_id], added_by_user_id: data[:added_by_user_id], already_held: data[:already_held] == true
+        added_by_id: data[:added_by_id], added_by_user_id: data[:added_by_user_id],
+        as_platform_admin: data[:as_platform_admin] == true, already_held: data[:already_held] == true
       )
     end
     on(events.fetch(:removed)) { |event| @holdings[grant].delete(event.data[:tenant_user_id]) }
@@ -370,8 +376,13 @@ class AccountGrants::Aggregate
 
   private
 
-  # An actor with no person here is named by their login, as PersonLeft's marked_by_user_id does.
-  def by_user(verb, person_id, user_id) = person_id || user_id.nil? ? {} : { "#{verb}_by_user_id": user_id.to_s }
+  # An actor with no person here is named by their login, as PersonLeft's marked_by_user_id does, and
+  # one with no membership is marked as a platform admin then, as HrisLeavingsConfirmation marks one.
+  def by_user(verb, person_id, user_id, as_platform_admin)
+    return {} if person_id || user_id.nil?
+
+    { "#{verb}_by_user_id": user_id.to_s, **({ as_platform_admin: true } if as_platform_admin) }
+  end
 
   def tied_by_another?(tenant_user_id, person_id, live)
     @ties.any? do |other, tied|

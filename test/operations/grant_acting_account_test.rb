@@ -23,7 +23,7 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
     ActsAsTenant.with_tenant(@tenant) { "Operations::#{operation}".constantize.call(context:, params:) }
   end
 
-  def added_by_names = call("OrgGraph::Editors")[:editors].to_h { [ it[:name], it[:added_by] ] }
+  def added_by_names = call("OrgGraph::Editors", context: as_account(@admin))[:editors].to_h { [ it[:name], it[:added_by] ] }
 
   def last_event
     Rails.configuration.event_store.read.stream(EventStreamNaming.tenant_account_grants_stream(tenant: @tenant)).backward.first
@@ -38,13 +38,13 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
     should "name the platform admin's login on #{added.name.demodulize} and #{removed.name.demodulize}" do
       call(add, person_id: @member.person_id)
       assert_instance_of added, last_event
-      assert_equal({ added_by_id: nil, added_by_user_id: @platform_admin.id },
-                   last_event.data.slice(:added_by_id, :added_by_user_id))
+      assert_equal({ added_by_id: nil, added_by_user_id: @platform_admin.id, as_platform_admin: true },
+                   last_event.data.slice(:added_by_id, :added_by_user_id, :as_platform_admin))
 
       call(remove, person_id: @member.person_id)
       assert_instance_of removed, last_event
-      assert_equal({ removed_by_id: nil, removed_by_user_id: @platform_admin.id },
-                   last_event.data.slice(:removed_by_id, :removed_by_user_id))
+      assert_equal({ removed_by_id: nil, removed_by_user_id: @platform_admin.id, as_platform_admin: true },
+                   last_event.data.slice(:removed_by_id, :removed_by_user_id, :as_platform_admin))
     end
   end
 
@@ -54,6 +54,7 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
     assert_instance_of AccountGrants::Events::AccountRoleSet, last_event
     assert_nil last_event.data[:set_by_id]
     assert_equal @platform_admin.id, last_event.data[:set_by_user_id]
+    assert last_event.data[:as_platform_admin]
   end
 
   should "name the platform admin's login when they link an account" do
@@ -85,11 +86,20 @@ class Operations::GrantActingAccountTest < ActiveSupport::TestCase
 
     assert_nil last_event.data[:added_by_id]
     assert_equal @admin_with_no_person.user_id, last_event.data[:added_by_user_id]
+    assert_not last_event.data.key?(:as_platform_admin)
   end
 
   context "the editor list" do
     should "say a platform admin gave the grant, and never their address" do
       call("OrgGraph::AddEditor", person_id: @member.person_id)
+
+      assert_equal({ "Mo Member" => HrisLeavingsConfirmation::PLATFORM_ADMIN }, added_by_names)
+    end
+
+    should "keep saying a platform admin gave it after they lose the flag or join the tenant" do
+      call("OrgGraph::AddEditor", person_id: @member.person_id)
+      @platform_admin.update_columns(global_admin: false)
+      ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, user: @platform_admin, person: nil) }
 
       assert_equal({ "Mo Member" => HrisLeavingsConfirmation::PLATFORM_ADMIN }, added_by_names)
     end

@@ -14,7 +14,7 @@ module Operations::GrantHoldersPayload
     admins, holders = accounts.partition(&:admin?)
     holdings = AccountGrants::Repository.new.load_grants.holdings(grant)
     granters = granter_names(holdings.values.filter_map(&:added_by_id))
-    accounts_granting = granting_accounts(holdings.values.filter_map(&:added_by_user_id))
+    accounts_granting = granting_accounts(holdings.values.reject(&:as_platform_admin).filter_map(&:added_by_user_id))
     {
       key => holders.map { holder_payload(it, holdings[it.id], granters, accounts_granting) }.sort_by { it[:name].to_s },
       admins: admins.map { account_payload(it) }.sort_by { it[:name].to_s }
@@ -33,6 +33,7 @@ module Operations::GrantHoldersPayload
   def granter(holding, granters, accounts_granting)
     return granters[holding.added_by_id] || Person::FORMER_MEMBER if holding&.added_by_id
     return unless holding&.added_by_user_id
+    return HrisLeavingsConfirmation::PLATFORM_ADMIN if holding.as_platform_admin
 
     accounts_granting.fetch(holding.added_by_user_id) { Person::FORMER_MEMBER }
   end
@@ -48,9 +49,7 @@ module Operations::GrantHoldersPayload
   def granting_accounts(user_ids)
     return {} if user_ids.empty?
 
-    members = TenantUser.where(user_id: user_ids.uniq).includes(:person)
-                        .to_h { [ it.user_id, it.person&.name || HrisLeavingsConfirmation::AN_ADMIN ] }
-    admins = User.where(id: user_ids.uniq - members.keys, global_admin: true).pluck(:id)
-    admins.to_h { [ it, HrisLeavingsConfirmation::PLATFORM_ADMIN ] }.merge(members)
+    TenantUser.where(user_id: user_ids.uniq).includes(:person)
+              .to_h { [ it.user_id, it.person&.name || HrisLeavingsConfirmation::AN_ADMIN ] }
   end
 end

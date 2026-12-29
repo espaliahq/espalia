@@ -735,12 +735,15 @@ class Operations::Base
   protected
 
   # Who acted, as a grant event names them: their person here, or their login
-  # when they have none, as a platform admin may not.
+  # when they have none, marked as a platform admin's when they have no
+  # membership here either.
   #
   # @param verb [Symbol] the field's verb, e.g. :added for added_by_id
-  # @return [Hash{Symbol => String, nil}] `{ <verb>_by_id: }` or `{ <verb>_by_user_id: }`
+  # @return [Hash{Symbol => Object}] `{ <verb>_by_id: }`, or `{ <verb>_by_user_id:, as_platform_admin: }`
   def acted_by(verb)
-    context.person ? { "#{verb}_by_id": context.person.id } : { "#{verb}_by_user_id": context.user&.id }
+    return { "#{verb}_by_id": context.person.id } if context.person
+
+    { "#{verb}_by_user_id": context.user&.id, as_platform_admin: context.tenant_user.nil? }
   end
 
   # Pundit policy check against the AuthorizationContext.
