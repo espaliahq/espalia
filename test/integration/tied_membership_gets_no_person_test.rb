@@ -193,7 +193,7 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
         assert_select "h1, h2", text: TenantUser.derive_person_name(@moved.email)
         assert_includes response.body, @moved.email
         assert_includes response.body, "Promote to admin"
-        assert_includes response.body, ERB::Util.html_escape(TenantUser::NO_PERSON_YET)
+        assert_includes response.body, ERB::Util.html_escape(TenantUser::NO_PERSON_TIED)
         assert_not_includes response.body, "Add a framework collaborator role"
         assert_nil @tied.reload.person_id
       end
@@ -210,10 +210,10 @@ class TiedMembershipGetsNoPersonTest < ActionDispatch::IntegrationTest
 
       should "refuse adding or removing a collaborator role, saying the same" do
         post tenant_user_collaborators_path(@tied), params: { collaborator: { framework_id: SecureRandom.uuid_v7, role: "editor" } }
-        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+        assert_equal TenantUser::NO_PERSON_TIED, flash[:alert]
 
         delete tenant_user_collaborator_path(@tied, "#{SecureRandom.uuid_v7}:editor::")
-        assert_equal TenantUser::NO_PERSON_YET, flash[:alert]
+        assert_equal TenantUser::NO_PERSON_TIED, flash[:alert]
 
         assert_nil @tied.reload.person_id
       end
