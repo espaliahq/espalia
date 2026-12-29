@@ -2442,6 +2442,20 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_refused_whole retirement, "payments's structure changed since, so the retirement can't be changed back; change that back first"
     end
 
+    should "name the later change when the structure that stood withdrawn is two units above the retired one (#784)" do
+      crew, cell = Array.new(2) { SecureRandom.uuid_v7 }
+      levels = [ { level_id: crew, name: "Crew", parent_level_ids: [], top: true }, { level_id: cell, name: "Cell", parent_level_ids: [ crew ], top: false } ]
+      as_tenant { @admin.declare_structure(@payments, levels:, conversion: { @squad => crew }, effective_on: @start) }
+      till = create_unit("Till", cell, parent_id: @checkout)
+      retirement = retirement_cause(till)
+      as_tenant do
+        @admin.withdraw_structure(@payments, conversion: { crew => @squad, cell => @pod }, effective_on: @retired_on + 1)
+        @admin.declare_structure(@payments, levels:, conversion: { @squad => crew, @pod => cell }, effective_on: @today)
+      end
+
+      assert_refused_whole retirement, "Payments's structure changed since, so the retirement can't be changed back; change that back first"
+    end
+
     should "change back a retirement whose request then withdrew the structure above it" do
       lab = create_unit("Lab", @tribe)
       declare_group(lab)

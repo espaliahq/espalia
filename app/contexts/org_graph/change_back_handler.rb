@@ -726,11 +726,23 @@ class OrgGraph::ChangeBackHandler
              retired_ids = retirements.map(&:unit_id)
              rows.where(unit_id: [ *OrgUnit.where(id: retired_ids).pluck(:parent_id).compact,
                                    *OrgUnit.where(parent_id: retired_ids).ids ])
+                 .or(rows.where(event_type: "TaxonomyDefined", unit_id: ancestor_ids(retired_ids)))
     end
-    governing = structure_id ? [ structure_id ] : OrgUnit.where(id: retirements.map(&:unit_id)).pluck(:parent_id).compact
+    governing = structure_id ? [ structure_id ] : ancestor_ids(retirements.map(&:unit_id))
     near.where(position: (entries.map(&:position).max + 1)..)
         .or(near.where(event_type: "UnitRetired", effective_on: retirements.map(&:effective_on).min..))
         .order(:position).reject { it.event_type == "TaxonomyDefined" && governing.exclude?(it.unit_id) }
+  end
+
+  # A unit with no structure of its own answers to the nearest one above, so every unit above can govern.
+  def ancestor_ids(unit_ids)
+    above = []
+    parents = OrgUnit.where(id: unit_ids).pluck(:parent_id).compact
+    until parents.empty?
+      above.concat(parents)
+      parents = OrgUnit.where(id: parents).pluck(:parent_id).compact - above
+    end
+    above.uniq
   end
 
   def since(later, unit, owner, structure_id)
