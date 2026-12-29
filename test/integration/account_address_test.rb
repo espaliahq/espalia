@@ -24,10 +24,11 @@ class AccountAddressTest < ActionDispatch::IntegrationTest
       assert_response :success
     end
 
-    should "refuse a reset request for its address, and say so" do
+    should "send no reset for its address, and answer as for any other address" do
       assert_no_emails { post user_password_path, params: { user: { email: "first@example.com" } } }
 
-      assert_match "Please contact your administrator", response.body
+      assert_redirected_to new_user_session_path
+      assert_match(/If your email address exists/, flash[:notice])
     end
 
     should "refuse a reset link sent before the change" do
