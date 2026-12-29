@@ -52,13 +52,16 @@ module PersonDevelopment::SuggestionWrites
   # Takes this module's locks, in its order, and holds them to the commit. A
   # caller that appends to the stream before running a suggestion command
   # takes them first, or it can deadlock with a placement job that holds an
-  # item's lock and waits on that append. It doesn't refuse a forgotten
-  # person, so the caller still authorises first.
+  # item's lock and waits on that append. It holds the writer before the
+  # subject, as every write does. It doesn't refuse a forgotten person, so
+  # the caller still authorises first.
   #
   # @param person_id [String]
   # @param evidence_ids [Array<String>]
+  # @param writer [String, nil] the person making the change
   # @return [void]
-  def self.lock_ahead(person_id, evidence_ids)
+  def self.lock_ahead(person_id, evidence_ids, writer: nil)
+    PersonDevelopment::ForgottenSubject.hold(writer) if writer && writer != person_id
     PersonDevelopment::ForgottenSubject.hold(person_id)
     lock_items(evidence_ids)
   end

@@ -203,4 +203,17 @@ class PersonDevelopment::SuggestionCommandsTest < ActiveSupport::TestCase
     assert_equal PersonDevelopment::ForgottenSubject::WRITER_FORGOTTEN, error.message
     assert_equal before, event_store.read.stream(stream).count
   end
+
+  should "hold the writer before the subject ahead of a modal save" do
+    held = []
+    PersonDevelopment::ForgottenSubject.stub(:hold, ->(id) { held << id }) do
+      ActsAsTenant.with_tenant(@tenant) do
+        EvidencePlacementSuggestion.transaction do
+          PersonDevelopment::SuggestionWrites.lock_ahead(@alex.id, [ @item.id ], writer: "the-writer")
+        end
+      end
+    end
+
+    assert_equal [ "the-writer", @alex.id ], held
+  end
 end
