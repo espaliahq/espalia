@@ -714,6 +714,18 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_equal "Removed #{@ada.name}, who stayed out when the unit came back", ada_end.description
     end
 
+    should "tell a reader who can't change things back only how many stayed out, naming nobody as away since" do
+      cause_id = retirement_cause(@checkout)
+      mark_left(@ada, on: @retired_on + 1)
+      as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).change_back_group(cause_id) }
+
+      feed = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: member_context(@grace)) }
+      descriptions = as_tenant { feed.items.flat_map { it.parts.map(&:description) } }
+      assert_includes descriptions, "Brought the unit back without one member"
+      assert_includes descriptions, "Removed #{@ada.name}"
+      assert descriptions.none? { it.include?("every day since") || it.include?("stayed out") }, descriptions.inspect
+    end
+
     should "name who the change back will leave out, and then who it left, a forgotten person only as a former member" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)

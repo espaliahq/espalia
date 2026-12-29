@@ -321,7 +321,7 @@ class OrgGraph::ActivityFeed
 
   def item(group, unit_counts)
     kept = kept_ends(group)
-    stayed_out = stayed_out(group)
+    stayed_out = change_back? ? stayed_out(group) : Set.new
     parts = group.parts.map do |entry|
       end_kept = kept.include?(entry.event_id)
       description = describe(entry, end_kept:)
@@ -425,9 +425,16 @@ class OrgGraph::ActivityFeed
   def reinstated(entry)
     kept = entry.after&.fetch("ends_kept", nil)
     back = entry.after&.fetch("returned_none", nil) ? "Brought the unit back empty" : "Brought the unit back"
-    left_out = entry.after&.fetch("left_out_ids", nil)
-    back += " without #{self.class.left_out(left_out)}, who #{left_out.one? ? "wasn't" : "weren't"} here on every day since" if left_out.present?
+    back += left_out_clause(entry.after&.fetch("left_out_ids", nil)) || ""
     kept ? "#{back}, leaving #{self.class.last_days(kept)} where #{kept == 1 ? 'it was' : 'they were'}" : back
+  end
+
+  # Only a reader who may change things back learns who was away since; anyone else gets a count.
+  def left_out_clause(person_ids)
+    return if person_ids.blank?
+    return " without #{person_ids.size == 1 ? 'one member' : "#{person_ids.size} members"}" unless change_back?
+
+    " without #{self.class.left_out(person_ids)}, who #{person_ids.one? ? "wasn't" : "weren't"} here on every day since"
   end
 
   def moved(entry, person)
