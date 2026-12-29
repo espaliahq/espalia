@@ -166,6 +166,21 @@ class OrgGraph::SyncHandlers::RetireAfterHandBackTest < ActiveSupport::TestCase
       assert_kind_of OrgGraph::Events::MembershipSet, person_events.last
     end
 
+    should "change back with its retirement once the sweep has ended it" do
+      hand_back_with_held_membership
+      without_the_retire_handler { as_tenant { @admin.retire_unit(@payments, effective_on: "2026-06-30") } }
+      OrgGraph::StrandedMemberships.new(@tenant).close!
+      cause_id = as_tenant { OrgUnitActivity.find_by!(event_id: latest_retirement_id, unit_id: @payments).cause_id }
+
+      assert_nil as_tenant { change_backs.group_refusal(cause_id) }
+      as_tenant { change_backs.change_back_group(cause_id) }
+
+      as_tenant do
+        assert_not OrgUnit.find(@payments).retired?
+        assert_equal [ @payments ], OrgMembership.where(person_id: @ada.id).pluck(:unit_id)
+      end
+    end
+
     should "be counted as ended when the sweep can't place the person in the successor" do
       hand_back_with_held_membership do
         @people.set_membership(@ada.id, @billing, provider: "espalia", effective_on: "2026-02-01")

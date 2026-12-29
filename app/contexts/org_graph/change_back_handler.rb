@@ -1055,9 +1055,7 @@ class OrgGraph::ChangeBackHandler
   # supplies it the HRIS can't place them again, so Espalia restores the ends
   # the retirement itself wrote; any other end stays the HRIS's to change.
   def retirement_end_espalia_restores?(entry, retirements)
-    entry.event_type == "MembershipEnded" &&
-      retirements.any? { recorded(entry).metadata[:causation_id] == it.event_id } &&
-      unit_for(entry.unit_id)&.provider == ESPALIA
+    entry.event_type == "MembershipEnded" && retirements.any? { retired_with?(entry, it) } && unit_for(entry.unit_id)&.provider == ESPALIA
   end
 
   def supplied_elsewhere(entry, retirement)
