@@ -64,18 +64,19 @@ export default class extends BaseController {
     if (this._waiting) return
     this._waiting = true
 
-    const settle = (force) => {
+    const settle = () => {
       if (!this._waiting) return
       this._waiting = false
       clearTimeout(this._stuckTimer)
-      // An eager frame loads on reload() even before its first load has finished.
-      if (force) frame.loading = "eager"
+      // A load stuck, failed, or only just started since we began waiting: an
+      // eager frame starts a fresh load on reload() where a lazy one would not.
+      if (!frame.hasAttribute("complete")) frame.loading = "eager"
       frame.reload()
     }
 
-    this._stuckTimer = setTimeout(() => settle(true), this.stuckAfterValue)
+    this._stuckTimer = setTimeout(settle, this.stuckAfterValue)
     // Turbo marks the frame loaded in its own continuation of this promise;
     // the timeout lets that run first.
-    frame.loaded.finally(() => setTimeout(() => settle(false)))
+    frame.loaded.finally(() => setTimeout(settle))
   }
 }
