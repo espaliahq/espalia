@@ -40,8 +40,7 @@ class OrgGraph::Projections::PeopleColumns
   # @param tenant [Tenant]
   # @return [Array<String>] person ids
   def self.recorded_person_ids(tenant)
-    event_store = Projections::Replayer.event_store
-    return recorded_in(event_store, tenant) unless event_store.equal?(Rails.configuration.event_store)
+    return recorded_in(Projections::Replayer.event_store, tenant) unless Projections::Replayer.app_store?
 
     prefix = EventStreamNaming.person_stream("", tenant:)
     sql = ActiveRecord::Base.sanitize_sql_array([ <<~SQL, "#{prefix}%", OrgGraph::Events::PersonRecorded.name ])

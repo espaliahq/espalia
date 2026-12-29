@@ -58,6 +58,13 @@ module Projections::Replayer
     Thread.current[EVENT_STORE_KEY] || Rails.configuration.event_store
   end
 
+  # Whether {.event_store} is the app's own, whose tables a projection may query directly.
+  #
+  # @return [Boolean]
+  def self.app_store?
+    event_store.equal?(Rails.configuration.event_store)
+  end
+
   # Resets and replays one projection for one tenant, as {EXCEPTIONS} says.
   # Call it holding the projection's {ProjectionVersion.with_operation_lock}.
   # Stops at the first failure: every transaction already committed keeps
