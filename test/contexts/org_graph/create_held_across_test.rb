@@ -124,7 +124,7 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal "You need the right to change both structures to create a unit across a withdrawal", error.message
   end
 
-  should "show the creation and its type change as one change, and refuse to change the type change back alone" do
+  should "show the creation and its type change as one change, and send a change back of the type change to the creation" do
     fold = create_fold(withdrawn_level_id: @squad)
     entries = as_tenant { OrgUnitActivity.where(unit_id: fold).order(:position).to_a }
     retyped = entries.find { it.event_type == "UnitKindChanged" }
@@ -132,9 +132,9 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     assert_equal [ "UnitCreated", "UnitKindChanged" ], entries.map(&:event_type)
     assert_equal 1, entries.map(&:cause_id).uniq.size
     change_back = OrgGraph::ChangeBackHandler.new(actor: admin_context)
-    assert_equal "This came with creating Fold across a withdrawal, so it can't be changed back alone", as_tenant { change_back.refusal(retyped) }
+    assert_equal "This came with creating Fold across a withdrawal, so change that creation back instead", as_tenant { change_back.refusal(retyped) }
     error = assert_raises(RuntimeError) { as_tenant { change_back.change_back(retyped) } }
-    assert_equal "This came with creating Fold across a withdrawal, so it can't be changed back alone", error.message
+    assert_equal "This came with creating Fold across a withdrawal, so change that creation back instead", error.message
   end
 
   should "keep the HRIS from creating a unit across a withdrawal, whether through the handler or the aggregate the mirror writes to" do
@@ -150,7 +150,7 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     create_fold(withdrawn_level_id: @squad)
     withdrawal = as_tenant { OrgUnitActivity.where(unit_id: @payments, subject: "structure").order(:position).last.cause_id }
     handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
-    refused = "Fold was created beneath Payments's structure across this change, so it can't be changed back"
+    refused = "Fold was created beneath Payments's structure across this change, so change that creation back first"
 
     assert_equal refused, as_tenant { handler.group_refusal(withdrawal) }
     written = event_store.read.count
@@ -164,20 +164,8 @@ class OrgGraph::CreateHeldAcrossTest < ActiveSupport::TestCase
     away = create_unit("Away", @tribe, on: @today)
     as_tenant { @admin.move_unit(fold, away, effective_on: @today + 4) }
 
-    refused = "Fold was created beneath Payments's structure across this change, so it can't be changed back"
+    refused = "Fold was created beneath Payments's structure across this change, so change that creation back first"
     assert_equal refused, as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin_context).group_refusal(withdrawal) }
-  end
-
-  should "refuse to change back a creation held across a withdrawal, naming why" do
-    fold = create_fold(withdrawn_level_id: @squad)
-    cause = as_tenant { OrgUnitActivity.where(unit_id: fold).first.cause_id }
-    handler = OrgGraph::ChangeBackHandler.new(actor: admin_context)
-    refused = "Fold was created across a withdrawal, which can't be changed back yet"
-
-    assert_equal refused, as_tenant { handler.group_refusal(cause) }
-    written = event_store.read.count
-    assert_equal refused, assert_raises(RuntimeError) { as_tenant { handler.change_back_group(cause) } }.message
-    assert_equal written, event_store.read.count
   end
 
   should "stamp a plan's reference on the creation and its type change, as any plan-applied creation" do

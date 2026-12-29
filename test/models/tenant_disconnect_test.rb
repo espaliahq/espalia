@@ -18,6 +18,19 @@ class TenantDisconnectTest < ActiveSupport::TestCase
       assert_not tenant.hris_config.configured?(tenant)
     end
 
+    should "leave the people the HRIS supplied as they are, marking nobody left" do
+      tenant = create(:tenant, :with_hibob_config)
+      person = ActsAsTenant.with_tenant(tenant) { create(:person, tenant:, external_id: "bob-1", hris_source: "hibob") }
+      before = person.reload.attributes
+      events = -> { Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(person.id)).count }
+      written = ActsAsTenant.with_tenant(tenant) { events.() }
+
+      tenant.disconnect_hris!
+
+      assert_equal before, person.reload.attributes
+      assert_equal written, ActsAsTenant.with_tenant(tenant) { events.() }
+    end
+
     should "clear the leaving dates the HRIS sent" do
       tenant = create(:tenant, :with_hibob_config)
       ActsAsTenant.with_tenant(tenant) do

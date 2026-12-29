@@ -63,7 +63,7 @@ class OrgGraph::StructureAggregate
   MAPPABLE_FIELDS = { "cost_centre" => %w[cost_centre], "site" => %w[country] }.freeze
 
   Unit = Struct.new(:unit_id, :name, :parent_id, :level_id, :provider, :external_ref, :retired, :owner_ids,
-                    :created_on, :changed_on, :retired_on, :creation_id, :never_live, keyword_init: true)
+                    :created_on, :changed_on, :retired_on, :creation_id, :never_live, :created_kinds, keyword_init: true)
   Placement = Struct.new(:unit, :parent_id, :until_on, :level_id, :parent_level_id, keyword_init: true)
   # What {#withdrawn_rules_held_across} and {#declared_rules_held_across} read
   # for one side of a move held across a withdrawal: that side's rules, the
@@ -822,6 +822,38 @@ class OrgGraph::StructureAggregate
     end
   end
 
+  # Changes back a creation held across a structure's withdrawal, or its
+  # declaration again, as one change on the creation's own date: each type
+  # change the creation wrote is undone on its own day, newest first, then the
+  # unit retires on its first day, so it reads as never made.
+  #
+  # @param unit_id [String] the unit created
+  # @param kinds [Array<String>] the type changes the creation wrote
+  # @param changed_back_id [String] the creation
+  # @param effective_on [Date, String] the creation's own date
+  # @param retired_by_id [String, nil]
+  # @raise [RuntimeError] naming what stands in the way
+  def change_held_creation_back(unit_id, kinds:, changed_back_id:, effective_on:, retired_by_id: nil)
+    unit = editable_unit!(unit_id, ESPALIA)
+    held = unit.created_kinds
+    raise "#{unit.name} wasn't created across a withdrawal" unless held && unit.creation_id == changed_back_id
+    on = iso_date(effective_on)
+    raise "A creation held across a withdrawal changes back on its own date, #{unit.created_on}" unless on == unit.created_on
+    raise "These aren't the type changes #{unit.name}'s creation wrote" unless kinds.map(&:to_s).sort == held.keys.sort
+    last = held.values.map { it[:effective_on] }.max || unit.created_on
+    if unit.changed_on > last || live_units.any? { it.parent_id == unit.unit_id }
+      raise "#{unit.name} has changed since it was created, so its creation can't be changed back"
+    end
+
+    held.sort_by { |_, kind| kind[:effective_on] }.reverse_each do |kind_id, kind|
+      apply(OrgGraph::Events::UnitKindChanged.new(data: {
+        unit_id: unit.unit_id, level_id: kind[:previous_level_id], previous_level_id: kind_on(unit.unit_id, kind[:effective_on]),
+        provider: ESPALIA, effective_on: kind[:effective_on], kind_changed_by_id: retired_by_id, changed_back_id: kind_id
+      }))
+    end
+    apply(retirement(unit, effective_on: on, retired_by_id:, withdrawal_id: nil, changed_back_id:))
+  end
+
   # Retires a unit. Its live sub-units must be moved or retired first. A unit
   # with a structure of its own gives it up in the same change, whoever
   # supplies the retirement, so changing the retirement back can restore both.
@@ -1016,6 +1048,7 @@ class OrgGraph::StructureAggregate
       provider: data[:provider], external_ref: data[:external_ref], retired: false, owner_ids: Set.new,
       created_on: data[:effective_on], changed_on: data[:effective_on], creation_id: event.event_id
     )
+    @units[data[:unit_id]].created_kinds = {} if data[:structure_held_across_id]
     write_parent(data[:unit_id], data[:effective_on], data[:parent_id])
     write_kind(data[:unit_id], data[:effective_on], data[:level_id])
     touch(data[:parent_id], data[:effective_on], by: event.event_id)
@@ -1023,6 +1056,9 @@ class OrgGraph::StructureAggregate
 
   on OrgGraph::Events::UnitKindChanged do |event|
     unit = @units.fetch(event.data[:unit_id])
+    if event.data[:created_id]
+      unit.created_kinds[event.event_id] = event.data.slice(:effective_on, :previous_level_id)
+    end
     write_kind(unit.unit_id, event.data[:effective_on], event.data[:level_id])
     touch(unit.unit_id, event.data[:effective_on])
   end

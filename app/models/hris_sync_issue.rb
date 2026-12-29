@@ -475,15 +475,18 @@ class HrisSyncIssue < ApplicationRecord
       "Last held on #{last_seen_on.strftime('%-d %b %Y')}.", leavings_held_remedy ].compact.join(" ")
   end
 
-  # Records, or sees again, a person the Org Graph never recorded.
+  # Records, or sees again, a person the Org Graph never recorded. One
+  # statement, so a job clearing the row between an insert and a lookup can't
+  # make this fail.
   #
   # @param person_id [String]
   # @param today [Date]
   # @return [void]
   def self.record_unrecorded_person(person_id:, today: ActsAsTenant.current_tenant.today)
-    issue = find_or_initialize_by(kind: "unrecorded_person", person_id:)
-    issue.first_seen_on ||= today
-    issue.update!(provider: "espalia", last_seen_on: today)
+    upsert({ id: SecureRandom.uuid_v7, tenant_id: ActsAsTenant.current_tenant.id, kind: "unrecorded_person", person_id:, provider: "espalia",
+             first_seen_on: today, last_seen_on: today },
+           unique_by: :index_hris_sync_issues_one_unrecorded_person_per_person,
+           on_duplicate: Arel.sql("provider = EXCLUDED.provider, last_seen_on = EXCLUDED.last_seen_on, updated_at = EXCLUDED.updated_at"))
   end
 
   # @param person_id [String] a person the Org Graph has now recorded, or one
