@@ -595,9 +595,8 @@ class Views::Integrations::HrisView < Views::Base
       render Components::Kit::SectionHeading.new(
         "Returns held",
         subtitle: "The HRIS shows these people back from a date before the leaving the Org Graph holds, so the " \
-                  "Org Graph keeps them left. A sync writes the return, and clears the row, once it no longer " \
-                  "comes before the leaving: on the leaving date, unless the HRIS start date is earlier. If " \
-                  "that start date is wrong, correct it in the HRIS."
+                  "Org Graph keeps them left. Record their return or correct their leaving on their page. Each " \
+                  "row clears once a sync no longer holds the return back."
       )
 
       render Components::Kit::Card.new(variant: :flush) do |card|
@@ -607,7 +606,7 @@ class Views::Integrations::HrisView < Views::Base
               thead(class: "bg-subtle") do
                 tr do
                   th_cell("Person")
-                  th_cell("Return held")
+                  th_cell("HRIS return")
                   th_cell("Org Graph leaving")
                   th_cell("First seen", hide_below_sm: true)
                   th_cell("Last seen", hide_below_sm: true)

@@ -29,12 +29,10 @@ class Operations::Integrations::HrisSyncIssues < Operations::Base
               "sync no longer holds the HRIS's date back, as when the two agree or the HRIS dates the leaving " \
               "before its own start but not before the latest return, or once the person is forgotten. Under held_returns, each person the HRIS " \
               "shows back from a date before the leaving the Org Graph holds, so the Org Graph keeps them left, " \
-              "by id and name, with the return the sync would write (hris_returned_on: the HRIS start date, or " \
-              "the sync's own day when the HRIS sends none or a later one), the Org Graph's leaving " \
-              "(held_left_on) and the days a sync first and last saw it. No Espalia command settles it: a sync " \
-              "writes the return and clears it once the return no longer comes before the leaving, as on the " \
-              "leaving date unless the HRIS start date is earlier. It also clears when the HRIS reports the " \
-              "person inactive, or once the person is forgotten. leavings_held is null unless the HRIS " \
+              "by id and name, with the HRIS's return date (hris_returned_on), the Org Graph's leaving " \
+              "(held_left_on) and the days a sync first and last saw it. An admin settles it with " \
+              "org_graph_record_return or org_graph_record_leaving. It clears once a sync no longer holds the " \
+              "return back, or once the person is forgotten. leavings_held is null unless the HRIS " \
               "sync is configured. When it is, leavings_held holds something while a hold is outstanding: " \
               "a sync held back every leaving, because the absence brake held or the HRIS returned nobody, " \
               "and no sync has cleared it since. A sync clears it when it has no leavings to hold back. One " \
