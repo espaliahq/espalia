@@ -124,6 +124,35 @@ class OrgGraph::CreateHeldAcrossChangeBackTest < ActiveSupport::TestCase
     assert_equal written, event_store.read.count
   end
 
+  should "change the creation back with a retirement from the same request" do
+    request = OrgGraph::StructureCommandHandler.new(actor: @context, cause_id: "request-1")
+    fold = SecureRandom.uuid_v7
+    as_tenant do
+      request.create_unit(fold, "Fold", level_id: @group, parent_id: @payments, effective_on: @today + 2, withdrawn_level_id: @squad)
+      request.retire_unit(@hub, effective_on: @today + 4)
+    end
+
+    assert_nil as_tenant { handler.group_refusal("request-1") }
+    as_tenant { handler.change_back_group("request-1") }
+
+    assert structure.unit(fold).never_live
+    assert_nil structure.unit(@hub).retired_on
+  end
+
+  should "change the creation back with a later rename from the same request" do
+    request = OrgGraph::StructureCommandHandler.new(actor: @context, cause_id: "request-1")
+    fold = SecureRandom.uuid_v7
+    as_tenant do
+      request.create_unit(fold, "Fold", level_id: @group, parent_id: @payments, effective_on: @today + 2, withdrawn_level_id: @squad)
+      request.rename_unit(fold, "Folded", effective_on: @today + 4)
+    end
+
+    assert_nil as_tenant { handler.group_refusal("request-1") }
+    as_tenant { handler.change_back_group("request-1") }
+
+    assert structure.unit(fold).never_live
+  end
+
   should "refuse, in the structure, type changes or a date the creation didn't write" do
     fold = create_fold
     created, retyped = activity(fold)

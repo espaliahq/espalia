@@ -622,7 +622,7 @@ class OrgGraph::ChangeBackHandler
                                                        changed_back_id: retirement.event_id, **structure_back(retirement, entries))
     end
     structures = reshaped.select { it.subject == "structure" }
-    reshaped.uniq(&:event_id).each do |entry|
+    reshaped.uniq(&:event_id).reject { created_kind?(it) }.each do |entry|
       failing = structures.find { reshaped_by?(entry, it, trial, entries) }
       options = { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id }
       next trial_structure_back(trial, entry, options, structure_kinds(entry, entries)) if entry.subject == "structure"
@@ -636,6 +636,8 @@ class OrgGraph::ChangeBackHandler
       trial_detail_back(trial, entry, { effective_on: inverse_on(entry, apart_from:).to_s, changed_back_id: entry.event_id })
     end
     creations_last(alongside(entries, retirements).select { it.event_type == "UnitCreated" }).each do |creation|
+      next trial_held_creation_back!(trial, creation) if held_creation?(creation)
+
       trial.retire_unit(creation.unit_id, effective_on: creation_retired_on(creation, entries, apart_from:).to_s, changed_back_id: creation.event_id)
     end
   rescue StandardError => e
