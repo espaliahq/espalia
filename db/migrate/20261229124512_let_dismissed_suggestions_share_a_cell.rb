@@ -22,11 +22,17 @@ class LetDismissedSuggestionsShareACell < ActiveRecord::Migration[8.1]
       # Held to the commit, so no projection writes a row between the delete and the index.
       execute "LOCK TABLE evidence_placement_suggestions IN SHARE ROW EXCLUSIVE MODE"
       execute <<~SQL.squish
-        DELETE FROM evidence_placement_suggestions AS later
-        USING evidence_placement_suggestions AS kept
-        WHERE later.evidence_id = kept.evidence_id AND later.capability_stable_id = kept.capability_stable_id
-          AND later.level_ordinal = kept.level_ordinal AND later.status = 'dismissed' AND kept.status = 'dismissed'
-          AND (later.decided_at, later.id) > (kept.decided_at, kept.id)
+        DELETE FROM evidence_placement_suggestions
+        WHERE id IN (
+          SELECT id FROM (
+            SELECT id, row_number() OVER (
+              PARTITION BY evidence_id, capability_stable_id, level_ordinal ORDER BY decided_at NULLS LAST, id
+            ) AS position
+            FROM evidence_placement_suggestions
+            WHERE status = 'dismissed'
+          ) ranked
+          WHERE position > 1
+        )
       SQL
       add_index :evidence_placement_suggestions, CELL, unique: true, name: OLD_INDEX, if_not_exists: true
       remove_index :evidence_placement_suggestions, name: NEW_INDEX, if_exists: true

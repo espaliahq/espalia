@@ -47,6 +47,15 @@ class LetDismissedSuggestionsShareACellTest < ActiveSupport::TestCase
     assert_raises(ActiveRecord::RecordNotUnique) { insert_suggestion(@dismissed_cell, status: "dismissed", decided_at: Time.current) }
   end
 
+  should "roll back a shared cell whose dismissal has no time" do
+    dated = insert_suggestion(@dismissed_cell, status: "dismissed", decided_at: 2.hours.ago)
+    insert_suggestion(@dismissed_cell, status: "dismissed")
+
+    migrate(:down)
+
+    assert_equal [ dated ], rows.map(&:first)
+  end
+
   private
 
   def migrate(direction)
