@@ -1120,8 +1120,12 @@ class OrgGraph::ChangeBackHandler
   end
 
   def employed_now?(person_id)
-    latest = @repository.employment_timeline(person_id).reject { |on, _| on.nil? }.max_by(&:first)
-    latest.nil? || latest.last == "employed"
+    timeline = @repository.employment_timeline(person_id)
+    return true if timeline.empty?
+    return false if timeline.any? { |on, _| on.nil? }
+
+    today = ActsAsTenant.current_tenant.today
+    timeline.select { |on, _| on <= today }.max_by(&:first)&.last == "employed"
   end
 
   def withdrawal_of(retirement)
