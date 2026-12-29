@@ -45,6 +45,10 @@ class ApplicationSystemTestCase < ActionDispatch::SystemTestCase
     Capybara.app_host    = "http://rails-app:#{Capybara.server_port}"
   end
 
+  # Rails sets Capybara.app when its system tests load; wrap it once so a
+  # guarded click can report the requests that followed it.
+  Capybara.app = RequestTrace.new(Capybara.app) unless Capybara.app.is_a?(RequestTrace)
+
   parallelize_setup do |worker|
     if ENV["CAPYBARA_SERVER_PORT"]
       Capybara.server_port = ENV["CAPYBARA_SERVER_PORT"].to_i + worker

@@ -42,7 +42,7 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJob < ApplicationJob
 
   def drop_all(tenant, provider)
     people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
-    connected_as = -> { tenant.saved_hris_connection_digest }
+    connected_as = -> { tenant.saved_hris_connection }
     OrgUpcomingLeaving.where(provider:).order(:person_id).pluck(:person_id).count do |person_id|
       drop_one(people, tenant, person_id, provider:, connected_as:)
     end

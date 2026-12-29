@@ -433,6 +433,22 @@ enumerates what's visible to the calling context (subject to acts_as_tenant
 + Pundit). Resources are for pinned context; tools are for actions —
 keep that line clear if expanding either surface.
 
+A list that grows with the caller's line pages. `resources/list` takes the
+MCP `cursor` and returns `nextCursor`, and `assessments_mine` pages its
+report lists with `limit`, `cursor` and `next_cursor`. Both build the cursor
+with `Operations::KeysetCursor`, which holds a position and nothing else.
+The cursor is not signed. Each page queries the caller's scope again, so a
+well-formed cursor someone else made, or edited, only moves where the walk
+starts, and a person who left the line is gone from the next page. A cursor
+that is not well formed is refused as invalid params. `assessments_mine`
+walks its two report lists as one, oldest first. A delegation granted or
+revoked mid-walk changes which list a row of the caller's line is in, never
+whether it appears. A delegated row from outside the line joins or leaves the
+walk with its delegation.
+
+The web assessments index pages nothing new: it reads
+`Assessments::ReviewableAssignments` directly, not through these.
+
 ### 11. Drift prevention
 
 Two automated guards:
@@ -674,7 +690,7 @@ MCP configuration.
 that the operation then rejected. The gap is invisible until an MCP client
 trusts the schema.
 
-Six declarations close the common shapes; each enforces at the parameter
+Seven declarations close the common shapes; each enforces at the parameter
 boundary AND emits the matching JSON Schema, which is the point — a constraint
 that lives in only one of those two places is the bug:
 
@@ -736,6 +752,14 @@ that lives in only one of those two places is the bug:
   key arriving non-nil, as for `forbids_when`, so a blank alongside counts and
   a web form must send nil for the side it doesn't use. The pay band tools use
   it for a role against a role family, and a level_id against the rest.
+- **`exactly_one_of :a, :b`** — one of a group, and no more → `oneOf`, one
+  `required` branch per name, under `allOf` with the rest. "Supplied" reads as
+  for `requires_any_of`, so a blank alongside another counts as two. It
+  refuses neither and several in words of its own, or in `message:` (or
+  `neither:` and `several:` apart). `team_planning_move_place`,
+  `tenants_set_account_role` and `team_planning_set_capacity_override` use it.
+  Reach for it over `requires_any_of` plus `excludes`, which say the same thing
+  in two rules.
 
 A subschema must not introduce a **new** property name:
 `additionalProperties: false` is evaluated against the top-level `properties`
@@ -868,7 +892,7 @@ Each tool's notes live in its operation's class comment, so a new tool needs no 
 |------|---------|
 | **Operations layer (shared with web)** | |
 | `app/operations/operations.rb` | Module declaration |
-| `app/operations/operations/base.rb` | DSL (`parameter`, `requires_any_of`, `requires_when` incl. `must_be:`, `forbids_when`, `dependent_required`, `allow_blank:`) + `#call` pipeline + `authorize` helper |
+| `app/operations/operations/base.rb` | DSL (`parameter`, `requires_any_of`, `requires_when` incl. `must_be:`, `forbids_when`, `dependent_required`, `excludes`, `exactly_one_of`, `allow_blank:`) + `#call` pipeline + `authorize` helper |
 | `app/operations/operations/registry.rb` | Self-registration + lazy eager-load |
 | `app/operations/operations/<domain>/<noun>.rb` | Concrete Operations (one per MCP tool) |
 | `app/operations/operations/assessments/` | Assessments: ratings, alignment, evidence and its links, comments, evidence requests, placement suggestions, explorations, delegations and the lifecycle timeline. `read_lens.rb`, `rating_cell.rb` and `alignment_lens.rb` hold the role-lens rules (ADR-22) |
@@ -913,7 +937,7 @@ Each tool's notes live in its operation's class comment, so a new tool needs no 
 | `config/routes.rb` | `/mcp`, `/oauth/*`, `/.well-known/*`, `/mcp/approvals/*` |
 | **Tests** | |
 | `test/operations/registry_test.rb` | Registry hygiene |
-| `test/operations/base_test.rb` | Operations DSL — parameters, `requires_any_of`, `requires_when` (+ `must_be:`), `forbids_when`, `dependent_required`, `allow_blank`, `schema:` normalisation |
+| `test/operations/base_test.rb` | Operations DSL — parameters, `requires_any_of`, `requires_when` (+ `must_be:`), `forbids_when`, `dependent_required`, `excludes`, `exactly_one_of`, `allow_blank`, `schema:` normalisation |
 | `test/mcp/operation_to_tool_test.rb` | Schema conversion rules, incl. `anyOf`/`allOf`, `if`/`then`(/`not`), `dependentRequired`, `const`, `minLength`, and string-vs-symbol `schema:` fragments |
 | `test/mcp/tool_registry_snapshot_test.rb` | Tool surface snapshot (drift guard), one file per tool in `test/mcp/tool_snapshots/` |
 | `test/integration/mcp_server_test.rb` | JSON-RPC unit coverage of tools/* and resources/* |

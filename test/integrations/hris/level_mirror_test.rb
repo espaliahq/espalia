@@ -59,7 +59,7 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
       writes = 0
       writing = lambda do |**options, &write|
-        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) if options[:skipped_as] != :mirror_groups && (writes += 1) == 2
+        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "service_user_id" => "another-service-user" }) if options[:skipped_as] != :mirror_groups && (writes += 1) == 2
         adapter.send(:writing_as_began, **options, &write)
       end
 
@@ -76,7 +76,7 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
       mirror(@staff[0] => { division: "d1" }, @staff[1] => { division: "d2" })
       declare_lane(unit("work.division/d1").id)
       writing = lambda do |**options, &write|
-        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" })
+        Tenant.where(id: @tenant.id).update_all(hris_credentials: { "service_user_id" => "another-service-user" })
         @adapter.send(:writing_as_began, **options, &write)
       end
       @adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
@@ -753,7 +753,7 @@ class Hris::LevelMirrorTest < ActiveSupport::TestCase
   # Saves another account before the mirror's first write, by the block given
   # or by writing the credentials straight to the row.
   def changing_account(&save)
-    save ||= -> { Tenant.where(id: @tenant.id).update_all(hris_credentials: { "api_token" => "another-account-token" }) }
+    save ||= -> { Tenant.where(id: @tenant.id).update_all(hris_credentials: { "service_user_id" => "another-service-user" }) }
     adapter = Hris::Hibob::Adapter.new(Tenant.find(@tenant.id))
     lambda do |**options, &write|
       save.()

@@ -667,7 +667,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
             handler.sync_person(person.id, provider: provider_name, effective_on: today,
               employment_status: org_graph_status(row[:status], row[:started_on], today),
               started_on: row[:started_on], left_on: row[:terminated_on], withheld: withheld_facts,
-              syncing_as: -> { syncing_as_digest }, **facts) do |held_left_on|
+              syncing_as: -> { syncing_as_connection }, **facts) do |held_left_on|
               note_leaving_date_held(person, row, held_left_on)
             end
           end
@@ -873,7 +873,7 @@ class Hris::Hibob::Adapter < Hris::BaseAdapter
     end.map(&:to_h)
     Person.transaction(requires_new: true) do
       handler.sync_person(person.id, provider: provider_name, effective_on: today, employment_status: "left",
-                                     syncing_as: -> { syncing_as_digest }, **OrgGraph::PeopleCutover.leaving(person, on: today), **ours)
+                                     syncing_as: -> { syncing_as_connection }, **OrgGraph::PeopleCutover.leaving(person, on: today), **ours)
       espalias.compact.each do |key, value|
         handler.public_send(ESPALIA_CHANGES.fetch(key), person.id, value, provider: OrgGraph::StructureAggregate::ESPALIA, effective_on: today)
       end

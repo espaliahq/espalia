@@ -37,7 +37,7 @@ class Operations::TeamPlanning::MovePlace < Operations::Base
   parameter :from_position_id, String, schema: { description: "The position the place is in, when it is in one." }
   parameter :to_unit_id, String, allow_blank: false, schema: { description: "The unit to move to, or 'unassigned'. Give exactly one of this or to_position_id." }
   parameter :to_position_id, String, allow_blank: false, schema: { description: "A position of the scenario to place them in. Give exactly one of this or to_unit_id." }
-  requires_any_of :to_unit_id, :to_position_id
+  exactly_one_of :to_unit_id, :to_position_id, several: "Give to_unit_id or to_position_id, not both"
   parameter :allocation, Numeric, schema: { exclusiveMinimum: 0, maximum: 1,
                                             description: "The new place's allocation. Required unless moving to 'unassigned'." }
   parameter :role, String, schema: { description: "The person's role in the new place, such as Lead." }
@@ -122,12 +122,7 @@ class Operations::TeamPlanning::MovePlace < Operations::Base
     [ { **spot, allocation: params[:allocation].to_f, role: params[:role].presence }.compact ]
   end
 
-  def to_position
-    return if params[:to_position_id].nil?
-    raise Operations::Base::ParameterError, "Give to_unit_id or to_position_id, not both" unless params[:to_unit_id].nil?
-
-    uuid!(:to_position_id)
-  end
+  def to_position = params[:to_position_id].nil? ? nil : uuid!(:to_position_id)
 
   def from_unit = unit_param(:from_unit_id)
 

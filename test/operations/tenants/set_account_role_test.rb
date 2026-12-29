@@ -84,6 +84,14 @@ class Operations::Tenants::SetAccountRoleTest < ActiveSupport::TestCase
       assert [ @personless, @member ].all? { it.reload.member? }
     end
 
+    should "word its refusals of both ids and of neither as before" do
+      both = assert_raises(Operations::Base::ParameterError) { call({ account_id: @personless.id, person_id: @member.person_id, role: "admin" }) }
+      neither = assert_raises(Operations::Base::ParameterError) { call({ role: "admin" }) }
+
+      assert_equal "person_id: give a person_id or an account_id, not both", both.message
+      assert_equal "person_id: give a person_id, or an account_id for an account with no person", neither.message
+    end
+
     should "refuse an account from another tenant, by raw and by typed id, as no account" do
       other = create(:tenant)
       theirs = ActsAsTenant.with_tenant(other) { create(:tenant_user, tenant: other, person: nil, role: :member) }

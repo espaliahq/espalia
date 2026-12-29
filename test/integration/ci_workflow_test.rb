@@ -237,6 +237,13 @@ class CiWorkflowTest < ActiveSupport::TestCase
   end
 
   context "a merge queue" do
+    should "never have a group's run, or main's, cancelled by a later one" do
+      concurrency = YAML.load_file(Rails.root.join(".github/workflows/ci.yml")).fetch("concurrency")
+
+      assert_equal "ci-${{ github.event.pull_request.number || github.run_id }}", concurrency["group"],
+        "only a PR's runs may share a group; a run id is unique"
+    end
+
     should "start the workflows whose checks a queued group must report" do
       %w[ci.yml contract.yml].each { |file| assert_includes triggers(file), "merge_group", file }
     end
@@ -266,9 +273,36 @@ class CiWorkflowTest < ActiveSupport::TestCase
     end
   end
 
+  context "the sharded suites" do
+    { "test" => "test", "system-test" => "test:system" }.each do |check, task|
+      should "give each #{check} shard its place in the matrix, whatever the list holds" do
+        job = ci_jobs.fetch("#{check}-shard")
+        run = job["steps"].find { |step| step["run"].to_s.end_with?(" #{task}") }
+
+        assert_equal "${{ strategy.job-index }}/${{ strategy.job-total }}", run.dig("env", "TEST_SHARD"),
+          "a number from the list would skip tests when the list repeats one"
+        assert_equal false, job.dig("strategy", "fail-fast")
+        assert_match(/\A\$\{\{ fromJSON\(vars\.CI_(SYSTEM_)?TEST_SHARDS \|\| '\[[\d, ]+\]'\) \}\}\z/, job.dig("strategy", "matrix", "shard"))
+      end
+
+      should "report #{check}, the required check, as failed unless every shard passed" do
+        job = ci_jobs.fetch(check)
+        step, = job["steps"]
+
+        assert_equal "#{check}-shard", job["needs"]
+        assert_equal "always()", job["if"], "without it a failed shard skips this job, and a skipped required check passes"
+        assert_equal "${{ needs.#{check}-shard.result }}", step.dig("env", "RESULT")
+        { "success" => true, "failure" => false, "cancelled" => false, "skipped" => false, "" => false }.each do |result, passes|
+          log, status = Open3.capture2e({ "RESULT" => result }, "bash", "-e", "-c", step["run"])
+          assert_equal passes, status.success?, "#{result.inspect}: #{log}"
+        end
+      end
+    end
+  end
+
   context "every workflow" do
     should "resolve runner labels from repo variables with a hosted fallback" do
-      pattern = /\A\$\{\{ vars\.CI_RUNNER_(SMALL|LARGE|XLARGE) \|\| 'ubuntu-latest' \}\}\z/
+      pattern = /\A\$\{\{ vars\.CI_RUNNER_(SMALL|TEST|SYSTEM_TEST) \|\| 'ubuntu-latest' \}\}\z/
 
       WORKFLOWS.each do |path|
         YAML.load_file(path).fetch("jobs").each do |name, job|
