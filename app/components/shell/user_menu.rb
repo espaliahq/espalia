@@ -65,7 +65,7 @@ class Components::Shell::UserMenu < Components::Base
     divider
     notifications_link
     ai_assistants_link
-    global_admin_audit_link if @user&.global_admin?
+    global_admin_audit_link if global_admin_unmasked?
     sign_out_link
   end
 
@@ -161,6 +161,11 @@ class Components::Shell::UserMenu < Components::Base
       ai_assistants_icon
       span { "AI assistants" }
     end
+  end
+
+  # The audit reads the effective user, so the link hides while a global admin views as someone else.
+  def global_admin_unmasked?
+    @user&.global_admin? && !(view_context.respond_to?(:impersonating?) && view_context.impersonating?)
   end
 
   def global_admin_audit_link

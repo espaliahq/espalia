@@ -38,6 +38,30 @@ class Settings::GlobalAdminChangesControllerTest < ActionDispatch::IntegrationTe
     assert_select "#global-admin-changes", text: /#{Regexp.escape(loner.email)}/
   end
 
+  should "keep the workspace switcher for a global admin in two workspaces" do
+    second = create(:tenant, name: "Second workspace")
+    ActsAsTenant.with_tenant(second) { create(:tenant_user, tenant: second, user: @admin, role: :member) }
+    sign_in @admin
+
+    get settings_global_admin_changes_path
+
+    assert_select "#user-menu", text: /Second workspace/
+  end
+
+  should "leave the link out of the menu while a global admin views as a member" do
+    member = ActsAsTenant.with_tenant(@tenant) { create(:tenant_user, tenant: @tenant, role: :member) }
+    sign_in @admin
+    get root_path
+    assert_select "#user-menu a", text: "Global admin audit"
+
+    post impersonation_path, params: { tenant_user_id: member.id }
+    follow_redirect!
+    assert_match(/Viewing as/i, response.body)
+    get root_path
+
+    assert_select "#user-menu a", text: "Global admin audit", count: 0
+  end
+
   should "refuse a tenant admin who is not a global admin" do
     sign_in @tenant_admin
 

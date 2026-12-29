@@ -11,7 +11,7 @@ class Settings::GlobalAdminChangesController < ApplicationController
 
     result = Operations::System::GlobalAdminChanges.call(context: pundit_user, params: { page: params[:page].to_i })
     render Views::Settings::GlobalAdminChanges::IndexView.new(
-      **result, user: current_user, current_tenant: ActsAsTenant.current_tenant, tenants: current_user.tenants
+      **result, user: current_user, current_tenant: ActsAsTenant.current_tenant, tenants: ActsAsTenant.without_tenant { current_user.tenants.to_a }
     )
   end
 end
