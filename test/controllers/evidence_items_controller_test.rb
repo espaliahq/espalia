@@ -267,6 +267,26 @@ class EvidenceItemsControllerTest < ActionDispatch::IntegrationTest
       end
     end
 
+    context "about a live person who left the framework" do
+      setup do
+        ActsAsTenant.with_tenant(@tenant) do
+          @peer_evidence_id = SecureRandom.uuid_v7
+          handler = PersonDevelopment::CommandHandler.new
+          handler.record_evidence(@author.id, @framework_id, @peer_evidence_id,
+            source: "peer", evidence_type: "peer_feedback", content: "Calm on the call.", author_id: @other.id)
+          handler.offboard_from_framework(@author.id, @framework_id)
+        end
+      end
+
+      should "let its author withdraw it with a reason" do
+        sign_in @other_user
+        delete evidence_item_path(@peer_evidence_id), params: { evidence: { reason: "Wrong person." } }
+
+        assert_equal "Feedback withdrawn.", flash[:notice]
+        ActsAsTenant.with_tenant(@tenant) { assert_equal "Wrong person.", EvidenceItem.find(@peer_evidence_id).withdrawal_reason }
+      end
+    end
+
     context "about a person offboarded, then forgotten" do
       setup do
         ActsAsTenant.with_tenant(@tenant) do
