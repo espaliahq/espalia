@@ -158,6 +158,22 @@ class OrgGraph::ForgettingRequesteeLockingTest < ActiveSupport::TestCase
     end
   end
 
+  context "a forget of the person asked and a write about them by the person whose stream the erase closes a request on" do
+    should "hold the write behind the erase, then refuse it, with no deadlock" do
+      eraser, writer = with_the_erase_paused_at_its_closes do
+        store do
+          @handler.post_comment(@asked.id, @framework_id, SecureRandom.uuid_v7, commentable_type: PersonDevelopmentComment::ASSESSMENT_CELL,
+            body: "Thanks for the help", author_id: @assessee.id, capability_stable_id: @capability, level_ordinal: 3)
+        end
+      end
+
+      assert eraser
+      assert_equal :refused, writer
+      assert_equal "this person has been forgotten", @refusal
+      assert_equal "closed", status
+    end
+  end
+
   private
 
   # Starts the erase and holds it after it has the forgotten person's row,
