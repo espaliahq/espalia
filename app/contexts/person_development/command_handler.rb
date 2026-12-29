@@ -441,7 +441,7 @@ class PersonDevelopment::CommandHandler
                       level_ordinal: nil, cell_keys: nil)
     role_id ||= home_role_id(person_id, framework_id, cycle_id)
     cell_keys ||= Assessments::RoleScope.for(role_id: role_id, framework_id: framework_id).cells.to_a if role_id
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: started_by_id) do |aggregate|
       aggregate.start_alignment(cycle_id, started_by_id: started_by_id, role_id: role_id,
         level_ordinal: level_ordinal, cell_keys: cell_keys)
     end
@@ -462,7 +462,7 @@ class PersonDevelopment::CommandHandler
   def align_assessment(person_id, framework_id, capability_stable_id,
                        level_ordinal:, aligned_frequency:, cycle_id:, comment: nil,
                        aligned_by_id: nil, role_id: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: aligned_by_id) do |aggregate|
       aggregate.align_assessment(capability_stable_id, level_ordinal: level_ordinal,
         aligned_frequency: aligned_frequency, cycle_id: cycle_id, comment: comment,
         aligned_by_id: aligned_by_id, role_id: role_id)
@@ -479,7 +479,7 @@ class PersonDevelopment::CommandHandler
   # @param cleared_by_id [String, nil] UUID of the Person clearing the alignment
   def clear_alignment_rating(person_id, framework_id, capability_stable_id,
                              level_ordinal:, cycle_id:, cleared_by_id: nil)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: cleared_by_id) do |aggregate|
       aggregate.clear_alignment_rating(capability_stable_id,
         level_ordinal: level_ordinal, cycle_id: cycle_id, cleared_by_id: cleared_by_id)
     end
@@ -504,7 +504,7 @@ class PersonDevelopment::CommandHandler
   def complete_alignment(person_id, framework_id, cycle_id, completed_by_id:, role_id: nil,
                          required_cell_keys: nil)
     role_id ||= home_role_id(person_id, framework_id, cycle_id)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: completed_by_id) do |aggregate|
       aggregate.complete_alignment(cycle_id, completed_by_id: completed_by_id, role_id: role_id,
         required_cell_keys: required_cell_keys)
     end
@@ -523,7 +523,7 @@ class PersonDevelopment::CommandHandler
   #   the role the cycle assesses the person at
   def reopen_alignment(person_id, framework_id, cycle_id, reopened_by_id:, role_id: nil)
     role_id ||= home_role_id(person_id, framework_id, cycle_id)
-    @repository.with_person_development(person_id, framework_id) do |aggregate|
+    @repository.with_person_development(person_id, framework_id, writer: reopened_by_id) do |aggregate|
       aggregate.reopen_alignment(cycle_id, reopened_by_id: reopened_by_id, role_id: role_id)
     end
   end
