@@ -58,7 +58,7 @@ class TenantUser < ApplicationRecord
 
   NO_ONE_HERE = "This account belongs to someone who is no longer here, so it can't be changed."
   NO_PERSON_YET = "This account has no person here yet, so it can't hold framework roles. " \
-                  "It links to its person once their email matches the one it signs in with."
+                  "It gets one when it signs in, unless another account already holds the person with its email."
 
   TIED_TO_UNADMITTED = <<~SQL.squish.freeze
     tenant_users.person_id IS NULL AND tenant_users.tied_person_id IS NOT NULL AND NOT EXISTS (
