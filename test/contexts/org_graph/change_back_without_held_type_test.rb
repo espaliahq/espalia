@@ -189,8 +189,17 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
       assert_equal [ [ @start, @retired_on, @group ], [ @retired_on, nil, renamed ] ], basket_kinds
     end
 
-    should "name the held type the whole change takes a choice for" do
-      assert_equal({ @group => "Group" }, as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).held_types("plan-apply") })
+    should "name the held type the whole change takes a choice for, with nothing else in the way" do
+      assert_equal [ { @group => "Group" }, nil ], as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).held_choice("plan-apply") }
+    end
+
+    should "say what would still be refused once each held type is given a new id" do
+      as_tenant { @system.retire_unit(@payments, effective_on: @today) }
+
+      held, refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).held_choice("plan-apply") }
+
+      assert_equal({ @group => "Group" }, held)
+      assert_equal "Payments is retired too, so change its retirement back first", refusal
     end
 
     should "send either part on its own to the whole change, where the type is chosen" do

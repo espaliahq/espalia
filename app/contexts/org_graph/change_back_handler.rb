@@ -99,19 +99,30 @@ class OrgGraph::ChangeBackHandler
   end
 
   # The types the retirements under a cause would bring back that another
-  # structure held since, each needing a choice from {#change_back_group}.
+  # structure held since, each needing a choice from {#change_back_group},
+  # and why the change back would still be refused with each given a new id.
+  # A page offers the choices only when that reason is nil; a fault reads as
+  # no choices, so the page shows the plain refusal.
   #
   # @param cause_id [String]
-  # @return [Hash{String => String}] each type's id to its name
-  def held_types(cause_id)
+  # @return [Array(Hash{String => String}, String, nil)] each type's id to its name, and the reason
+  def held_choice(cause_id)
     previewing do
-      ProjectionVersion.unless_rebuilding(ACTIVITY) do
-        OrgUnitActivity.caused_by(cause_id).where(event_type: "UnitRetired").to_a.reduce({}) do |held, retirement|
-          withdrawal = withdrawal_of(retirement) or next held
-          held.merge(loaded_structure.kinds_held_since_withdrawal(retirement.unit_id, withdrawal.data[:previous_levels], withdrawal.event_id))
+      held = ProjectionVersion.unless_rebuilding(ACTIVITY) do
+        still_due(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id).select { it.event_type == "UnitRetired" }.reduce({}) do |types, retirement|
+          withdrawal = withdrawal_of(retirement) or next types
+          types.merge(loaded_structure.kinds_held_since_withdrawal(retirement.unit_id, withdrawal.data[:previous_levels], withdrawal.event_id))
         end
       end
+      next [ {}, nil ] if held.empty?
+
+      [ held, choosing(held.keys.index_with { :new_id }) { refusal_for(OrgUnitActivity.caused_by(cause_id), apart_from: cause_id) } ]
     end
+  rescue ProjectionVersion::Rebuilding
+    [ {}, nil ]
+  rescue *UNREADABLE => e
+    Rails.error.report(e, handled: true)
+    [ {}, nil ]
   end
 
   # How many ends a retirement held back would stay where they are if
@@ -134,6 +145,13 @@ class OrgGraph::ChangeBackHandler
   end
 
   private
+
+  def choosing(held_kinds)
+    outer, @held_kinds = @held_kinds, held_kinds
+    yield
+  ensure
+    @held_kinds = outer
+  end
 
   # A page fails closed: a fault in a check refuses the button, where a write raises it.
   def previewing

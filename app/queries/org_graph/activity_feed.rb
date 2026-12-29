@@ -295,8 +295,17 @@ class OrgGraph::ActivityFeed
     unit_count = unit_counts.fetch(group.cause_id, 1)
     whole = Item.whole_cause?(parts, unit_count)
     refusal = whole ? group_refusal(group.cause_id) : parts.first.refusal
-    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, whole && refusal.nil?),
-             held_types: (whole && refusal&.match?(OrgGraph::ChangeBackHandler::HELD_CHOICE) ? @change_back.held_types(group.cause_id) : {}))
+    held_types, refusal = held_choice(group.cause_id, refusal) if whole
+    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, whole && refusal.nil?), held_types: held_types || {})
+  end
+
+  # A refusal that waits on a choice for each held type shows the choices only
+  # where choosing would work, and otherwise what would still be refused.
+  def held_choice(cause_id, refusal)
+    return [ {}, refusal ] unless refusal&.match?(OrgGraph::ChangeBackHandler::HELD_CHOICE)
+
+    held, still_refused = @change_back.held_choice(cause_id)
+    held.any? && still_refused.nil? ? [ held, refusal ] : [ {}, still_refused || refusal ]
   end
 
   def ends_kept(group, changeable)
