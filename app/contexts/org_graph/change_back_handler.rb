@@ -658,7 +658,9 @@ class OrgGraph::ChangeBackHandler
       shapes = reason.nil? || reason.end_with?(REPLACED) || UNACTIONABLE.any? { reason.match?(it) }
       raise reason unless shapes || reason.match?(DATED)
 
-      raise later_shape_refusal(retirements, failing, entries, structures_only: !shapes) ||
+      raise later_shape_refusal(retirements, failing, entries, structures_only: true) || undated(reason) unless shapes
+
+      raise later_shape_refusal(retirements, failing, entries) ||
             (retyped_parent_refusal(retirements, entries) unless failing) || undated(reason) || same_change_refusal(failing)
     end
     # A failed statement has ended the page's snapshot; the feed retries it.
@@ -673,7 +675,7 @@ class OrgGraph::ChangeBackHandler
   def later_shape_refusal(retirements, failing, entries, structures_only: false)
     structure_id = failing&.subject == "structure" ? failing.unit_id : nil
     later = later_shapes(retirements, structure_id, entries)
-    later = later.select { it.event_type == "TaxonomyDefined" } if structures_only
+    later = later.select { (it.event_type == "TaxonomyDefined") == structures_only }
     return if later.empty?
 
     later = later.find { it.event_type == "UnitMoved" && it.cause_id == later.last.cause_id } || later.last
