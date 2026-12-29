@@ -254,9 +254,9 @@ class OrgGraph::StructureCommandHandler
   # A creation held across a withdrawal needed the right to change both
   # structures, so changing it back does too.
   #
-  # @param held_across_id [String] the structure the creation held across
   # @see OrgGraph::StructureAggregate#change_held_creation_back
-  def change_held_creation_back(unit_id, held_across_id:, **options)
+  def change_held_creation_back(unit_id, **options)
+    held_across_id = Rails.configuration.event_store.read.event(options[:changed_back_id]).data[:structure_held_across_id]
     held = ->(structure) { [ held_across_id, structure.structure_declared_above(held_across_id, options[:effective_on]) ] }
     authorize_unit!(unit_id)
     authorize_create_across!(*held.(@repository.load_structure))

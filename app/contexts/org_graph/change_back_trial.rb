@@ -34,7 +34,7 @@ class OrgGraph::ChangeBackTrial
   end
 
   # As {#change_held_move_back}, for a creation held across a withdrawal.
-  def change_held_creation_back(unit_id, held_across_id:, **)
+  def change_held_creation_back(unit_id, **)
     unless_kinds_rebuilding { structure.change_held_creation_back(unit_id, **) }
   end
 

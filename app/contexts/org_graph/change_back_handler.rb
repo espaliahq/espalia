@@ -1313,8 +1313,7 @@ class OrgGraph::ChangeBackHandler
   end
 
   def undo_held_creation(entry)
-    @structure.change_held_creation_back(entry.unit_id, held_across_id: recorded(entry).data[:structure_held_across_id],
-                                                        kinds: created_kinds(entry).map(&:event_id),
+    @structure.change_held_creation_back(entry.unit_id, kinds: created_kinds(entry).map(&:event_id),
                                                         changed_back_id: entry.event_id, effective_on: entry.effective_on.to_s)
   end
 
