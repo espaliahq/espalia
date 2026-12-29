@@ -484,6 +484,29 @@ class PersonDevelopment::Projections::EvidenceCollectionTest < ActiveSupport::Te
       end
     end
 
+    should "move a stranded item's updated_at so the exchange feed sends it again, and leave a multi-link one" do
+      kept_id = SecureRandom.uuid_v7
+      emit(PersonDevelopment::Events::EvidenceRecorded,
+        evidence_id: kept_id, source: "peer", evidence_type: "peer_feedback", content: "Kept",
+        capability_stable_id: @from_stable_id, level_ordinal: 3, author_id: @author.id)
+      emit(PersonDevelopment::Events::EvidenceLinkAdded,
+        evidence_id: kept_id, capability_stable_id: SecureRandom.uuid_v7, level_ordinal: 3,
+        linked_by_id: @author.id, rationale: nil)
+      before = ActsAsTenant.with_tenant(@tenant) { EvidenceItem.where(id: [ @ev_id, kept_id ]).pluck(:id, :updated_at).to_h }
+
+      travel 1.hour do
+        emit(PersonDevelopment::Events::FrameworkVersionMigrated,
+          framework_id: @framework_id, old_version: 1, new_version: 2,
+          mappings: [ { from_stable_id: @from_stable_id, to_stable_id: nil,
+                        mapping_type: "archived", requires_reassessment: false } ])
+      end
+
+      ActsAsTenant.with_tenant(@tenant) do
+        assert_operator EvidenceItem.find(@ev_id).updated_at, :>, before[@ev_id]
+        assert_equal before[kept_id], EvidenceItem.find(kept_id).updated_at
+      end
+    end
+
     should "leave a stranded item stranded no longer once it is placed again" do
       emit(PersonDevelopment::Events::FrameworkVersionMigrated,
         framework_id: @framework_id, old_version: 1, new_version: 2,

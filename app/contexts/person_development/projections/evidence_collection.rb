@@ -132,6 +132,9 @@ class PersonDevelopment::Projections::EvidenceCollection
     end
 
     withdraw_items_without_active_links(touched_evidence_ids.uniq - stranded_evidence_ids, timestamp)
+    # The exchange feed pages on updated_at, and a stranded record's
+    # source_url now names the hub, so a peer must be sent it again.
+    EvidenceItem.stranded.where(id: stranded_evidence_ids.uniq).update_all(updated_at: Time.current)
   end
 
   # Moves every link in `scope` (links anchored on the retiring capability)
