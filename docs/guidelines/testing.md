@@ -510,9 +510,11 @@ It accepts a Capybara element, a CSS selector, or a field locator. Use it wherev
 - the theming test asserted the *absence* of the old tenant's `<style>` — absent both before the switch landed and if it never landed;
 - a JS-fallback call passed `expect_selector: "body"`, so the landed-check succeeded instantly and the fallback could never arm.
 
-All three pass when the click is silently dropped, so they only fail when something *else* drifts — which is exactly what "flaky" looks like from the outside. The fix is the same each time: pick a signal that only exists on the far side of the click (a flash, a destination-only element, a row that changed shape), and prove it bites by neutering the click and watching the assertion fail.
+All three pass when the click is silently dropped, so they only fail when something *else* drifts — which is exactly what "flaky" looks like from the outside. The fix is the same each time: pick a signal that only exists on the far side of the click (a destination-only element, a row that changed shape), and prove it bites by neutering the click and watching the assertion fail.
 
 This applies doubly to the `expect_text:` / `expect_selector:` you hand a JS-fallback helper — a signal already on the page disarms the very fallback you added.
+
+**A toast is not a click's success signal: wait on what stays.** A flash toast removes itself after 5 seconds. On a slow runner the helper's check can come after it has gone, so the helper calls a click that landed dropped, its fallback finds nothing to click, and the test fails. Wait on the state the click leaves behind, and check the notice's wording in a controller test ([#739](https://github.com/espaliahq/espalia/issues/739), [#780](https://github.com/espaliahq/espalia/issues/780)).
 
 **The helpers now enforce this.** `assert_signal_is_a_transition!` runs before every guarded click and raises if `expect_text` / `expect_selector` is already true (or `expect_no_text` already absent), so a disarmed fallback fails loudly at authoring time instead of silently passing until CI. Arming it against the existing suite found thirteen such calls. If a click genuinely produces no visible transition, don't fake a signal — use a plain click and say in a comment why it's safe (usually: the next guarded step depends on it).
 
