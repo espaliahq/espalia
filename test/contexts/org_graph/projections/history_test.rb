@@ -1638,6 +1638,26 @@ class OrgGraph::Projections::HistoryTest < ActiveSupport::TestCase
     end
   end
 
+  should "move the later period's end when an end move names the withdrawal of a withdrawal that brought it back" do
+    record(@ada)
+    sets = lambda do
+      Rails.configuration.event_store.read.stream(EventStreamNaming.person_stream(@ada.id)).to_a.last.event_id
+    end
+    brought_back = as_tenant do
+      @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-02-01", allocation: 1.0)
+      @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10")
+      @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5)
+      @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", changed_back_id: sets.call)
+      @handler.set_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10", allocation: 0.5, changed_back_id: sets.call)
+      sets.call.tap { @handler.end_membership(@ada.id, @payments, **ESPALIA, effective_on: "2026-07-10") }
+    end
+    move_end(@ada, @payments, from: "2026-07-10", to: "2026-07-15", period_entered_by: brought_back)
+
+    assert_equal [ [ "2026-02-01", "2026-07-10", { "allocation" => 1.0, "role" => nil } ],
+                   [ "2026-07-10", "2026-07-16", { "allocation" => 0.5, "role" => nil } ], [ "2026-07-16", nil, nil ] ],
+      timeline(@ada.id, "membership", key: @payments)
+  end
+
   should "end a capped period that began on the day a one-day period began and ended" do
     record(@ada)
     as_tenant do

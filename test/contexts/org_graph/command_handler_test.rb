@@ -491,13 +491,13 @@ class OrgGraph::CommandHandlerTest < ActiveSupport::TestCase
       assert_equal Date.new(2026, 11, 3), OrgGraph::Repository.new.load_person(@person_id).left_on
     end
 
-    should "leave someone on the provider's date when History holds no start before it, the same on a repeat sync of the row" do
+    should "leave someone on the sync's day for a date before every start the stream records, the same on a repeat sync of the row" do
       sync("2026-11-01", "employed", started_on: "2025-06-01")
       OrgGraph::Repository.new.with_person(@person_id) { it.change_start_date("2026-11-20", provider: "hibob", today: "2026-11-20") }
 
       assert_equal [ 1, 0 ], [ sync("2026-11-05", "left", started_on: "2026-11-20", left_on: "2025-05-01"),
                                sync("2026-11-06", "left", started_on: "2026-11-20", left_on: "2025-05-01") ]
-      assert_equal [ [ OrgGraph::Events::PersonLeft, "2025-05-01" ] ], dated_events.select { it.first == OrgGraph::Events::PersonLeft }
+      assert_equal [ [ OrgGraph::Events::PersonLeft, "2026-11-05" ] ], dated_events.select { it.first == OrgGraph::Events::PersonLeft }
     end
 
     should "leave someone on the sync's day for a date before a start already past, the same on a repeat sync of the row" do

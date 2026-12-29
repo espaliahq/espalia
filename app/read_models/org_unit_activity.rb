@@ -176,8 +176,16 @@ class OrgUnitActivity < ApplicationRecord
   # The days its value starts or stops being in force, replaying each step as dated history writes it: a
   # change back on its target's own day withdraws the target and every change back traced to it, and any
   # other step puts its value on the day history dates it. Each day is given as its step's own day.
-  def in_force_days
-    @in_force_days ||= standing_steps.then do |steps|
+  def in_force_days = @in_force_days ||= in_force_points.map { [ it[:on], it[:value] ] }
+
+  # The day dated history puts the last standing step of this entry's chain on, the day after its own for those
+  # it dates so. Nil once every step is withdrawn.
+  #
+  # @return [Date, nil]
+  def last_dated_on = in_force_points.last&.fetch(:dated)
+
+  def in_force_points
+    @in_force_points ||= standing_steps.then do |steps|
       steps.each_with_object([]) do |(step, value), points|
         on = step.effective_on
         dated = DATED_NEXT_DAY.include?(step.event_type) ? on + 1 : on
@@ -187,10 +195,10 @@ class OrgUnitActivity < ApplicationRecord
 
         points.reject! { it[:dated] == dated }
         points << { dated:, on:, value:, id: step.event_id }
-      end.sort_by { it[:dated] }.map { [ it[:on], it[:value] ] }
+      end.sort_by { it[:dated] }
     end
   end
-  private :in_force_days
+  private :in_force_days, :in_force_points
 
   # History folds an owner or a membership without a withdrawn withdrawal, since stepping can't bring back what the
   # first withdrawal took.

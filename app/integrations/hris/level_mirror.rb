@@ -102,6 +102,7 @@ class Hris::LevelMirror
     ProjectionVersion.unless_rebuilding(*PLANNED_FROM) { mirror }
   end
 
+  PEOPLE_PER_GROUP = 20
   PLANNED_FROM = [ OrgGraph::Projections::Structure::PROJECTION_NAME, OrgGraph::Projections::Members::PROJECTION_NAME ].freeze
 
   private
@@ -155,12 +156,16 @@ class Hris::LevelMirror
 
     level_plan.held.each do |key, values|
       ref = reference(level_plan, key)
-      held_before = units.key?(ref)
-      in_group(unit_id: units[ref]&.id, level_id: level_plan.level.id, listed_as: { unit: ref }, undo: -> { units.delete(ref) unless held_before }) do
-        name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
-        parent = parent_reading(level_plan, key)
+      name = level_plan.live_keys&.dig(key).presence || values.first.label.presence || key
+      parent = parent_reading(level_plan, key)
+      if (unit = units[ref]) && !commands?(level_plan, unit, name, parent)
+        mirror_rows(unit, ref, parent)
+        next
+      end
 
-        if (unit = units[ref])
+      held_before = units.key?(ref)
+      in_group(unit_id: unit&.id, level_id: level_plan.level.id, listed_as: { unit: ref }, undo: -> { units.delete(ref) unless held_before }) do
+        if unit
           rename(unit, name) if level_plan.field.list?
           placed, in_structure = outside_structures(unit.id, unit.name, parent)
           reparent(unit, placed)
@@ -179,6 +184,24 @@ class Hris::LevelMirror
       end
     end
     rename_unheld(level_plan, units) if level_plan.field.list?
+  end
+
+  # A unit that is neither renamed nor moved writes no Org Graph event, so it
+  # needs no moment and no group: only its parent reading, if any, is written.
+  # It is decided from the same reads the group decides on.
+  def commands?(level_plan, unit, name, parent)
+    placed, = outside_structures(unit.id, unit.name, parent)
+    (level_plan.field.list? && unit.name != name) || (placed.is_a?(String) && placed != unit.parent_id && @proposals[unit.id]&.parent_id == placed)
+  end
+
+  def mirror_rows(unit, ref, parent)
+    placed, in_structure = outside_structures(unit.id, unit.name, parent)
+    reparent(unit, placed)
+    @result[:units_in_structures] << in_structure if in_structure
+  rescue => e
+    @read_parents.delete(unit.id)
+    report(e, unit_id: unit.id)
+    @result[:errors] << { unit: ref, error: e.message }
   end
 
   # A list item can be renamed while nobody holds it; its unit stays, so it
@@ -281,9 +304,10 @@ class Hris::LevelMirror
   end
 
   # A save of another account or a level's handback can delete the loaded
-  # proposal mid-run. The group holds the structure lock, so a handback is
-  # wholly before this or wholly after.
+  # proposal mid-run. The structure lock, shared here and exclusive in a
+  # group, keeps a handback wholly before this or wholly after.
   def store_reading(unit, proposal, parent)
+    OrgGraph::Repository.new.lock_structure(shared: true)
     reading = { parent_id: parent, first_seen_on: @today, updated_at: Time.current }
     return if proposal && HrisUnitParentProposal.where(id: proposal.id).update_all(reading) == 1
     return unless OrgTaxonomyLevel.exists?(id: unit.level_id, provider: @provider, provider_field: @plans.fetch(unit.level_id).level.provider_field)
@@ -309,15 +333,24 @@ class Hris::LevelMirror
     changes = plans.flat_map { |level_plan| membership_changes(level_plan) }
     ends, others = changes.partition { |change| change[:action] == :end }
     held = OrgMembership.where(unit_id: OrgUnit.where(level_id: plans.map { it.level.id })).count
-    written = others.group_by { it[:to] }.flat_map do |unit_id, joining|
+    written = in_batches(others, :to).flat_map do |unit_id, joining|
       in_group(unit_id:, people: true) { joining.select { write_membership(it) } } || []
     end
 
     leaving = (written + ends).filter_map { |change| [ change[:person].id, change[:from] ] if change[:from] }.to_set
     retired_with = OrgMembership.where(unit_id: retiring.map(&:id)).pluck(:person_id, :unit_id).count { !leaving.include?(it) }
     braked = braked?(ends.size + retired_with, held, "memberships would end", "no membership was ended and no unit retired")
-    ends.group_by { it[:from] }.each { |unit_id, leaving| in_group(unit_id:, people: true) { leaving.each { write_membership(it) } } } unless braked
+    in_batches(ends, :from).each { |unit_id, leaving| in_group(unit_id:, people: true) { leaving.each { write_membership(it) } } } unless braked
     !braked
+  end
+
+  # Each person in a group takes three subtransactions, and Postgres caches
+  # 64 per transaction before every snapshot slows, so a unit's people are
+  # written PEOPLE_PER_GROUP at a time.
+  #
+  # @return [Array<Array(String, Array<Hash>)>] each unit's id with one batch of its changes
+  def in_batches(changes, unit)
+    changes.group_by { it[unit] }.flat_map { |unit_id, of_unit| of_unit.each_slice(PEOPLE_PER_GROUP).map { [ unit_id, it ] } }
   end
 
   def membership_changes(level_plan)
@@ -415,8 +448,8 @@ class Hris::LevelMirror
 
   def counted = @result[:org_graph_events] += 1
 
-  # One unit's own writes, or the people one unit gains or loses, are
-  # learned at one time. Each statement in a group runs in a savepoint of its
+  # One unit's own writes, or a batch of the people one unit gains or loses,
+  # are learned at one time. Each statement in a group runs in a savepoint of its
   # own, so one that fails is rescued and the rest of its unit's writes still
   # stand. A failure that ends the group's transaction, such as a deadlock,
   # a lock that times out or a failed commit, undoes the whole group and what
