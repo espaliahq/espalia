@@ -220,7 +220,7 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
       item.held_types.each do |level_id, name|
         fieldset(class: "mt-1") do
           legend(class: "sr-only") { "#{name}, a type another structure held" }
-          HELD_CHOICES.each do |choice, text|
+          HELD_CHOICES.slice(*held_choices(item, level_id)).each do |choice, text|
             label(class: "flex items-center gap-2 py-1 text-xs text-default") do
               input(type: "radio", name: "held_types[#{level_id}]", value: choice, checked: choice == "new_id",
                     class: Components::Kit::Field::RADIO)
@@ -231,6 +231,8 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
       end
     end
   end
+
+  def held_choices(item, level_id) = item.kept_types.include?(level_id) ? [ "new_id" ] : HELD_CHOICES.keys
 
   def entry_change_back(part)
     return if (part.entry.changed_back? && !part.entry.redone?) || !@feed.change_back?

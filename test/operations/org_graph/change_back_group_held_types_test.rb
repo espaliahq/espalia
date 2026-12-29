@@ -53,7 +53,7 @@ class Operations::OrgGraph::ChangeBackGroupHeldTypesTest < ActiveSupport::TestCa
     activity = as_tenant { Operations::OrgGraph::Activity.call(context:, params: { unit_id: @checkout }) }
     group = activity[:groups].find { it[:cause_id] == "plan-apply" }
 
-    assert_equal [ { level_id: @group, name: "Group" } ], group[:held_types_on_change_back]
+    assert_equal [ { level_id: @group, name: "Group", can_leave_out: false } ], group[:held_types_on_change_back]
     choices = group[:held_types_on_change_back].to_h { [ it[:level_id], "new_id" ] }
     assert_equal [ @basket, @checkout ].sort, run_op(cause_id: "plan-apply", held_types: choices)[:unit_ids].sort
   end

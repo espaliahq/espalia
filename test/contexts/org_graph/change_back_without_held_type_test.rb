@@ -216,6 +216,7 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
     item = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context).items.find { it.group.cause_id == "plan-apply" } }
 
     assert_equal({ @group => "Group\nLane" }, item.held_types)
+    assert_empty item.kept_types
   end
 
   context "with a unit of the held type retired before its parent came back under a new id twice" do
@@ -273,8 +274,9 @@ class OrgGraph::ChangeBackWithoutHeldTypeTest < ActiveSupport::TestCase
       assert_equal [ [ @start, @retired_on, @group ], [ @retired_on, nil, renamed ] ], basket_kinds
     end
 
-    should "name the held type the whole change takes a choice for, with nothing else in the way" do
-      assert_equal [ { @group => "Group" }, nil ], as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).held_choice("plan-apply") }
+    should "name the held type the whole change takes a choice for, as one only a new id brings back, as a unit of it returns too" do
+      assert_equal [ { @group => "Group" }, nil, [ @group ] ],
+                   as_tenant { OrgGraph::ChangeBackHandler.new(actor: @admin_context).held_choice("plan-apply") }
     end
 
     should "count the units and the last days the chosen change back would keep, as the write does" do

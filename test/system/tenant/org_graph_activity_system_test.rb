@@ -236,6 +236,21 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_equal [ "Lane", "Bay" ], payments_type_names
     end
 
+    should "offer only a new id for a held type a unit returning in the same change is of (#1132)" do
+      retire_payments_after_lane_was_held(with_a_lane: true)
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+
+      within(SIDEBAR) do
+        assert_checked_field "Bring Lane back under a new id"
+        assert_no_field "Leave Lane out"
+      end
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+
+      assert_equal [ "Lane", "Bay" ], payments_type_names
+    end
+
     should "open a retired top-level unit's activity from under the tree (#874)" do
       retire_legacy_ops
       sign_in_as(@admin_user)
@@ -578,7 +593,8 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
   end
 
   # Payments's structure is withdrawn as it retires, and Platform's holds Lane for a day after.
-  def retire_payments_after_lane_was_held
+  # With a lane, a unit of Lane retires with Payments, in the same change.
+  def retire_payments_after_lane_was_held(with_a_lane: false)
     ActsAsTenant.with_tenant(@tenant) do
       tenant_user = TenantUser.find_by!(user: @admin_user)
       admin = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user:, person: nil))
@@ -588,8 +604,13 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
                                                conversion: {}, effective_on: "2026-02-15")
       admin.declare_structure(@org[:platform], levels: [ { level_id: SecureRandom.uuid_v7, name: "Band", parent_level_ids: [], top: true } ],
                                                conversion: {}, effective_on: "2026-02-15")
-      OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
-                                       .retire_unit(@org[:payments], effective_on: "2026-03-01")
+      retiring = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
+      if with_a_lane
+        kiosk = SecureRandom.uuid_v7
+        admin.create_unit(kiosk, "Kiosk", level_id: lane, parent_id: @org[:payments], effective_on: "2026-02-15")
+        retiring.retire_unit(kiosk, effective_on: "2026-03-01")
+      end
+      retiring.retire_unit(@org[:payments], effective_on: "2026-03-01")
       admin.add_level(lane, "Lane", effective_on: "2026-03-02", structure_unit_id: @org[:platform])
       admin.remove_level(lane, effective_on: "2026-03-03", structure_unit_id: @org[:platform])
     end

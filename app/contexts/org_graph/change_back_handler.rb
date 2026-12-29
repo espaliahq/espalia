@@ -100,12 +100,14 @@ class OrgGraph::ChangeBackHandler
 
   # The types the retirements under a cause would bring back that another
   # structure held since, each needing a choice from {#change_back_group},
-  # and why the change back would still be refused with each given a new id.
+  # why the change back would still be refused with each given a new id, and
+  # the types that can't be left out while the rest come back under new ids.
   # A page offers the choices only when that reason is nil; a fault reads as
   # no choices, so the page shows the plain refusal.
   #
   # @param cause_id [String]
-  # @return [Array(Hash{String => String}, String, nil)] each type's id to its name, and the reason
+  # @return [Array(Hash{String => String}, String, nil, Array<String>)] each type's id to its name, the reason,
+  #   and the ids of the types that must come back under a new id
   def held_choice(cause_id)
     previewing do
       held = ProjectionVersion.unless_rebuilding(ACTIVITY) do
@@ -114,15 +116,19 @@ class OrgGraph::ChangeBackHandler
           types.merge(loaded_structure.kinds_held_since_withdrawal(retirement.unit_id, withdrawal.data[:previous_levels], withdrawal.event_id))
         end
       end
-      next [ {}, nil ] if held.empty?
+      next [ {}, nil, [] ] if held.empty?
 
-      [ held, choosing(held.keys.index_with { :new_id }) { refusal_for(OrgUnitActivity.caused_by(cause_id), apart_from: cause_id) } ]
+      new_ids = held.keys.index_with { :new_id }
+      refused = ->(choices) { choosing(choices) { refusal_for(OrgUnitActivity.caused_by(cause_id), apart_from: cause_id) } }
+      next [ held, refused.(new_ids), [] ] if refused.(new_ids)
+
+      [ held, nil, held.keys.select { refused.(new_ids.merge(it => :leave_out)) } ]
     end
   rescue ProjectionVersion::Rebuilding
-    [ {}, nil ]
+    [ {}, nil, [] ]
   rescue *UNREADABLE => e
     Rails.error.report(e, handled: true)
-    [ {}, nil ]
+    [ {}, nil, [] ]
   end
 
   # How many ends a retirement held back would stay where they are if

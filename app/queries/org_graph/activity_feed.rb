@@ -52,7 +52,8 @@ class OrgGraph::ActivityFeed
   # @!attribute unit_count [Integer] the units its cause touched, this one among them
   # @!attribute ends_kept [Integer] the ends its retirement held back that changing it back would leave
   # @!attribute held_types [Hash{String => String}] each type, by id to name, the change back waits on a choice for
-  Item = Data.define(:group, :parts, :refusal, :unit_count, :ends_kept, :held_types) do
+  # @!attribute kept_types [Array<String>] the held types that can only come back under a new id
+  Item = Data.define(:group, :parts, :refusal, :unit_count, :ends_kept, :held_types, :kept_types) do
     # @return [Boolean]
     def changeable? = refusal.nil?
 
@@ -295,17 +296,18 @@ class OrgGraph::ActivityFeed
     unit_count = unit_counts.fetch(group.cause_id, 1)
     whole = Item.whole_cause?(parts, unit_count)
     refusal = whole ? group_refusal(group.cause_id) : parts.first.refusal
-    held_types, refusal = whole ? held_choice(group.cause_id, refusal) : [ {}, refusal ]
-    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, whole && (refusal.nil? || held_types.any?)), held_types:)
+    held_types, refusal, kept_types = whole ? held_choice(group.cause_id, refusal) : [ {}, refusal, [] ]
+    Item.new(group:, parts:, refusal:, unit_count:, ends_kept: ends_kept(group, whole && (refusal.nil? || held_types.any?)), held_types:,
+             kept_types:)
   end
 
   # A refusal that waits on a choice for each held type shows the choices only
   # where choosing would work, and otherwise what would still be refused.
   def held_choice(cause_id, refusal)
-    return [ {}, refusal ] unless refusal&.match?(OrgGraph::ChangeBackHandler::HELD_CHOICE)
+    return [ {}, refusal, [] ] unless refusal&.match?(OrgGraph::ChangeBackHandler::HELD_CHOICE)
 
-    held, still_refused = @change_back.held_choice(cause_id)
-    held.any? && still_refused.nil? ? [ held, refusal ] : [ {}, still_refused || refusal ]
+    held, still_refused, kept = @change_back.held_choice(cause_id)
+    held.any? && still_refused.nil? ? [ held, refusal, kept ] : [ {}, still_refused || refusal, [] ]
   end
 
   def ends_kept(group, changeable)
@@ -493,7 +495,7 @@ class OrgGraph::ActivityFeed
     change.person_id == owner_id ? "former-own" : "former"
   end
 
-  def line_item(parts, refusal) = Item.new(group: LineGroup.new(parts.map(&:entry)), parts:, refusal:, unit_count: 1, ends_kept: 0, held_types: {})
+  def line_item(parts, refusal) = Item.new(group: LineGroup.new(parts.map(&:entry)), parts:, refusal:, unit_count: 1, ends_kept: 0, held_types: {}, kept_types: [])
 
   # Changing back a move held across a withdrawal can write a unit's type again on a day it already held it.
   def kind_change(before, after)
