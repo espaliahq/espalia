@@ -417,6 +417,7 @@ class Tenant < ApplicationRecord
     restore_attributes(%w[hris_config hris_credentials hris_settings_generation])
     with_lock do
       account = hris_account
+      connection_was = hris_connection
       sync_was_enabled = hris_config.sync_enabled?
       credentials = (hris_credentials.is_a?(Hash) ? hris_credentials : {}).dup
       { "service_user_id" => service_user_id, "api_token" => api_token, "webhook_secret" => webhook_secret }
@@ -430,6 +431,7 @@ class Tenant < ApplicationRecord
         hris_credentials: credentials.presence
       )
       self.hris_settings_generation += 1 if hris_account != account || hris_config.sync_enabled? != sync_was_enabled
+      keep_replaced_legacy_digest(connection_was) if hris_account == account
       save!
       ActsAsTenant.with_tenant(self) do
         if hris_account != account
@@ -438,6 +440,10 @@ class Tenant < ApplicationRecord
           drop_upcoming_leavings_from(account.first)
         elsif hris_config.sync_enabled? != sync_was_enabled
           HrisSyncIssue.clear_leavings_held
+        end
+        if hris_account == account
+          HrisLeavingsConfirmation.restamp_pending!(from: connection_was.legacy_digest, to: hris_connection.digest)
+          restamp_upcoming_leavings(account.first, from: connection_was.legacy_digest) if connection_was.legacy_digest != hris_connection.legacy_digest
         end
       end
     end
@@ -637,27 +643,48 @@ class Tenant < ApplicationRecord
   # @return [Boolean]
   def hris_account_as?(began) = hris_account == began.hris_account
 
-  # A keyed digest of this tenant's HRIS account, for a leavings confirmation
-  # to carry. It never leaves the server and can't yield the token.
+  # An HRIS account as the keyed digests a leavings confirmation or an
+  # upcoming leaving date carries. +digest+ is the one recorded now.
+  # +legacy_digest+ is the one releases before it recorded, which hashed the
+  # API token too. +replaced+ holds the legacy digests of the account's
+  # earlier tokens, so a token save never stops a record naming the account.
+  HrisConnection = Data.define(:digest, :legacy_digest, :replaced) do
+    # @param digest [String, nil]
+    # @param legacy_digest [String, nil]
+    # @param replaced [Array<String>]
+    def initialize(digest:, legacy_digest:, replaced: []) = super
+
+    # @return [Array<String>] every legacy digest that names this account
+    def legacy_digests = [ legacy_digest, *replaced ].compact
+
+    # @param stored [String, nil] a digest a confirmation or date carries
+    # @return [Boolean] whether it names this account
+    def names?(stored) = stored.present? && (stored == digest || legacy_digests.include?(stored))
+  end
+
+  # This tenant's HRIS account ({#hris_account}), for a confirmation or an
+  # upcoming leaving date to carry and compare. Neither digest leaves the
+  # server, and neither can yield the token.
   #
   # @param account_of [Tenant] whose account: this tenant as a sync read it
   #   when it began, which a dup carries without an id
-  # @return [String]
-  def hris_connection_digest(account_of: self)
-    key = Rails.application.key_generator.generate_key("hris-leavings-connection")
-    OpenSSL::HMAC.hexdigest("SHA256", key, [ id, *account_of.hris_account ].map(&:to_s).join("\0"))
+  # @return [HrisConnection]
+  def hris_connection(account_of: self)
+    digest = hris_digest("hris-account", account_of.hris_account)
+    HrisConnection.new(digest:, legacy_digest: hris_digest("hris-leavings-connection", account_of.legacy_hris_account),
+                       replaced: Array(account_of.hris_config.replaced_legacy_digests.to_h[digest]))
   end
 
   # The HRIS account and sync switch as saved now.
-  HrisSync = Data.define(:connection_digest, :writes)
+  HrisSync = Data.define(:connection, :writes)
 
-  # {#hris_connection_digest} as saved now, read under the lock a settings
-  # save takes, so a save still in flight is waited for.
+  # {#hris_connection} as saved now, read under the lock a settings save
+  # takes, so a save still in flight is waited for.
   #
-  # @return [String]
-  def saved_hris_connection_digest = saved_hris_sync.connection_digest
+  # @return [HrisConnection]
+  def saved_hris_connection = saved_hris_sync.connection
 
-  # {#saved_hris_connection_digest}, with whether the HRIS sync is on
+  # {#saved_hris_connection}, with whether the HRIS sync is on
   # ({HrisConfig#configured?}), from the same read of the saved row. Both
   # settings saves ({#update_hris!}, {#disconnect_hris!}) hold the row
   # FOR UPDATE, so this read waits for one in flight.
@@ -665,21 +692,48 @@ class Tenant < ApplicationRecord
   # @return [HrisSync]
   def saved_hris_sync
     saved = Tenant.where(id:).lock("FOR KEY SHARE").first
-    HrisSync.new(connection_digest: saved.hris_connection_digest, writes: saved.hris_config.configured?(saved))
+    HrisSync.new(connection: saved.hris_connection, writes: saved.hris_config.configured?(saved))
   end
 
   protected
 
+  # A new API token for the same service user is the same account.
+  #
   # @return [Array<String, nil>] what names the account the HRIS sync reads
-  def hris_account
-    credentials = hris_credentials.is_a?(Hash) ? hris_credentials : {}
-    [ hris_config.provider, *credentials.values_at("service_user_id", "api_token") ]
-  end
+  def hris_account = [ hris_config.provider, hris_credential("service_user_id") ]
+
+  # @return [Array<String, nil>] the account as {#hris_connection}'s legacy digest names it
+  def legacy_hris_account = [ *hris_account, hris_credential("api_token") ]
 
   private
 
+  def hris_credential(key) = (hris_credentials.is_a?(Hash) ? hris_credentials : {})[key]
+
+  def hris_digest(purpose, account)
+    key = Rails.application.key_generator.generate_key(purpose)
+    OpenSSL::HMAC.hexdigest("SHA256", key, [ id, *account ].map(&:to_s).join("\0"))
+  end
+
+  def keep_replaced_legacy_digest(connection_was)
+    return if connection_was.legacy_digest == hris_connection.legacy_digest
+
+    replaced = hris_config.replaced_legacy_digests.to_h
+    self.hris_config = HrisConfig.new(hris_config.attributes.merge("replaced_legacy_digests" => replaced.merge(connection_was.digest => connection_was.legacy_digests)))
+  end
+
   # The dates the old account sent, once the save commits; see
   # {OrgGraph::DropDisconnectedUpcomingLeavingsJob}.
+  def restamp_upcoming_leavings(provider, from:)
+    return if provider.blank? || from.blank?
+
+    to = hris_connection.digest
+    ActiveRecord.after_all_transactions_commit do
+      OrgGraph::RestampUpcomingLeavingsJob.perform_later(self, provider, from, to) { |job| raise job.enqueue_error if job.enqueue_error }
+    rescue *ApplicationJob::ENQUEUE_ERRORS => e
+      Rails.error.report(e, handled: true, context: { tenant_id: id, job: OrgGraph::RestampUpcomingLeavingsJob.name })
+    end
+  end
+
   def drop_upcoming_leavings_from(provider)
     return if provider.blank?
 

@@ -32,12 +32,12 @@ class OrgGraph::UpcomingLeavingAtFirstRecordTest < ActiveSupport::TestCase
 
   def sync(**facts)
     as_tenant do
-      @handler.sync_person(@leaver.id, provider: "hibob", effective_on: @today, employment_status: "left", syncing_as: -> { "account" }, **facts)
+      @handler.sync_person(@leaver.id, provider: "hibob", effective_on: @today, employment_status: "left", syncing_as: -> { Tenant::HrisConnection.new(digest: "account", legacy_digest: nil) }, **facts)
     end
   end
 
-  def apply(today, digest: @tenant.hris_connection_digest)
-    as_tenant { @handler.apply_upcoming_leaving(@leaver.id, today:, connected_as: -> { Tenant::HrisSync.new(connection_digest: digest, writes: true) }) }
+  def apply(today, connection: @tenant.hris_connection)
+    as_tenant { @handler.apply_upcoming_leaving(@leaver.id, today:, connected_as: -> { Tenant::HrisSync.new(connection:, writes: true) }) }
   end
 
   context "recording a leaver from their row" do
@@ -45,7 +45,7 @@ class OrgGraph::UpcomingLeavingAtFirstRecordTest < ActiveSupport::TestCase
       record
 
       assert_equal [ Date.new(2025, 6, 30), "hibob" ], [ person.left_on, person.upcoming_leaving[:provider] ]
-      assert_equal [ @terminates, @tenant.hris_connection_digest ], [ person.upcoming_leaving[:left_on], held_digest ]
+      assert_equal [ @terminates, @tenant.hris_connection.digest ], [ person.upcoming_leaving[:left_on], held_digest ]
     end
 
     should "correct the leaving to the termination date once its day comes" do
@@ -58,7 +58,7 @@ class OrgGraph::UpcomingLeavingAtFirstRecordTest < ActiveSupport::TestCase
     should "drop the termination date once another account is saved" do
       record
 
-      assert as_tenant { @handler.drop_disconnected_upcoming_leaving(@leaver.id, provider: "hibob", today: @today, connected_as: -> { "another" }) }
+      assert as_tenant { @handler.drop_disconnected_upcoming_leaving(@leaver.id, provider: "hibob", today: @today, connected_as: -> { Tenant::HrisConnection.new(digest: "another", legacy_digest: nil) }) }
       assert_nil person.upcoming_leaving
     end
 
@@ -97,7 +97,7 @@ class OrgGraph::UpcomingLeavingAtFirstRecordTest < ActiveSupport::TestCase
       sync(started_on: @today + 60, upcoming_left_on: @terminates)
 
       assert_equal [ @today, @terminates ], [ person.left_on, person.upcoming_leaving[:left_on] ]
-      assert_equal :applied, apply(@terminates, digest: "account")
+      assert_equal :applied, apply(@terminates, connection: Tenant::HrisConnection.new(digest: "account", legacy_digest: nil))
       assert_equal @terminates, person.left_on
     end
   end

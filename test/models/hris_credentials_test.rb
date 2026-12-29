@@ -85,19 +85,17 @@ class HrisCredentialsTest < ActiveSupport::TestCase
       assert_equal Time.zone.parse("2026-11-01 10:00"), config.last_synced_at
     end
 
-    should "void a pending leavings confirmation, and clear the hold, when a save changes the account" do
-      [ { api_token: "tok-new" }, { service_user_id: "svc-new" } ].each do |change|
-        tenant = create(:tenant, :with_hibob_config)
-        confirmation = hold_confirmed(tenant)
+    should "void a pending leavings confirmation, and clear the hold, when a save changes the service user" do
+      tenant = create(:tenant, :with_hibob_config)
+      confirmation = hold_confirmed(tenant)
 
-        tenant.update_hris!(**change)
+      tenant.update_hris!(service_user_id: "svc-new")
 
-        assert_equal "voided", confirmation.reload.outcome, change.keys.inspect
-        ActsAsTenant.with_tenant(tenant) { assert_nil HrisSyncIssue.leavings_held, change.keys.inspect }
-      end
+      assert_equal "voided", confirmation.reload.outcome
+      ActsAsTenant.with_tenant(tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
-    should "keep a pending leavings confirmation, and the hold, when a save leaves the account as it was" do
+    should "keep a pending leavings confirmation, and the hold, when a save leaves the account as it was, a new API token included" do
       tenant = create(:tenant, :with_hibob_config)
       confirmation = hold_confirmed(tenant)
       secrets = tenant.hris_secrets
@@ -105,9 +103,21 @@ class HrisCredentialsTest < ActiveSupport::TestCase
       tenant.update_hris!(settings: { provider: "hibob", sync_enabled: true }, service_user_id: secrets.service_user_id,
                           api_token: secrets.api_token, webhook_secret: "hook-new")
       tenant.update_hris!(service_user_id: "", api_token: "")
+      tenant.update_hris!(api_token: "tok-rotated")
 
       assert confirmation.reload.pending?
       ActsAsTenant.with_tenant(tenant) { assert HrisSyncIssue.leavings_held }
+    end
+
+    should "keep a confirmation given under the digest releases before this one stored through a new API token, stamped with the digest now" do
+      tenant = create(:tenant, :with_hibob_config)
+      confirmation = hold_confirmed(tenant)
+      confirmation.update_columns(connection_digest: tenant.hris_connection.legacy_digest)
+
+      tenant.update_hris!(api_token: "tok-rotated")
+
+      assert_equal Tenant.find(tenant.id).hris_connection.digest, confirmation.reload.connection_digest
+      ActsAsTenant.with_tenant(tenant) { assert confirmation.stands_for?(HrisSyncIssue.leavings_held) }
     end
 
     should "refuse an unknown provider" do

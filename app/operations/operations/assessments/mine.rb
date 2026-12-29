@@ -12,15 +12,30 @@
 # `skip_level_reports:` arrays so an MCP client can present them as
 # separate lists without re-grouping, plus `explorations:` — the open
 # declared explorations (ADR-22) on the caller's own assessments, and on
-# those of everyone below them in the line, never a cohort's. Each row includes enough identity,
+# those of everyone below them in the line, never a cohort's. The two
+# report lists page together with `limit:` and `cursor:`, as a manager
+# high in a large organisation has a long line; `next_cursor:` names the
+# next page, and `explorations.team` follows the page. Each row includes enough identity,
 # framework, and open-cycle context to pick the next drill-in
 # (assessments_get) without an extra round trip.
 class Operations::Assessments::Mine < Operations::Base
   include Operations::Assessments::ExplorationPayload
 
-  description "List the caller's own assessment assignments plus the ones they review: their team's (direct reports and active rating delegations) and, view-only, their skip-level reports' assignments. explorations lists the open explorations of other roles on the caller's own assessments and, read only, on those of everyone below them in the line."
+  # Team rows a page holds when the caller names no limit, and at most.
+  DEFAULT_LIMIT = 100
+  MAX_LIMIT = 200
+
+  # @return [Integer] team rows a page holds by default; a seam for tests
+  def self.default_limit = DEFAULT_LIMIT
+
+  description "List the caller's own assessment assignments plus the ones they review: their team's (direct reports and active rating delegations) and, view-only, their skip-level reports' assignments. explorations lists the open explorations of other roles on the caller's own assessments and, read only, on those of everyone below them in the line. " \
+              "direct_reports and skip_level_reports page together, oldest assignment first: limit rows a page across both (default #{DEFAULT_LIMIT}, at most #{MAX_LIMIT}). " \
+              "Pass next_cursor back as cursor for the next page; it is null on the last. explorations.team covers the page's rows; own and explorations.own are always whole."
   category :read
   approval :none
+
+  parameter :limit, Integer, required: false
+  parameter :cursor, String, required: false
 
   def policy_check
     raise Pundit::NotAuthorizedError, "not linked to a person" if context.person.nil?
@@ -41,12 +56,14 @@ class Operations::Assessments::Mine < Operations::Base
   #     explorations ({ExplorationPayload}) with `:assignment_id`; `team:`
   #     covers everyone below the caller in the line and delegated
   #     assignments, each also with `:assessee{id,name,email}`.
+  #   - `:next_cursor` — the cursor for the next page of team rows, nil on the last.
   def perform
     own = PersonFrameworkAssignment.for_person(context.person.id)
       .includes(:framework, :role, :level).to_a
     reviewable = Assessments::ReviewableAssignments.new(context.person)
-    reports = reviewable.team.to_a
-    skip_levels = reviewable.skip_level.to_a
+    rows, next_cursor = team_page(reviewable)
+    reports = rows.filter_map { |section, a| a if section == "direct" }
+    skip_levels = rows.filter_map { |section, a| a if section == "skip_level" }
     open_cycles = AssessmentCycle.open_cycles_for(cycle_keys(own + reports + skip_levels))
     people_by_id = Person.where(id: (reports + skip_levels).map(&:person_id)).index_by(&:id)
 
@@ -57,11 +74,40 @@ class Operations::Assessments::Mine < Operations::Base
       explorations: {
         own: open_explorations(own),
         team: open_explorations(reviewable.exploring(reports + skip_levels), people_by_id: people_by_id)
-      }
+      },
+      next_cursor: next_cursor
     }
   end
 
   private
+
+  # One page of the caller's team and skip-level assignments, walked as one
+  # list oldest first and sorted into the two lists afterwards. Each page
+  # reads the caller's line afresh; the cursor only says where to start.
+  #
+  # @return [Array(Array<Array(String, PersonFrameworkAssignment)>, String)] the page's rows and the next cursor
+  def team_page(reviewable)
+    position = Operations::KeysetCursor.decode(params[:cursor], sections: { "team" => 2 })
+    scope = reviewable.reviewed
+    if position
+      at = Operations::KeysetCursor.parse_time(position.key.first)
+      scope = scope.where("(person_framework_assignments.created_at, person_framework_assignments.id) > (?, ?)", at, position.key.last)
+    end
+    rows = scope.limit(limit + 1).to_a
+    team_ids = reviewable.team_ids.to_set
+    page = rows.first(limit).map { [ team_ids.include?(it.id) ? "direct" : "skip_level", it ] }
+    return [ page, nil ] unless rows.size > limit
+
+    last = page.last.last
+    [ page, Operations::KeysetCursor.encode("team", [ Operations::KeysetCursor.time_key(last.created_at), last.id ]) ]
+  end
+
+  def limit
+    @limit ||= begin
+      requested = params[:limit].to_i
+      requested.positive? ? [ requested, MAX_LIMIT ].min : self.class.default_limit
+    end
+  end
 
   # @param assignments [Array<PersonFrameworkAssignment>]
   # @param people_by_id [Hash{String => Person}, nil] to name the assessee

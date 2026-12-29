@@ -132,4 +132,34 @@ class Views::Plans::ScenarioMapTest < ActiveSupport::TestCase
 
     assert_equal [ "75" ], html.css("[data-move-allocation]").map { it["data-move-allocation"] }
   end
+
+  context "a position whose unit the scenario retired" do
+    setup do
+      @step = "01a1da48-c64a-7529-af90-0f97e41cdaa9"
+      gone = "01a1da48-c64a-7529-af90-0f97e41cdaa3"
+      @map = { plan_id: PLAN, scenario_id: @step, base_on: "2026-11-15", known_on: "2026-11-14", units: [ unit(PAYMENTS, "Payments") ],
+               people: [], unassigned_ids: [], positions: [ position(1.0, unit_id: gone).merge(level_id: "e2", fte: 1) ], unresolved: [], names: {} }
+      @scenarios = [ { scenario_id: PLAN, parent_id: nil, name: "Pay review" }, { scenario_id: @step, parent_id: PLAN, name: "Q1" } ]
+    end
+
+    should "offer an editor Move first, then Edit and Close, and drag to a unit without taking people" do
+      html = Nokogiri::HTML5.fragment(render_view(Views::Plans::ScenarioMap.new(map: @map, scenarios: @scenarios, can_edit: true)))
+      row = card(html, "Unassigned").at_css("[data-map-position]")
+      trigger = row.at_css("button[aria-haspopup=menu]")
+      menu = html.at_css("template[data-delegated-menu-kind='#{Views::Plans::ScenarioMap::STRANDED_MENU}']")
+
+      assert_equal "true", row["draggable"]
+      assert_not_includes row["data-action"], "drop->"
+      assert_equal "Actions for New position: Software Engineer in no unit", trigger["aria-label"]
+      assert_equal [ "Move…", "Edit…", "Close…" ], menu.css("[role=menuitem]").map { it.text.strip }
+    end
+
+    should "offer a viewer nothing" do
+      html = Nokogiri::HTML5.fragment(render_view(Views::Plans::ScenarioMap.new(map: @map, scenarios: @scenarios)))
+      row = card(html, "Unassigned").at_css("[data-map-position]")
+
+      assert_nil row["draggable"]
+      assert_empty row.css("button")
+    end
+  end
 end

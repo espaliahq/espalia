@@ -24,28 +24,16 @@
       "role"
     ],
     "additionalProperties": false,
-    "allOf": [
+    "oneOf": [
       {
-        "anyOf": [
-          {
-            "required": [
-              "person_id"
-            ]
-          },
-          {
-            "required": [
-              "account_id"
-            ]
-          }
+        "required": [
+          "person_id"
         ]
       },
       {
-        "not": {
-          "required": [
-            "person_id",
-            "account_id"
-          ]
-        }
+        "required": [
+          "account_id"
+        ]
       }
     ]
   },

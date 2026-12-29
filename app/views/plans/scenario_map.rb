@@ -333,7 +333,7 @@ class Views::Plans::ScenarioMap < Views::Base
   def from(place) = place ? place[:unit_id] : Views::Plans::MoveDialog::UNASSIGNED
 
   def position_row(position)
-    div(data: position_data(position), draggable: ("true" if movable?(position)), class: "px-4 py-2#{' cursor-grab' if movable?(position)}") do
+    div(data: position_data(position), draggable: ("true" if @moving), class: "px-4 py-2#{' cursor-grab' if @moving}") do
       div(class: "flex flex-wrap items-center gap-x-2 gap-y-1 rounded border border-dashed border-default px-2 py-1 text-sm #{DROP_OVER}") do
         span(class: "min-w-0 break-words font-medium text-default") { position_name(position) }
         open_fte_note(position[:open_fte])
@@ -343,24 +343,25 @@ class Views::Plans::ScenarioMap < Views::Base
         position.fetch(:occupants, []).sort_by { name(it[:person_id]) }.each do |occupant|
           span(data: { map_occupant: occupant[:person_id] }, class: "min-w-0 break-words text-muted") { "#{name(occupant[:person_id])} · #{allocation(occupant)}" }
         end
-        span(class: "ml-auto") { position_menu(position) } if movable?(position)
+        span(class: "ml-auto") { position_menu(position) } if @moving
       end
     end
   end
 
-  # A position on the map moves; one whose unit a later scenario retired has
-  # nowhere to move from, so it waits in Unassigned.
-  def movable?(position) = @moving && units_by_id.key?(position[:unit_id])
+  # One whose unit is no longer live, such as one the scenario retired, waits in Unassigned until it moves to a live unit.
+  def stranded?(position) = !units_by_id.key?(position[:unit_id])
 
-  # A position takes dropped people, and drags to another unit itself.
+  # A position drags to another unit, and one in a live unit takes dropped people.
   def position_data(position)
-    return { map_position: position[:position_id] } unless movable?(position)
+    return { map_position: position[:position_id] } unless @moving
 
-    { map_position: position[:position_id], map_move_from: position[:unit_id], map_drag: "position",
-      action: "dragstart->map-move#start dragend->map-move#end dragover->map-move#over dragleave->map-move#leave drop->map-move#drop" }
+    drag = "dragstart->map-move#start dragend->map-move#end"
+    drag += " dragover->map-move#over dragleave->map-move#leave drop->map-move#drop" unless stranded?(position)
+    { map_position: position[:position_id], map_move_from: position[:unit_id], map_drag: "position", action: drag }
   end
 
   MENU = "position"
+  STRANDED_MENU = "stranded-position"
 
   def grid_data
     menu = Components::Kit::DelegatedMenu.root_data
@@ -368,22 +369,26 @@ class Views::Plans::ScenarioMap < Views::Base
   end
 
   # Edit…, Move… and Close…, once for the whole map. Each `{name}` is filled
-  # from the row's trigger when its menu opens.
+  # from the row's trigger when its menu opens. A stranded position offers
+  # Move… first, since a live unit is what it needs.
   def position_menu_template
-    render Components::Kit::DelegatedMenu.new(kind: MENU) do |menu|
-      path = "#{plan_positions_path(@map[:plan_id])}/{id}"
-      values = { unit_id: "{unit}", level_id: "{level}", fte: "{fte}", basis: "{basis}", target_start: "{target-start}",
-                 cost_centre: "{cost-centre}" }
-      menu.item(data: Views::Plans::PositionDialog.trigger(mode: :edit, url: path, name: "{name}", values:)) { "Edit…" }
-      menu.item(data: Views::Plans::MovePositionDialog.trigger(url: "#{path}/move", name: "{name}", from: "{unit}")) { "Move…" }
-      menu.item(tone: :danger, data: Views::Plans::ClosePositionDialog.trigger(url: path, name: "{name}", occupants: [ "{occupants}" ])) { "Close…" }
+    path = "#{plan_positions_path(@map[:plan_id])}/{id}"
+    values = { unit_id: "{unit}", level_id: "{level}", fte: "{fte}", basis: "{basis}", target_start: "{target-start}", cost_centre: "{cost-centre}" }
+    edit = [ Views::Plans::PositionDialog.trigger(mode: :edit, url: path, name: "{name}", values:), "Edit…" ]
+    move = [ Views::Plans::MovePositionDialog.trigger(url: "#{path}/move", name: "{name}", from: "{unit}"), "Move…" ]
+    close = Views::Plans::ClosePositionDialog.trigger(url: path, name: "{name}", occupants: [ "{occupants}" ])
+    { MENU => [ edit, move ], STRANDED_MENU => [ move, edit ] }.each do |kind, items|
+      render Components::Kit::DelegatedMenu.new(kind:) do |menu|
+        items.each { |data, label| menu.item(data:) { label } }
+        menu.item(tone: :danger, data: close) { "Close…" }
+      end
     end
   end
 
   def position_menu(position)
     label = position_name(position)
     render Components::Kit::DelegatedMenu::Trigger.new(
-      label: "Actions for #{label} in #{units_by_id.dig(position[:unit_id], :name) || "no unit"}", kind: MENU,
+      label: "Actions for #{label} in #{units_by_id.dig(position[:unit_id], :name) || "no unit"}", kind: stranded?(position) ? STRANDED_MENU : MENU,
       values: { id: position[:position_id], name: label,
                 unit: position[:unit_id], level: position[:level_id], fte: position[:fte], basis: position[:basis], target_start: position[:target_start],
                 cost_centre: position[:cost_centre], occupants: position.fetch(:occupants, []).map { name(it[:person_id]) }.sort.to_sentence }
