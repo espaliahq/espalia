@@ -33,8 +33,9 @@ touches **before** writing code; do not rely on defaults.
    own issues; one of the same class may belong in your PR (see
    [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
    and [Folding follow-ups into the PR in flight](#folding-follow-ups-into-the-pr-in-flight)). If you must touch shared code, keep the change minimal and say
-   so in the PR. Drift you find but don't fix belongs in a comment on the
-   relevant issue, not in your diff.
+   so in the PR. Drift you find but don't fix goes where
+   [Folding follow-ups](#folding-follow-ups-into-the-pr-in-flight) says: a new
+   issue, or a comment on the one that already tracks it.
 5. **Commit each discrete change the moment it is complete and verified** —
    stacked commits, one PR, conventional messages that say what value was
    created. This is the repo-wide rule in
@@ -131,19 +132,24 @@ new one. The maintainer asked for these to be folded in and closed.
   It is never filed.
 - **Fix a fault you find on your PR's own rule in that PR,** as its own commit,
   when any review or your testing turns it up and the PR didn't introduce it.
-  The exceptions are the list below.
+  Leave it to another branch that already has it in progress, and to the list
+  below.
 - **Fold in an open follow-up on the same rule in the same place.** Claim it
   first (rule 1), and leave it alone if another branch already has it in
-  progress. Then add one commit per issue, and a `Closes #n` for each in the PR
-  body. The limits in
+  progress. A P3 needs the coordinator's agreement first, as
+  [Issue priorities](#issue-priorities) says. Then add one commit per issue, and
+  a `Closes #n` for each in the PR body. The limits in
   [Grouping related issues into one PR](#grouping-related-issues-into-one-pr)
   apply to a fold too.
 - **File these as their own issue, even on your PR's own rule,** when the PR
   didn't introduce them:
   - a finding on a different rule or module;
-  - a security fix, or a change of behaviour in its own right, which ships alone;
+  - a change of behaviour in its own right, which ships alone;
   - a decision that is the maintainer's to make;
   - anything that needs a new event type or a production step.
+- **Never file a security fault the PR didn't introduce as a public issue.**
+  Report it as [SECURITY.md](../../SECURITY.md) says, and fix it in a PR of its
+  own.
 - **A fold never skips the gate.** A folded commit is a new commit, so the
   `/code-review` bar in
   [Closing CodeRabbit's threads yourself](#closing-coderabbits-threads-yourself)
