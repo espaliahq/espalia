@@ -14,6 +14,8 @@ class OneUnrecordedPersonHrisSyncIssuePerPersonTest < ActiveSupport::TestCase
 
   teardown do
     migrate(:up)
+    # The model's upsert finds its index through the schema cache, which saw it dropped.
+    HrisSyncIssue.connection.schema_cache.clear!
     HrisSyncIssue.unscoped.where(tenant_id: [ @tenant.id, @other_tenant.id ]).delete_all
     TenantSettingChange.unscoped.where(tenant_id: [ @tenant.id, @other_tenant.id ]).delete_all
     @tenant.delete
