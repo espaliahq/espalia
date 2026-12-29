@@ -27,7 +27,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
   context "newcomers a run saved before the HRIS account changed in Pass 2b (#1053)" do
     setup do
-      @change_account = -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") }
+      @change_account = -> { Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user") }
       @newcomers = -> { Person.where(external_id: %w[bob-001 bob-002 bob-003]).order(:external_id) }
       @unrecorded = -> { @newcomers.().reject { recorded_in_org_graph?(it) } }
     end
@@ -147,7 +147,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     end
 
     should "stamp no sync time, and keep the stop, once another account is saved" do
-      changing_account_in_pass_2b(@fixture["employees"], -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") })
+      changing_account_in_pass_2b(@fixture["employees"], -> { Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user") })
 
       assert_nil @tenant.reload.hris_config.last_synced_at
       assert_equal "waited", @tenant.hris_config.first_sync_stopped
@@ -1698,7 +1698,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         should "record no leaving date read before another account was saved" do
           travel_to((Date.current + 100).noon) do
             adapter = build_adapter(@leaving_on.(40))
-            Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+            Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user")
             adapter.sync_people
           end
 
@@ -1736,7 +1736,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
           travel_to((Date.current + 100).noon) { build_adapter(@leaving_on.(40)).sync_people }
           travel_to((Date.current + 110).noon) do
             adapter = build_adapter(@leaving_on.(100))
-            Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+            Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user")
             HrisSyncIssue.record_leaving_date_held(person_id: @people["bob-001"].id, provider: "hibob", hris_left_on: Date.current - 70,
                                                    held_left_on: Date.current - 10)
             adapter.sync_people
@@ -1765,7 +1765,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
         should "record nothing read before another account was saved, the leaving included (#1053)" do
           adapter = build_adapter(@leaving_later)
-          Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+          Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user")
           result = adapter.sync_people
 
           assert_empty new_events
@@ -1783,7 +1783,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
         should "record the upcoming date while the connection stands" do
           build_adapter(@leaving_later).sync_people
 
-          assert_equal [ [ (Date.current + 20).iso8601, @tenant.reload.hris_connection_digest ] ],
+          assert_equal [ [ (Date.current + 20).iso8601, @tenant.reload.hris_connection.digest ] ],
                        @upcoming.().map { it.data.values_at(:left_on, :connection_digest) }
         end
       end
@@ -2059,7 +2059,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
         assert_equal [ Date.current.iso8601, "first_recorded" ], recorded(stray).values_at(:left_on, :left_on_source)
         held = Rails.configuration.event_store.read.stream(stream_of(stray)).of_type(OrgGraph::Events::UpcomingLeavingDateRecorded).to_a.sole
-        assert_equal [ terminates, @tenant.reload.hris_connection_digest ], [ held.data[:left_on].to_s, held.data[:connection_digest] ]
+        assert_equal [ terminates, @tenant.reload.hris_connection.digest ], [ held.data[:left_on].to_s, held.data[:connection_digest] ]
       end
 
       should "record someone with no stream as having left when Espalia holds their title and manager" do
@@ -2119,7 +2119,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
 
     should "record no hold, and send no notice, from a response read before another account was saved" do
       adapter = build_adapter(@staff.first(4))
-      Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+      Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user")
 
       adapter.sync_people
 
@@ -2477,7 +2477,7 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
     should "say the HRIS account changed, not that the confirmation was withdrawn, once another account is saved" do
       build_adapter(@staff.first(4)).sync_people
       confirm_held_leavings
-      saving_another = -> { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") }
+      saving_another = -> { Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user") }
 
       result = voiding_after_first_absence(saving_another) { build_adapter(@staff.first(4)).sync_people }
 
@@ -2517,12 +2517,12 @@ class Hris::Hibob::AdapterTest < ActiveSupport::TestCase
       ActsAsTenant.with_tenant(@tenant) { assert_nil HrisSyncIssue.leavings_held }
     end
 
-    should "write no confirmed leaving after a save replaces the HRIS token between two of them" do
+    should "write no confirmed leaving after a save replaces the HRIS service user between two of them" do
       build_adapter(@staff.first(4)).sync_people
       confirmation = confirm_held_leavings
       tenant = @tenant
 
-      result = voiding_after_first_absence(-> { tenant.reload.update_hris!(api_token: "tok-new") }) do
+      result = voiding_after_first_absence(-> { tenant.reload.update_hris!(service_user_id: "svc-new") }) do
         build_adapter(@staff.first(4)).sync_people
       end
 

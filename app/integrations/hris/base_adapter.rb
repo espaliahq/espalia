@@ -302,9 +302,9 @@ class Hris::BaseAdapter
     end
   end
 
-  # @return [String, false] the account this run reads, for an upcoming
-  #   leaving date to carry, or false once the settings it began with changed
-  def syncing_as_digest = syncing_as_began? && tenant.hris_connection_digest(account_of: @began_as)
+  # @return [Tenant::HrisConnection, false] the account this run reads, for an
+  #   upcoming leaving date to carry, or false once the settings it began with changed
+  def syncing_as_connection = syncing_as_began? && tenant.hris_connection(account_of: @began_as)
 
   def brake_trips?(current_external_ids, turning_inactive, result)
     @confirmed_leavings = @confirmation_withdrawn = @leavings_written = @leavings_to_write = nil
@@ -360,7 +360,7 @@ class Hris::BaseAdapter
     confirmation = nil
     while_syncing_as_began do
       taken = HrisLeavingsConfirmation.take_for(hold_id: HrisSyncIssue.leavings_held&.id, provider: provider_name, counts:,
-                                                people_digest:, connection_digest: tenant.hris_connection_digest(account_of: @began_as),
+                                                people_digest:, connection: tenant.hris_connection(account_of: @began_as),
                                                 syncing_as: @began_as)
       next unless taken && org_graph_writable?
 

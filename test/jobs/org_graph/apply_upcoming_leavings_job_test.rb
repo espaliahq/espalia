@@ -116,7 +116,27 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
   end
 
   should "write a date the tenant's current HRIS account sent" do
-    tenant, person = tenant_holding(sent_by: :hris_connection_digest.to_proc)
+    tenant, person = tenant_holding(sent_by: :hris_connection.to_proc)
+
+    result = travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+
+    assert_equal 1, result[tenant.id][:applied]
+    assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
+  end
+
+  should "write a date sent before a new API token was saved for the same service user" do
+    tenant, person = tenant_holding(sent_by: :hris_connection.to_proc)
+    tenant.update_hris!(api_token: "tok-rotated")
+
+    result = travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
+
+    assert_equal 1, result[tenant.id][:applied]
+    assert_equal Date.new(2026, 3, 31), left_on(tenant, person)
+  end
+
+  should "write a date stamped with the digest a release before this one stored for the current account" do
+    legacy = ->(tenant) { Tenant::HrisConnection.new(digest: tenant.hris_connection.legacy_digest, legacy_digest: nil) }
+    tenant, person = tenant_holding(sent_by: legacy)
 
     result = travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
 
@@ -125,8 +145,8 @@ class OrgGraph::ApplyUpcomingLeavingsJobTest < ActiveSupport::TestCase
   end
 
   should "drop as disconnected, not write, a date another HRIS account sent" do
-    tenant, person = tenant_holding(sent_by: :hris_connection_digest.to_proc)
-    tenant.update!(hris_credentials: tenant.hris_credentials.merge("api_token" => "another-account-token"))
+    tenant, person = tenant_holding(sent_by: :hris_connection.to_proc)
+    tenant.update!(hris_credentials: tenant.hris_credentials.merge("service_user_id" => "another-service-user"))
 
     result = travel_to(DUE) { OrgGraph::ApplyUpcomingLeavingsJob.perform_now }
 

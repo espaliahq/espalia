@@ -16,7 +16,7 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
 
   def as_tenant(&) = ActsAsTenant.with_tenant(@tenant, &)
 
-  def leaver(provider: "hibob", syncing_as: -> { @tenant.reload.hris_connection_digest })
+  def leaver(provider: "hibob", syncing_as: -> { @tenant.reload.hris_connection })
     as_tenant do
       hris = provider == "hibob" ? { hris_source: "hibob", external_id: SecureRandom.hex(4) } : {}
       create(:person, tenant: @tenant, **hris).tap do |person|
@@ -50,10 +50,20 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
   should "drop them once another account is saved" do
     sam = leaver
 
-    perform_enqueued_jobs { Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token") }
+    perform_enqueued_jobs { Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user") }
 
     assert_empty upcoming
     assert_equal [ "disconnected" ], drops(sam)
+  end
+
+  should "drop nothing when a new API token is saved for the same service user" do
+    sam = leaver
+
+    perform_enqueued_jobs { Tenant.find(@tenant.id).update_hris!(api_token: "tok-rotated") }
+    perform_enqueued_jobs { OrgGraph::DropDisconnectedUpcomingLeavingsJob.perform_later(@tenant.reload, "hibob") }
+
+    assert_equal [ sam.id ], upcoming
+    assert_empty drops(sam)
   end
 
   should "drop a date that carries no account" do
@@ -66,7 +76,7 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
 
   should "keep a date the new account sent before the job ran, and drop nothing more when it runs again" do
     old = leaver
-    Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+    Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user")
     fresh = leaver
 
     2.times { perform_enqueued_jobs { OrgGraph::DropDisconnectedUpcomingLeavingsJob.perform_later(@tenant.reload, "hibob") } }
@@ -78,10 +88,10 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
 
   should "keep a date recorded with no account once the new account sends it again before the drop runs" do
     sam = leaver(syncing_as: nil)
-    Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+    Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user")
     as_tenant do
       @handler.sync_person(sam.id, provider: "hibob", effective_on: "2026-03-02", employment_status: "left", left_on: "2026-03-31",
-                                   syncing_as: -> { @tenant.reload.hris_connection_digest })
+                                   syncing_as: -> { @tenant.reload.hris_connection })
     end
 
     perform_enqueued_jobs
@@ -116,7 +126,7 @@ class OrgGraph::DropDisconnectedUpcomingLeavingsJobTest < ActiveJob::TestCase
 
   should "judge each date against the account saved when it reaches that person, not when the job began" do
     began = Tenant.find(@tenant.id)
-    Tenant.find(@tenant.id).update_hris!(api_token: "another-account-token")
+    Tenant.find(@tenant.id).update_hris!(service_user_id: "another-service-user")
     fresh = leaver
 
     as_tenant { OrgGraph::DropDisconnectedUpcomingLeavingsJob.new.perform(began, "hibob") }

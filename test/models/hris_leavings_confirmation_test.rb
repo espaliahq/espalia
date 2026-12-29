@@ -21,7 +21,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
   def take(**changes)
     HrisLeavingsConfirmation.take_for(hold_id: @confirmation.hold_id, provider: "hibob", counts: COUNTS,
-                                      people_digest: @confirmation.people_digest, connection_digest: @tenant.hris_connection_digest,
+                                      people_digest: @confirmation.people_digest, connection: @tenant.hris_connection,
                                       syncing_as: Tenant.find(@tenant.id), **changes)
   end
 
@@ -140,7 +140,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
       assert created
       assert @confirmation.reload.voided?
-      assert_equal Tenant.find(@tenant.id).hris_connection_digest, confirmation.connection_digest
+      assert_equal Tenant.find(@tenant.id).hris_connection.digest, confirmation.connection_digest
       assert_not_equal @confirmation.connection_digest, confirmation.connection_digest
     end
   end
@@ -176,7 +176,7 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
 
     should "void it when the run reads another HRIS account, or it was given before confirmations carried one" do
       {
-        "another account" => -> { take(connection_digest: "f" * 64) },
+        "another account" => -> { take(connection: Tenant::HrisConnection.new(digest: "f" * 64, legacy_digest: "e" * 64)) },
         "no account digest" => -> { @confirmation.update_columns(connection_digest: nil) && take }
       }.each do |key, run|
         @confirmation.update_columns(outcome: "pending", void_reason: nil, settled_at: nil, settled_counts: nil)
@@ -184,6 +184,19 @@ class HrisLeavingsConfirmationTest < ActiveSupport::TestCase
         assert_nil run.(), key
         assert_equal %w[voided hold_changed], @confirmation.reload.values_at(:outcome, :void_reason), key
       end
+    end
+
+    should "take one given under the digest a release before this one stored for the current account" do
+      @confirmation.update_columns(connection_digest: @tenant.hris_connection.legacy_digest)
+
+      assert_equal @confirmation, take
+    end
+
+    should "take it after a new API token is saved for the same service user" do
+      Tenant.find(@tenant.id).update_hris!(api_token: "tok-rotated")
+
+      assert_equal @confirmation, take(connection: Tenant.find(@tenant.id).hris_connection, syncing_as: Tenant.find(@tenant.id))
+      assert @confirmation.reload.pending?
     end
 
     should "give nothing, and void nothing, to a run the settings it began with no longer drive" do
