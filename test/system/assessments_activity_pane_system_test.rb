@@ -137,29 +137,6 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
     assert wait_until_js { page.evaluate_script("window.backLanded !== false") }, "Back never landed"
   end
 
-  # The matrix may push an entry over the overlay's as its frame loads (#433),
-  # so the overlay can take a second Back to close. Without an overlay entry
-  # of its own, those Backs leave the assessment instead.
-  def back_until_pane_closes
-    2.times do
-      break if page.has_css?("#assessment-activity-pane[data-pane-state='closed']", visible: :all, wait: 0)
-
-      go_back_and_wait_until_landed
-    end
-    assert_selector "#assessment-activity-pane[data-pane-state='closed']", visible: :all
-  end
-
-  # A slow runner reloads the restored matrix frame, and its load pushes an
-  # entry over the overlay's (#433). Holding that load keeps the test on the
-  # pane's own entry; drop this once #433 is fixed.
-  def hold_matrix_frame_loads
-    page.execute_script(<<~JS)
-      document.addEventListener("turbo:before-fetch-request", (event) => {
-        if (event.target.id === "assessment-matrix") event.preventDefault()
-      })
-    JS
-  end
-
   # Chrome keeps 50 history entries per tab, and the suite shares one tab, so a
   # late test starts at the cap. A capped tab dropped the entries under a
   # restored overlay, and closing it went Back past the assessment.
@@ -473,7 +450,6 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
       page.execute_script("Turbo.session.history.replace(new URL(location.href))")
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
-      hold_matrix_frame_loads
       expect_a_back
       close_and_reopen_pane_at_once
       assert_back_landed
@@ -567,25 +543,16 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
       assert page.evaluate_script("history.state?.probe === true"), "the pane wrote over the entry it opened on, not a new one"
     end
 
-    # The matrix pushes one same-URL entry when its frame first loads (#433),
-    # so the page may take two Backs to leave; toggles must add none on top.
-    # The first Back reloads the frame, and a push landing before the second
-    # Back would keep the page, so the reload is held.
     should "leave the page on Back after the pane is opened and closed beside the matrix" do
       visit assessments_path
       assert_text "My Assessments"
       mark_history_entry
-      hold_matrix_frame_loads
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='closed']", visible: :all
 
-      2.times do
-        break unless page.current_path == assessment_path(@assignment)
-
-        go_back_and_wait_until_landed
-      end
+      go_back_and_wait_until_landed
       assert_current_path assessments_path
       assert_text "My Assessments"
     end
@@ -631,11 +598,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
       assert_match(/[?&]activity=open/, page.current_url)
 
-      2.times do
-        break unless page.current_path == assessment_path(@assignment)
-
-        go_back_and_wait_until_landed
-      end
+      go_back_and_wait_until_landed
       assert_current_path assessments_path
       assert_text "My Assessments"
     end
@@ -647,7 +610,6 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
       mark_history_entry
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
-      hold_matrix_frame_loads
       resize_page_to(*DESKTOP_SIZE)
       assert wait_until_js { page.evaluate_script("history.state?.sidePanelOverlay == null") },
         "widening left the overlay's entry in history"
@@ -662,11 +624,7 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
       assert_match(/[?&]activity=open/, page.current_url)
 
-      2.times do
-        break unless page.current_path == assessment_path(@assignment)
-
-        go_back_and_wait_until_landed
-      end
+      go_back_and_wait_until_landed
       assert_current_path assessments_path
     end
 
@@ -680,7 +638,8 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
         wait_for_stimulus "activity-pane"
         assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
 
-        back_until_pane_closes
+        go_back_and_wait_until_landed
+        assert_selector "#assessment-activity-pane[data-pane-state='closed']", visible: :all
         assert_back_on_opening_entry
       end
     end
@@ -695,7 +654,8 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
         wait_for_stimulus "activity-pane"
         assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
 
-        back_until_pane_closes
+        go_back_and_wait_until_landed
+        assert_selector "#assessment-activity-pane[data-pane-state='closed']", visible: :all
         assert_back_on_opening_entry
       end
     end
@@ -713,7 +673,6 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
       mark_history_entry
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
-      hold_matrix_frame_loads
 
       go_back_and_wait_until_landed
       assert_selector "#assessment-activity-pane[data-pane-state='closed']", visible: :all
@@ -735,7 +694,6 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
       mark_history_entry
       toggle_activity_pane
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
-      hold_matrix_frame_loads
       focus_on_toggle = "document.activeElement.matches(#{TOGGLE.to_json})"
       focus_in_pane = "document.querySelector('#assessment-activity-pane').contains(document.activeElement)"
 
@@ -761,7 +719,6 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
         page.execute_script("Turbo.visit(arguments[0])", assessments_path)
         assert_no_selector "#assessment-activity-pane", visible: :all
 
-        hold_matrix_frame_loads
         page.go_back
         assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
         assert_selector "turbo-frame#assessment-matrix", visible: :all
@@ -778,7 +735,6 @@ class AssessmentsActivityPaneSystemTest < ApplicationSystemTestCase
 
     should "take focus in when it opens, and close on Escape with focus back on its toggle" do
       mark_history_entry
-      hold_matrix_frame_loads
       page.execute_script("document.querySelector(arguments[0]).click()", TOGGLE)
       assert_selector "#assessment-activity-pane[data-pane-state='open']", visible: true
       assert_equal "assessment-activity-pane", page.evaluate_script("document.activeElement.id")
