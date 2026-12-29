@@ -26,16 +26,25 @@ class PersonDevelopment::AsyncHandlers::StrandedEvidenceSuggester < ApplicationJ
     [ PersonDevelopment::Events::FrameworkVersionMigrated ]
   end
 
-  # Items a publish stranded that still wait for a first answer from the model.
+  # Items a publish stranded that may still get a suggestion: human-written,
+  # about someone remembered, with no pending or decided suggestion.
+  #
+  # @param scope [ActiveRecord::Relation<EvidenceItem>]
+  # @return [ActiveRecord::Relation<EvidenceItem>] oldest first
+  def self.candidates(scope)
+    scope.stranded
+      .where.not(id: EvidencePlacementSuggestion.where(status: Evidence::SelfFeedbackBackfill::SETTLED_STATUSES).select(:evidence_id))
+      .where.not(person_id: Person.forgotten.select(:id))
+      .where(human_written)
+      .order(:recorded_at, :id)
+  end
+
+  # {candidates} the model has not yet answered about.
   #
   # @param scope [ActiveRecord::Relation<EvidenceItem>]
   # @return [Array<String>] item ids, oldest first
   def self.waiting(scope)
-    ids = scope.stranded
-      .where.not(id: EvidencePlacementSuggestion.where(status: Evidence::SelfFeedbackBackfill::SETTLED_STATUSES).select(:evidence_id))
-      .where.not(person_id: Person.forgotten.select(:id))
-      .where(human_written)
-      .order(:recorded_at, :id).pluck(:id)
+    ids = candidates(scope).pluck(:id)
     return [] if ids.empty?
 
     answered = Rails.cache.read_multi(*ids.map { Evidence::SuggestPlacementsJob.answered_key(it) })
