@@ -18,6 +18,8 @@
 #   @option data [Hash{String => String}, nil] :conversion each unit type held
 #     beneath a declared structure's unit, to the type it became; the
 #     UnitKindChanged events published with this one carry each change
+#   @option data [Hash{String => String}, nil] :renamed_level_ids each withdrawn type a retirement's
+#     change back brought back under a new id, to that id, so a unit of it that returns takes the new id
 #   @option data [String] :effective_on ISO 8601 date the taxonomy took effect
 #   @option data [String, nil] :defined_by_id person_id of the actor
 #   @option data [String, nil] :plan_id the plan it was applied from

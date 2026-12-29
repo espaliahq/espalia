@@ -65,6 +65,26 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     assert_equal withdrawal.event_id, reinstated.unpublished_events.to_a.last.data[:changed_back_id]
   end
 
+  should "apply nothing when the structure the retirement withdrew can't be declared again on its date" do
+    declare_group(@checkout)
+    lane = create_unit("Lane", @group, parent_id: @checkout)
+    retire(lane)
+    retirement_id = retire(@checkout)
+    withdrawal = structure_events.of_type([ OrgGraph::Events::TaxonomyDefined ]).last
+    aggregate = as_tenant { OrgGraph::Repository.new.load_structure }
+
+    error = assert_raises(RuntimeError) do
+      as_tenant do
+        aggregate.change_retirement_back(@checkout, changed_back_id: retirement_id, effective_on: @retired_on,
+                                                    levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
+      end
+    end
+
+    assert_equal "Lane changed on #{(@retired_on + 1).iso8601}, so date this then or later", error.message
+    assert_empty aggregate.unpublished_events.to_a
+    assert aggregate.unit(@checkout).retired
+  end
+
   should "declare the structure a retirement dated after today withdrew again, on that same date" do
     declare_group(@checkout)
     tomorrow = @today + 1
@@ -176,7 +196,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       @admin.remove_level(@group, effective_on: @today, structure_unit_id: hub)
     end
 
-    assert_refused("Group was a type of Hub's structure after Checkout's structure was withdrawn, so Checkout's structure can't come back with it") do
+    assert_refused("Group was a type of Hub's structure after Checkout's structure was withdrawn. Change it back without Group, or with Group under a new id") do
       change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
     end
   end
@@ -222,7 +242,7 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
     declare_group(lab, on: @retired_on + 1)
     as_tenant { @admin.withdraw_structure(lab, conversion: {}, effective_on: @today) }
 
-    assert_refused("Group was a type of Lab's structure after Checkout's structure was withdrawn, so Checkout's structure can't come back with it") do
+    assert_refused("Group was a type of Lab's structure after Checkout's structure was withdrawn. Change it back without Group, or with Group under a new id") do
       change_back(@checkout, retirement_id, levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id)
     end
   end

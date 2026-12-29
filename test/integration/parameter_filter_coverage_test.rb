@@ -12,8 +12,8 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
   UNREAD = "unread "
 
   # Reviewed: ids, enums, numbers, flags, dates, settings and form wrappers whose own fields are walked separately.
-  # None carries a name or text a person wrote. held_version and confirm_held_version are a keyed hash
-  # (HrisSyncIssue#held_version) that names no one and can't be turned back into ids.
+  # None carries a name or text a person wrote. held_types maps type ids to new_id or leave_out. held_version and
+  # confirm_held_version are a keyed hash (HrisSyncIssue#held_version) that names no one and can't be turned back into ids.
   NOT_FREE_TEXT = %w[
     activity activity_page ai_model aligned_from aligned_to all allocation applies_from approved_on archive archived
     as_level as_role assessment_cycle back base_on base_url basis before behavioural_expectation binding budget_lines by
@@ -24,7 +24,7 @@ class ParameterFilterCoverageTest < ActiveSupport::TestCase
     effective_on effort employed enabled ends_on enrollment entity_type entry error evidence evidence_request
     evidence_type exchange_rates expires_at export_kinds external_reference facet fact feedback_exchange field fields
     fingerprint first_seen_on focus font_family frame framework framework_role_code frequency fresh from_currency
-    from_level_ordinal fte funding give group held_version hris_connection hris_leavings_confirmation hris_title_mapping
+    from_level_ordinal fte funding give group held_types held_version hris_connection hris_leavings_confirmation hris_title_mapping
     illustration import_kinds inactive include_withdrawn inline inputs intent is_entry items key kind known_on layout
     leaves_on left_on level_ordinal levels light limit link_valences loaded map_scenario mapping_type mastery_threshold
     meeting_expectation_threshold migration_mappings min_group_size missing mode model month move new_ordering no_end

@@ -1,6 +1,6 @@
 {
   "name": "org_graph_change_back_group",
-  "description": "Change back every change made under one cause, by the cause_id of a group from org_graph_activity. Reverses it in every unit it touched, not just the one read, as new changes; history keeps both. Refused as a whole, with the reason, unless every part can be changed back, so never for a change back that withdrew a change to a unit restored on a later day. A unit's retirement changes back only this way, with the structure it gave up and the members it ended; one made through a succession can't. ends_kept counts the last days, held back by the retirement, that stayed where they were; one person can have several. Admins and Org Graph editors only.",
+  "description": "Change back every change made under one cause, by the cause_id of a group from org_graph_activity. Reverses it in every unit it touched, not just the one read, as new changes; history keeps both. Refused as a whole, with the reason, unless every part can be changed back, so never for a change back that withdrew a change to a unit restored on a later day. A unit's retirement changes back only this way, with the structure it gave up and the members it ended; one made through a succession can't. ends_kept counts the last days, held back by the retirement, that stayed where they were; one person can have several. A retired unit's structure whose type another structure held since comes back only with held_types naming each such type: leave_out brings it back without the type, new_id under a new id with the same name, and a unit of that type coming back with it takes the new id. Admins and Org Graph editors only.",
   "inputSchema": {
     "type": "object",
     "properties": {
@@ -8,6 +8,18 @@
         "type": "string",
         "minLength": 1,
         "pattern": "\\S"
+      },
+      "held_types": {
+        "type": "object",
+        "minProperties": 1,
+        "additionalProperties": {
+          "type": "string",
+          "enum": [
+            "leave_out",
+            "new_id"
+          ]
+        },
+        "description": "each level_id of a structure the change back brings back that another structure held since => leave_out or new_id"
       }
     },
     "required": [

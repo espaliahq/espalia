@@ -319,7 +319,7 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
   end
 
   should "dump an aggregate built through every kind of event, with every part of its state filled" do
-    crew, lane, stage, spare, succession, draft = Array.new(6) { SecureRandom.uuid_v7 }
+    crew, lane, stage, spare, succession, draft, bay_unit, bay = Array.new(8) { SecureRandom.uuid_v7 }
     as_tenant do
       structure.set_fact_provider("cost_centre", "hibob", fields: { "cost_centre" => "work.costCentre" }, effective_on: "2026-02-01")
       structure.add_level(crew, "Crew", parent_ids: [ @org[:team] ], effective_on: "2026-02-02")
@@ -346,6 +346,18 @@ class OrgGraph::StructureCacheTest < ActiveSupport::TestCase
       structure.create_unit(draft, "Draft", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-02-14")
       created = @event_store.read.stream(stream).of_type(OrgGraph::Events::UnitCreated).last
       structure.retire_unit(draft, effective_on: "2026-02-14", changed_back_id: created.event_id)
+      structure.create_unit(bay_unit, "Bays", level_id: @org[:squad], parent_id: @org[:platform], effective_on: "2026-02-15")
+      bays = [ { level_id: bay, name: "Bay", parent_level_ids: [], top: true } ]
+      directly { it.declare_structure(bay_unit, levels: bays, conversion: {}, effective_on: "2026-02-15") }
+      structure.retire_unit(bay_unit, effective_on: "2026-02-16")
+      retirement = @event_store.read.stream(stream).of_type(OrgGraph::Events::UnitRetired).last
+      withdrawal = @event_store.read.stream(stream).of_type(OrgGraph::Events::TaxonomyDefined).last
+      directly { it.add_level(bay, "Bay", effective_on: "2026-02-17", structure_unit_id: @org[:checkout]) }
+      directly { it.remove_level(bay, effective_on: "2026-02-18", structure_unit_id: @org[:checkout]) }
+      directly do
+        it.change_retirement_back(bay_unit, changed_back_id: retirement.event_id, effective_on: "2026-02-16", levels: bays,
+                                            withdrawal_id: withdrawal.event_id, held_kinds: { bay => :new_id })
+      end
       matches = { @org[:platform] => "team-1", @org[:checkout] => "team-2" }
       structure.hand_over_level(@org[:team], "hibob", field: "work.team", matches:, effective_on: "2026-03-01")
     end

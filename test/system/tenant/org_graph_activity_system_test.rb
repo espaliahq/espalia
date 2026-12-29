@@ -218,6 +218,39 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       within(SIDEBAR) { assert_text "Brought the unit back, leaving 1 last day where it was" }
     end
 
+    should "change a retirement back with a held type under a new id, the choice that is picked first (#1132)" do
+      retire_payments_after_lane_was_held
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+
+      within(SIDEBAR) do
+        assert_text "Lane was a type of Platform's structure after Payments's structure was withdrawn."
+        assert_checked_field "Bring Lane back under a new id"
+        assert_unchecked_field "Leave Lane out"
+      end
+      screenshot("held_type_choice")
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+
+      assert_selector "#org-graph-unit", text: "Payments"
+      assert_equal [ "Lane", "Bay" ], payments_type_names
+    end
+
+    should "offer only a new id for a held type a unit returning in the same change is of (#1132)" do
+      retire_payments_after_lane_was_held(with_a_lane: true)
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+
+      within(SIDEBAR) do
+        assert_checked_field "Bring Lane back under a new id"
+        assert_no_field "Leave Lane out"
+      end
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+
+      assert_equal [ "Lane", "Bay" ], payments_type_names
+    end
+
     should "open a retired top-level unit's activity from under the tree (#874)" do
       retire_legacy_ops
       sign_in_as(@admin_user)
@@ -340,6 +373,22 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_selector SIDEBAR, visible: true, text: LINE
       screenshot("reporting_line_phone")
       assert_no_sideways_overflow
+    end
+
+    should "change a retirement back leaving a held type out, with no sideways scroll (#1132)" do
+      retire_payments_after_lane_was_held
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+      toggle_activity_panel
+
+      within(SIDEBAR) { choose "Leave Lane out" }
+      screenshot("held_type_choice_phone")
+      assert_no_sideways_overflow
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
+
+      assert_selector "#org-graph-unit", text: "Payments"
+      assert_equal [ "Bay" ], payments_type_names
     end
 
     should "open a retired top-level unit's activity from under the tree, with no sideways scroll (#874)" do
@@ -541,6 +590,34 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
                                        .retire_unit(@org[:payments], effective_on: "2026-03-01")
     end
+  end
+
+  # Payments's structure is withdrawn as it retires, and Platform's holds Lane for a day after.
+  # With a lane, a unit of Lane retires with Payments, in the same change.
+  def retire_payments_after_lane_was_held(with_a_lane: false)
+    ActsAsTenant.with_tenant(@tenant) do
+      tenant_user = TenantUser.find_by!(user: @admin_user)
+      admin = OrgGraph::StructureCommandHandler.new(actor: AuthorizationContext.new(user: @admin_user, tenant_user:, person: nil))
+      lane, bay = Array.new(2) { SecureRandom.uuid_v7 }
+      admin.declare_structure(@org[:payments], levels: [ { level_id: lane, name: "Lane", parent_level_ids: [], top: true },
+                                                         { level_id: bay, name: "Bay", parent_level_ids: [], top: true } ],
+                                               conversion: {}, effective_on: "2026-02-15")
+      admin.declare_structure(@org[:platform], levels: [ { level_id: SecureRandom.uuid_v7, name: "Band", parent_level_ids: [], top: true } ],
+                                               conversion: {}, effective_on: "2026-02-15")
+      retiring = OrgGraph::StructureCommandHandler.new(actor: OrgGraph::Authorization::SYSTEM, cause_id: "retire-payments")
+      if with_a_lane
+        kiosk = SecureRandom.uuid_v7
+        admin.create_unit(kiosk, "Kiosk", level_id: lane, parent_id: @org[:payments], effective_on: "2026-02-15")
+        retiring.retire_unit(kiosk, effective_on: "2026-03-01")
+      end
+      retiring.retire_unit(@org[:payments], effective_on: "2026-03-01")
+      admin.add_level(lane, "Lane", effective_on: "2026-03-02", structure_unit_id: @org[:platform])
+      admin.remove_level(lane, effective_on: "2026-03-03", structure_unit_id: @org[:platform])
+    end
+  end
+
+  def payments_type_names
+    ActsAsTenant.with_tenant(@tenant) { OrgTaxonomyLevel.where(structure_unit_id: @org[:payments]).order(:position).pluck(:name) }
   end
 
   def retire_legacy_ops

@@ -114,6 +114,8 @@ class OrgGraph::StructureAggregate
     @structure_levels = {}
     @structure_changed_on = {}
     @withdrawals = {}
+    @renamed_level_ids = {}
+    @renamed_on = {}
     @kind_events = []
     @changes = {}
     @changed_back = {}
@@ -889,9 +891,12 @@ class OrgGraph::StructureAggregate
   # @param ends_kept [Integer] how many ends the retirement held back stayed where they were
   # @param kept_cap_ids [Array<String>] the caps in the retirement's own cause whose ends stayed
   # @param superseded_cap_ids [Array<String>] the caps in the retirement's own cause a later cap replaced
+  # @param held_kinds [Hash{String => Symbol}] for each withdrawn type another structure held since,
+  #   :leave_out to bring the structure back without it, or :new_id to bring it back under a new id;
+  #   a unit of a type given a new id, whether it returns now or later, takes the new id
   # @raise [RuntimeError] naming what stands in the way
   def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil,
-                             returning: [], ends_kept: 0, kept_cap_ids: [], superseded_cap_ids: [])
+                             returning: [], ends_kept: 0, kept_cap_ids: [], superseded_cap_ids: [], held_kinds: {})
     unit = reinstatable_unit!(unit_id, changed_back_id)
     on = iso_date(effective_on)
     raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
@@ -905,16 +910,28 @@ class OrgGraph::StructureAggregate
       raise "That isn't the structure #{unit.name}'s retirement withdrew"
     end
     withdrawn = withdrawal_id && @withdrawals.fetch(withdrawal_id)
+    raise ArgumentError, "Only a withdrawn structure has types to bring back" if held_kinds.present? && !withdrawal_id
+    levels, renamed = withdrawn_levels!(unit, levels, withdrawal_id, held_kinds:, returning:) if withdrawal_id
 
-    ensure_placeable!(unit.provider, unit.level_id, unit.parent_id, on:, unit_id: unit.unit_id)
+    level_id = returning_kind(unit)
+    ensure_placeable!(unit.provider, level_id, unit.parent_id, on:, unit_id: unit.unit_id,
+                                     returning_as: (level_id unless level_id == unit.level_id))
+    if withdrawal_id
+      redeclaration = withdrawn_redeclaration!(unit, levels:, kinds: {}, effective_on: on, withdrawn_on: withdrawn.fetch(:on),
+                                                     returning:, renamed:)
+    end
     apply(OrgGraph::Events::UnitReinstated.new(data: {
       unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
     }.merge(ends_kept.positive? ? { ends_kept: } : {}, kept_cap_ids.any? ? { kept_cap_ids: } : {},
             superseded_cap_ids.any? ? { superseded_cap_ids: } : {})))
-    return unless withdrawal_id
-
-    declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,
-                                          defined_by_id: reinstated_by_id, withdrawn_on: withdrawn.fetch(:on), returning:)
+    redeclare(redeclaration, changed_back_id: withdrawal_id, defined_by_id: reinstated_by_id) if withdrawal_id
+    retypes(unit, level_id, on).reduce(unit.level_id) do |previous_level_id, (retyped_to, retyped_on)|
+      apply(OrgGraph::Events::UnitKindChanged.new(data: {
+        unit_id: unit.unit_id, level_id: retyped_to, previous_level_id:, provider: unit.provider, effective_on: retyped_on,
+        kind_changed_by_id: reinstated_by_id
+      }))
+      retyped_to
+    end
   end
 
   # States that the successors carry on from the predecessors: a split, a
@@ -1019,6 +1036,10 @@ class OrgGraph::StructureAggregate
     levels = event.data[:levels].map { |level| level.to_h.symbolize_keys }
     if (structure_unit_id = event.data[:structure_unit_id])
       define_declared_structure(structure_unit_id, levels, event.data[:effective_on])
+      if event.data[:renamed_level_ids]
+        (@renamed_level_ids[structure_unit_id] ||= {}).merge!(event.data[:renamed_level_ids].to_h)
+        event.data[:renamed_level_ids].to_h.each_value { @renamed_on[it] = iso_date(event.data[:effective_on]) }
+      end
       @withdrawals[event.event_id] = { unit_id: structure_unit_id, on: event.data[:effective_on].to_s } if levels.empty?
     else
       define_top_structure(levels, event)
@@ -1297,6 +1318,17 @@ class OrgGraph::StructureAggregate
   # @return [Unit, nil] the unit, live or retired; nil for one the structure doesn't hold
   def unit(unit_id) = @units[unit_id]
 
+  # The types a retired unit's withdrawn structure would bring back that another
+  # structure held since, which its change back takes a choice for.
+  #
+  # @param unit_id [String]
+  # @param levels [Array<Hash>] the withdrawal's previous levels
+  # @param withdrawal_id [String]
+  # @return [Hash{String => String}] each such type's id to its name
+  def kinds_held_since_withdrawal(unit_id, levels, withdrawal_id)
+    kinds_held_since(withdrawn_shape(levels), @units.fetch(unit_id), withdrawal_id).transform_values(&:first)
+  end
+
   # The date of a unit's last change, the one it can't retire before: its
   # own edits, its owners, and sub-units arriving beneath it or leaving.
   #
@@ -1469,14 +1501,16 @@ class OrgGraph::StructureAggregate
     end.tap { ensure_every_kind_can_sit!(it) }
   end
 
-  def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:, withdrawn_on: nil,
-                              returning: [])
+  def declare_withdrawn_again(unit_id, levels:, kinds:, changed_back_id:, effective_on:, defined_by_id:)
     unit = live_unit!(unit_id)
-    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
-    raise "That isn't a withdrawal of #{unit.name}'s structure" unless @withdrawals.dig(changed_back_id, :unit_id) == unit.unit_id
+    levels, = withdrawn_levels!(unit, levels, changed_back_id)
+    redeclare(withdrawn_redeclaration!(unit, levels:, kinds:, effective_on:), changed_back_id:, defined_by_id:)
+  end
 
-    levels = declared_levels(levels, nil, home: unit.unit_id)
-    ensure_kinds_unheld_since!(levels, unit, changed_back_id)
+  # Every check on declaring a withdrawn structure again, made before any of
+  # its events applies.
+  # @return [Hash] what {#redeclare} applies
+  def withdrawn_redeclaration!(unit, levels:, kinds:, effective_on:, withdrawn_on: nil, returning: [], renamed: {})
     governed = governed_by(unit.unit_id)
     ensure_all_espalia!(governed, unit)
     kind_of = restored_kinds!(governed, kinds, unit)
@@ -1485,27 +1519,161 @@ class OrgGraph::StructureAggregate
     ensure_restorable!(governed, kind_of, into:, label: "#{unit.name}'s structure", on: effective_on) do |parent_id|
       parent_id == unit.unit_id ? nil : parent_id
     end
+    { unit_id: unit.unit_id, governed:, kind_of:, kinds:, levels:, effective_on:, renamed: }
+  end
+
+  def redeclare(redeclaration, changed_back_id:, defined_by_id:)
+    redeclaration => { unit_id:, governed:, kind_of:, kinds:, levels:, effective_on:, renamed: }
     apply(OrgGraph::Events::TaxonomyDefined.new(data: {
-      levels:, previous_levels: [], structure_unit_id: unit.unit_id, copied_from: nil,
+      levels:, previous_levels: [], structure_unit_id: unit_id, copied_from: nil,
       conversion: restored_conversion(governed, kind_of), effective_on:, defined_by_id:, changed_back_id:
-    }))
+    }.merge(renamed.any? ? { renamed_level_ids: renamed } : {})))
     restore_kinds(governed, kinds, effective_on, defined_by_id)
+  end
+
+  # The checks on a withdrawn structure that need nothing of the unit's live
+  # place, so a retirement's change back makes them before the unit returns.
+  #
+  # `held_kinds` is given only by a retirement's change back, which can bring
+  # the structure back without a type another structure held since. The
+  # choices apply first, so a type another structure still holds can come
+  # back under a new id, and every rule of a declared structure judges what
+  # comes back.
+  # @return [Array(Array<Hash>, Hash{String => String})] the levels, and each type given a new id to that id
+  def withdrawn_levels!(unit, levels, withdrawal_id, held_kinds: nil, returning: [])
+    raise "#{unit.name} already has its own structure" if @structures.key?(unit.unit_id)
+    raise "That isn't a withdrawal of #{unit.name}'s structure" unless @withdrawals.dig(withdrawal_id, :unit_id) == unit.unit_id
+
+    levels = withdrawn_shape(levels)
+    held = kinds_held_since(levels, unit, withdrawal_id)
+    return [ declared_levels(levels.tap { ensure_kinds_unheld!(held, unit) }, nil, home: unit.unit_id), {} ] if held_kinds.nil?
+
+    choices = held_choices!(held_kinds, levels, held, unit)
+    ensure_kinds_unheld!(held.except(*choices.keys), unit, choice: true)
+    ensure_none_returning_of!(choices.select { |_, choice| choice == :leave_out }.keys, levels, unit, returning)
+    kept, renamed = without_held(levels, choices, unit)
+    [ declared_levels(kept, nil, home: unit.unit_id), renamed ]
+  end
+
+  def withdrawn_shape(levels)
+    Array(levels).map do |level|
+      level = level.to_h.symbolize_keys
+      level.merge(parent_level_ids: Array(level[:parent_level_ids]), top: level.fetch(:top, true))
+    end
   end
 
   # History keys a type by its id, so an id another structure held after the
   # withdrawal would read as that structure's on the days it held it.
-  def ensure_kinds_unheld_since!(levels, unit, withdrawal_id)
+  # @return [Hash{String => Array(String, String)}] each such type's id, its name, and the structure that held it
+  def kinds_held_since(levels, unit, withdrawal_id)
     since = @kind_events.drop(@withdrawals.fetch(withdrawal_id).fetch(:write)).to_set(&:event_id)
     points = kind_points
-    levels.each do |level|
-      _, held, = points.fetch(level[:level_id], []).find do |_, value, event_id|
-        since.include?(event_id) && value && value["structure_unit_id"] != unit.unit_id
+    levels.each_with_object({}) do |level, held|
+      _, value, = points.fetch(level[:level_id], []).find do |_, point, event_id|
+        since.include?(event_id) && point && point["structure_unit_id"] != unit.unit_id
       end
-      next unless held
-
-      raise "#{level[:name]} was a type of #{structure_label(held["structure_unit_id"])} after #{unit.name}'s structure " \
-            "was withdrawn, so #{unit.name}'s structure can't come back with it"
+      held[level[:level_id]] = [ level[:name], value["structure_unit_id"] ] if value
     end
+  end
+
+  def ensure_kinds_unheld!(held, unit, choice: false)
+    (name, holder), = held.values
+    return unless name
+
+    reason = "#{name} was a type of #{structure_label(holder)} after #{unit.name}'s structure was withdrawn"
+    raise "#{reason}, so #{unit.name}'s structure can't come back with it" unless choice
+
+    raise "#{reason}. Change it back without #{name}, or with #{name} under a new id"
+  end
+
+  HELD_CHOICES = %i[leave_out new_id].freeze
+
+  def held_choices!(held_kinds, levels, held, unit)
+    held_kinds.to_h.to_h do |level_id, choice|
+      level_id = level_id.to_s
+      choice = choice.to_s.to_sym
+      raise ArgumentError, "A held type is left out or given a new id" unless HELD_CHOICES.include?(choice)
+      level = levels.find { it[:level_id] == level_id }
+      raise ArgumentError, "That isn't a type of #{unit.name}'s structure" unless level
+      raise "No other structure has held #{level[:name]}, so it comes back as it was" unless held.key?(level_id)
+
+      [ level_id, choice ]
+    end
+  end
+
+  def ensure_none_returning_of!(level_ids, levels, unit, returning)
+    holder = returning.map { @units[it] }.compact.find { level_ids.include?(it.level_id) } or return
+    name = levels.find { it[:level_id] == holder.level_id }[:name]
+    raise "#{holder.name} comes back in the same change and is a #{name}, so bring #{name} back under a new id instead"
+  end
+
+  # A type given a new id keeps its name and rules; one left out is dropped,
+  # unless another type sits only beneath it.
+  def without_held(levels, choices, unit)
+    renamed = choices.select { |_, choice| choice == :new_id }.to_h { |level_id, _| [ level_id, SecureRandom.uuid_v7 ] }
+    dropped = choices.select { |_, choice| choice == :leave_out }.keys
+    kept = levels.reject { dropped.include?(it[:level_id]) }
+    if kept.empty?
+      raise "#{levels.first[:name]} is #{unit.name}'s structure's only type, so bring it back under a new id instead"
+    end
+
+    kept = kept.map do |level|
+      parents = level[:parent_level_ids] - dropped
+      if !level[:top] && (parents - [ level[:level_id] ]).empty?
+        above = levels.find { dropped.include?(it[:level_id]) && level[:parent_level_ids].include?(it[:level_id]) }
+        raise "#{level[:name]} sits only beneath #{above[:name]}, so bring #{above[:name]} back under a new id instead"
+      end
+      level.merge(level_id: renamed.fetch(level[:level_id], level[:level_id]),
+                  parent_level_ids: parents.map { renamed.fetch(it, it) })
+    end
+    if (stuck = unseated(kept))
+      names = levels.select { dropped.include?(it[:level_id]) }.map { it[:name] }
+      raise "#{stuck[:name]} would have nowhere to sit without #{names.to_sentence}, so bring #{names.first} back under a new id instead"
+    end
+    [ kept, renamed ]
+  end
+
+  # A unit of a type its structure brought back under a new id returns as that
+  # type, following each later return under another id to the one it holds now.
+  def returning_kind(unit)
+    structure_unit_id = structure_joined_beneath(unit.parent_id)
+    rules = kinds_at(structure_unit_id)
+    return unit.level_id if rules.kind(unit.level_id)
+
+    renames_of(structure_unit_id, unit.level_id).reverse.find { rules.kind(it) } || unit.level_id
+  end
+
+  # Each id a returning unit takes on its way to `level_id`, with the day it takes
+  # it: the day that id began, or the return itself if that is later. Ids that
+  # began on or before the return collapse into the last of them.
+  def retypes(unit, level_id, on)
+    return [] if level_id == unit.level_id
+
+    renamed_from(structure_joined_beneath(unit.parent_id), level_id).take_while { it != unit.level_id }
+                                                                     .map { [ it, [ on, @renamed_on.fetch(it, on) ].max ] }
+                                                                     .uniq(&:last).reverse
+  end
+
+  # Each id a structure brought a type back under, in order, stopping should the ids ever loop.
+  def renames_of(structure_unit_id, level_id)
+    renames = @renamed_level_ids.fetch(structure_unit_id, {})
+    seen = Set[level_id]
+    [].tap { |chain| chain << (level_id = renames[level_id]) while renames[level_id] && seen.add?(renames[level_id]) }
+  end
+
+  # The ids a type took on its way to `level_id`, latest first, ending at `level_id` itself.
+  def renamed_from(structure_unit_id, level_id)
+    previous = @renamed_level_ids.fetch(structure_unit_id, {}).invert
+    seen = Set[level_id]
+    [ level_id ].tap { |chain| chain << (level_id = previous[level_id]) while previous[level_id] && seen.add?(previous[level_id]) }
+  end
+
+  # The id a unit returning as `returning_as` holds on a day: the latest of the ids
+  # its type was brought back under that had begun by then.
+  def returned_as_on(structure_unit_id, returning_as, day)
+    return unless returning_as
+
+    renamed_from(structure_unit_id, returning_as).find { @renamed_on.key?(it) && day >= @renamed_on[it] }
   end
 
   # A structure changes on a day no later than today, unless it is the day a
@@ -2374,7 +2542,7 @@ class OrgGraph::StructureAggregate
     if (refusal = supplied_since_retirement_refusal(unit.unit_id))
       raise refusal
     end
-    if !kind_home(unit.level_id) || kind_since_retirement(unit).any? { it.last.nil? }
+    if returning_kind(unit) == unit.level_id && (!kind_home(unit.level_id) || kind_since_retirement(unit).any? { it.last.nil? })
       raise "#{unit.name}'s unit type has been removed, so #{unit.name} can't come back"
     end
     if (parent = unit.parent_id && @units[unit.parent_id])&.retired
@@ -2772,7 +2940,7 @@ class OrgGraph::StructureAggregate
   # mirrored unit never hangs beneath one Espalia holds. A back-dated placement
   # must also fit the kinds' rules on each day it holds, as the history shows
   # them; one that a later move ends before today answers only to those days.
-  def ensure_placeable!(provider, level_id, parent_id, on:, until_on: nil, unit_id: nil)
+  def ensure_placeable!(provider, level_id, parent_id, on:, until_on: nil, unit_id: nil, returning_as: nil)
     held_today = until_on.nil? || until_on > today
     parent = parent_id && @units[parent_id]
     if parent_id
@@ -2797,7 +2965,7 @@ class OrgGraph::StructureAggregate
     ensure_joined!(parent_id, structure_unit_id, on, until_on:)
     ensure_begun_by!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:)
 
-    ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:)
+    ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id:, returning_as:)
   end
 
   # Ahead of the days judged from above, whose refusal can name a day later than
@@ -2844,14 +3012,16 @@ class OrgGraph::StructureAggregate
   end
 
   # Each day reads the kinds the unit and its parent held then, so a back-dated
-  # move answers to a type either has since changed.
-  def ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id: nil)
+  # move answers to a type either has since changed. A unit `returning_as` a
+  # type given a new id takes it from the day it returns, or from the day
+  # that id began if the unit returns earlier.
+  def ensure_placeable_while_held!(level_id, parent_id, unit_id:, on:, until_on:, structure_unit_id: nil, returning_as: nil)
     later = [ *rule_days, *kind_change_days(unit_id, parent_id) ]
             .select { it > on && (until_on.nil? || it < until_on) }
     days = [ on, *later ].uniq.sort
     ensure_ruled_from_above!(structure_unit_id, days, until_on:)
     days.each do |day|
-      level_id = kind_on(unit_id, day) if unit_id
+      level_id = returned_as_on(structure_unit_id, returning_as, day) || kind_on(unit_id, day) if unit_id
       seated = parent_id && !(parent_id == structure_unit_id && declared_on?(parent_id, day))
       parent_level_id = seated ? kind_on(parent_id, day) : nil
       rules = dated_rules(structure_unit_id, day)
@@ -2985,6 +3155,12 @@ class OrgGraph::StructureAggregate
   # A kind's first unit sits at the top or under a unit of a kind that can
   # already have one, so two kinds that list only each other can never start.
   def ensure_every_kind_can_sit!(levels)
+    stuck = unseated(levels)
+    raise "#{stuck[:name]} would have nowhere to sit, so give it another place first" if stuck
+  end
+
+  # @return [Hash, nil] a level that can't be reached from a top type, if any
+  def unseated(levels)
     seated = levels.reject { |level| level[:top] == false }.map { |level| level[:level_id] }
     loop do
       more = levels.select { |level| !seated.include?(level[:level_id]) && Array(level[:parent_level_ids]).intersect?(seated) }
@@ -2992,8 +3168,7 @@ class OrgGraph::StructureAggregate
 
       seated += more.map { |level| level[:level_id] }
     end
-    stuck = levels.find { |level| !seated.include?(level[:level_id]) }
-    raise "#{stuck[:name]} would have nowhere to sit, so give it another place first" if stuck
+    levels.find { |level| !seated.include?(level[:level_id]) }
   end
 
   # The mirror reads one field per kind, top first, so a kind an HRIS provides

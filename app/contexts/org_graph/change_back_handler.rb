@@ -33,6 +33,8 @@ class OrgGraph::ChangeBackHandler
   LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated TaxonomyDefined].freeze
   # A trial's reasons that name a rule or a date, not the change that stands in the way.
   DATED = /, so date (this|the change)\b.*\z/
+  # A held type is chosen for the whole change, so one part alone points there instead.
+  HELD_CHOICE = /\. Change it back without .+, or with .+ under a new id\z/m
   # A reason a later shape near the unit may explain; other dated reasons are blamed only on a later structure.
   UNACTIONABLE = [ /, so date this then or later\z/, /\A.+ can't sit under .+\z/ ].freeze
   # The rows a change back reads to choose what to invert.
@@ -50,10 +52,12 @@ class OrgGraph::ChangeBackHandler
   # @param entry [OrgUnitActivity] the entry to change back
   # @param effective_on [Date, String, nil] when the inverse takes effect;
   #   the original's effective date when nil
+  # @param held_kinds [Hash{String => Symbol}] for a retirement whose structure comes back, each
+  #   withdrawn type another structure held since, as for {OrgGraph::StructureAggregate#change_retirement_back}
   # @raise [RuntimeError] if the entry can't be changed back
   # @raise [OrgGraph::Authorization::Refused] if the actor can't make the inverse change
-  def change_back(entry, effective_on: nil)
-    reverse(effective_on:) { OrgUnitActivity.where(event_id: entry.event_id).order(position: :desc) }
+  def change_back(entry, effective_on: nil, held_kinds: {})
+    reverse(effective_on:, held_kinds:) { OrgUnitActivity.where(event_id: entry.event_id).order(position: :desc) }
   end
 
   # Changes back every entry written under one cause, such as one approved
@@ -64,12 +68,13 @@ class OrgGraph::ChangeBackHandler
   #
   # @param cause_id [String] as {OrgUnitActivity::Group#cause_id}
   # @param effective_on [Date, String, nil] as for {#change_back}
+  # @param held_kinds [Hash{String => Symbol}] as for {#change_back}
   # @return [Integer] how many ends a retirement held back stayed where they were
   # @raise [RuntimeError] if any part can't be changed back
   # @raise [OrgGraph::Authorization::Refused] if the actor can't make every inverse change
-  def change_back_group(cause_id, effective_on: nil)
+  def change_back_group(cause_id, effective_on: nil, held_kinds: {})
     inverse_cause = AuditMetadata.current[:correlation_id] || SecureRandom.uuid_v7
-    reverse(effective_on:, apart_from: cause_id, inverse_cause:) { OrgUnitActivity.caused_by(cause_id) }
+    reverse(effective_on:, apart_from: cause_id, inverse_cause:, held_kinds:) { OrgUnitActivity.caused_by(cause_id) }
   end
 
   # Why {#change_back} would refuse the entry, read without taking a lock or
@@ -93,6 +98,39 @@ class OrgGraph::ChangeBackHandler
     previewing { reading_causes { cause_refusal(cause_id) } }
   end
 
+  # The types the retirements under a cause would bring back that another
+  # structure held since, each needing a choice from {#change_back_group},
+  # why the change back would still be refused with each given a new id, and
+  # the types that can't be left out while the rest come back under new ids.
+  # A page offers the choices only when that reason is nil; a fault reads as
+  # no choices, so the page shows the plain refusal.
+  #
+  # @param cause_id [String]
+  # @return [Array(Hash{String => String}, String, nil, Array<String>)] each type's id to its name, the reason,
+  #   and the ids of the types that must come back under a new id
+  def held_choice(cause_id)
+    previewing do
+      held = ProjectionVersion.unless_rebuilding(ACTIVITY) do
+        still_due(OrgUnitActivity.caused_by(cause_id).to_a, apart_from: cause_id).select { it.event_type == "UnitRetired" }.reduce({}) do |types, retirement|
+          withdrawal = withdrawal_of(retirement) or next types
+          types.merge(loaded_structure.kinds_held_since_withdrawal(retirement.unit_id, withdrawal.data[:previous_levels], withdrawal.event_id))
+        end
+      end
+      next [ {}, nil, [] ] if held.empty?
+
+      new_ids = held.keys.index_with { :new_id }
+      refused = ->(choices) { choosing(choices) { refusal_for(OrgUnitActivity.caused_by(cause_id), apart_from: cause_id) } }
+      next [ held, refused.(new_ids), [] ] if refused.(new_ids)
+
+      [ held, nil, held.keys.select { refused.(new_ids.merge(it => :leave_out)) } ]
+    end
+  rescue ProjectionVersion::Rebuilding
+    [ {}, nil, [] ]
+  rescue *UNREADABLE => e
+    Rails.error.report(e, handled: true)
+    [ {}, nil, [] ]
+  end
+
   # How many ends a retirement held back would stay where they are if
   # {#change_back_group} ran now, read as the write would lift them. A fault
   # reads as none, as the button it sits under is refused then too.
@@ -113,6 +151,13 @@ class OrgGraph::ChangeBackHandler
   end
 
   private
+
+  def choosing(held_kinds)
+    outer, @held_kinds = @held_kinds, held_kinds
+    yield
+  ensure
+    @held_kinds = outer
+  end
 
   # A page fails closed: a fault in a check refuses the button, where a write raises it.
   def previewing
@@ -180,13 +225,16 @@ class OrgGraph::ChangeBackHandler
 
   # Mid-rebuild the activity rows are only those replayed so far, so the read
   # and the inverses it chooses hold the rebuild off until they commit.
-  def reverse(effective_on:, apart_from: nil, inverse_cause: nil, &rows)
+  # The trial and the write both read `@held_kinds`, so a trial that passes is the write that follows.
+  def reverse(effective_on:, apart_from: nil, inverse_cause: nil, held_kinds: {}, &rows)
+    @held_kinds = held_kinds.to_h.transform_keys(&:to_s)
     ActiveRecord::Base.transaction do
       ProjectionVersion.unless_rebuilding(ACTIVITY) do
         held = lock(rows.call)
         forget_reads
         entries = still_due(rows.call.to_a, apart_from:)
         raise "This change is still being written; try again in a moment" unless streams(entries) | capped_people(entries) <= held
+        ensure_held_kinds_withdrawn!(entries, apart_from:)
         ensure_reversible!(entries, apart_from:, named_day: effective_on)
         ensure_on_or_after_brought_back!(entries, effective_on) if effective_on
         ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
@@ -197,6 +245,18 @@ class OrgGraph::ChangeBackHandler
         ends_kept
       end
     end
+  ensure
+    @held_kinds = nil
+  end
+
+  # A retirement on its own is refused for its whole change, which is where its types are chosen.
+  def ensure_held_kinds_withdrawn!(entries, apart_from:)
+    retirements = entries.select { it.event_type == "UnitRetired" }
+    return if @held_kinds.empty? || (retirements.any? && !apart_from)
+
+    withdrawn = retirements.filter_map { withdrawal_of(it) }
+                       .flat_map { it.data[:previous_levels].map { |level| level.to_h.symbolize_keys[:level_id] } }
+    raise "Only a type of a structure this brings back can be left out or given a new id" unless (@held_kinds.keys - withdrawn).empty?
   end
 
   # Sends each inverse through the handlers {#build_handlers} made, or a trial's.
@@ -1321,7 +1381,7 @@ class OrgGraph::ChangeBackHandler
   # Sends the caller to the whole change, unless that is refused too.
   def whole_structure_refusal(cause_id) = whole_refusal(cause_id, WHOLE_STRUCTURE)
 
-  def whole_refusal(cause_id, refusal) = cause_refusal(cause_id) || refusal
+  def whole_refusal(cause_id, refusal) = cause_refusal(cause_id).then { it unless it&.match?(HELD_CHOICE) } || refusal
 
   # Without the type change the unit would hold a type its rules didn't on those days.
   def created_with_refusal(entry)
@@ -1367,7 +1427,9 @@ class OrgGraph::ChangeBackHandler
   def structure_back(retirement, entries)
     withdrawal = withdrawal_of(retirement) or return {}
     returning = entries.select { it.event_type == "UnitRetired" && it != retirement }.map(&:unit_id)
-    { levels: withdrawal.data[:previous_levels], withdrawal_id: withdrawal.event_id, returning: }
+    levels = withdrawal.data[:previous_levels]
+    held_kinds = (@held_kinds || {}).slice(*levels.map { it.to_h.symbolize_keys[:level_id] })
+    { levels:, withdrawal_id: withdrawal.event_id, returning:, held_kinds: }
   end
 
   def kind_restores(entries)
