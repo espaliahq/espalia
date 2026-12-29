@@ -26,8 +26,8 @@ class OrgGraph::ChangeBackHandler
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
   LATER = "A later change has replaced this one; change that back first"
-  WITHDREW_RESTORED = "This change withdrew a part that was restored on a later day, so it can't be changed back; " \
-                      "make the change again instead"
+  WITHDREW_RESTORED = "This change withdrew a change to a unit that was restored on a later day, so it can't be " \
+                      "changed back; make the change again instead"
   RESHAPES = %w[UnitMoved UnitKindChanged].freeze
   LATER_SHAPES = %w[UnitMoved UnitKindChanged UnitRetired UnitCreated].freeze
   # A trial's reasons that name a rule or a date, not the change that stands in the way.
@@ -182,6 +182,7 @@ class OrgGraph::ChangeBackHandler
         raise "This change is still being written; try again in a moment" unless streams(entries) | capped_people(entries) <= held
         ensure_reversible!(entries, apart_from:, named_day: effective_on)
         ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
+        ensure_on_or_after_brought_back!(entries, effective_on) if effective_on
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
         ends_kept = @repository.one_moment { as_refusal { write_inverses(entries, effective_on:, apart_from:) } }
@@ -825,8 +826,11 @@ class OrgGraph::ChangeBackHandler
 
   def changed_back_still?(entry) = entry.changed_back? && !entry.redone?
 
-  # Dated history drops a withdrawn part's steps, and nothing yet brings back one that stood among them (#1045).
+  # History folds an owner or a membership again once its withdrawal is withdrawn, but steps through any other
+  # fact, so it can't bring back a unit change that stood among the withdrawn part's steps.
   def withdrew_later_restoration?(entry)
+    return false if OrgGraph::Projections::History::REFOLDED.any? { it.name.demodulize == entry.event_type }
+
     target = entry.changes_back_id && OrgUnitActivity.find_by(event_id: entry.changes_back_id)
     return false unless target&.effective_on == entry.effective_on
 
@@ -893,6 +897,28 @@ class OrgGraph::ChangeBackHandler
 
     raise "A change to #{unit_name(unit_for(restored.unit_id))} is in force again from " \
           "#{counted_again_from(restored).iso8601}, so change this back on that day or later"
+  end
+
+  # Dated history brings back what a withdrawal took once that withdrawal is itself withdrawn, at any depth, so
+  # once such a chain exists a change back named on any day but its latest step's own can leave a step standing.
+  def ensure_on_or_after_brought_back!(entries, effective_on)
+    entries.each do |entry|
+      latest = entry.change_backs.last || entry
+      next if effective_on.to_date == latest.effective_on || !withdrawal_withdrawn_in_chain?(entry)
+
+      raise "A change to #{unit_name(unit_for(entry.unit_id))} had a change back withdrawn and brought back, so change " \
+            "this back on #{latest.effective_on.iso8601} or name no day"
+    end
+  end
+
+  def withdrawal_withdrawn_in_chain?(entry)
+    root = entry
+    while root.changes_back_id && (target = OrgUnitActivity.find_by(event_id: root.changes_back_id))
+      root = target
+    end
+    rows = OrgUnitActivity.where(event_id: [ root.event_id, *OrgUnitActivity.change_backs_of([ root.event_id ]) ]).index_by(&:event_id)
+    withdraws = ->(row) { (target = row && rows[row.changes_back_id]) && target.effective_on == row.effective_on }
+    rows.each_value.any? { withdraws.(it) && withdraws.(rows[it.changes_back_id]) }
   end
 
   # Dated history counts an ending or a removal restored on a later day from the day after its restoration.
