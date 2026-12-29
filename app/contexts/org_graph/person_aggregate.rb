@@ -1355,9 +1355,10 @@ class OrgGraph::PersonAggregate
   end
 
   # A return dated before the leaving it followed cancelled that leaving, and
-  # no leaving before it may withdraw it (#1169), so the return is the earliest leaving date.
+  # no leaving before it may withdraw it (#1169), even once they have left
+  # again, so the return is the earliest leaving date.
   def cancelled_leaving_floor
-    return unless since_return? && before_its_leaving?(@returns.last)
+    return unless @returns.last && before_its_leaving?(@returns.last)
 
     [ returned_on, "Their return on #{returned_on.iso8601} cancelled the leaving recorded for #{leaving_followed.iso8601}, " \
                    "so the earliest leaving date is #{returned_on.iso8601}" ]

@@ -110,6 +110,15 @@ class OrgGraph::WithdrawnReturnSequencesTest < ActiveSupport::TestCase
       assert_equal day(-5).iso8601, ends[@unit]
     end
 
+    should "still refuse a correction before that return once they have left again" do
+      assert attempt([ :leave, 0 ])
+
+      error = assert_raises(RuntimeError) { in_tenant { handler.mark_left(@person.id, effective_on: day(-30)) } }
+      assert_match(/Their return on #{day(0).iso8601} cancelled the leaving recorded for #{day(20).iso8601}/, error.message)
+      assert_equal day(0), person.left_on
+      assert_equal [ [ day(-90), day(-60) ] ], history_absences
+    end
+
     should "end their unit on a leaving marked since, not on the leaving the return cancelled" do
       assert_equal day(20).iso8601, ends[@unit]
 
