@@ -1,14 +1,15 @@
 # frozen_string_literal: true
 
 # An opaque cursor for a list walked in sections, each in a fixed key order.
-# It holds a position and nothing else: every page queries the caller's own
-# scope again, so a cursor someone else made, or edited, only moves where the
-# walk starts.
+# It holds a position and nothing else, and is not signed: every page queries
+# the caller's own scope again, so a well-formed cursor someone else made, or
+# edited, only moves where the walk starts. One that is not well formed is
+# refused.
 class Operations::KeysetCursor
   # The section the last row came from, and that row's sort key.
   Position = Data.define(:section, :key)
 
-  REFUSAL = "cursor is not one this list gave out"
+  REFUSAL = "cursor is not one this list can read"
   UUID = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
 
   # @param section [String]
@@ -21,12 +22,12 @@ class Operations::KeysetCursor
   # @param cursor [String, nil]
   # @param sections [Hash{String => Integer}] each section and the length of its key
   # @return [Position, nil] nil when no cursor was given
-  # @raise [Operations::Base::ParameterError] when the cursor is not one {.encode} made for these sections
+  # @raise [Operations::Base::ParameterError] when the cursor is not in the shape {.encode} makes for these sections
   def self.decode(cursor, sections:)
     return nil if cursor.nil? || cursor == ""
 
     section, *key = JSON.parse(Base64.urlsafe_decode64(cursor.to_s))
-    unless sections[section] == key.size && key.all?(String) && key.last.match?(UUID)
+    unless sections[section] == key.size && key.all? { it.is_a?(String) && !it.include?("\0") } && key.last.match?(UUID)
       raise Operations::Base::ParameterError, REFUSAL
     end
 

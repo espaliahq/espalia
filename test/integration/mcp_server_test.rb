@@ -506,7 +506,8 @@ class McpServerTest < ActionDispatch::IntegrationTest
         [ "not-a-cursor",
           Operations::KeysetCursor.encode("assessment", [ "2026-01-01T00:00:00.000000Z", "not-a-uuid" ]),
           Operations::KeysetCursor.encode("assessment", [ "not-a-time", SecureRandom.uuid ]),
-          Operations::KeysetCursor.encode("framework", [ "Engineering", "not-a-uuid" ]) ].each do |cursor|
+          Operations::KeysetCursor.encode("framework", [ "Engineering", "not-a-uuid" ]),
+          Operations::KeysetCursor.encode("framework", [ "Engi\0neering", SecureRandom.uuid ]) ].each do |cursor|
           post_mcp({ jsonrpc: "2.0", id: 311, method: "resources/list", params: { cursor: } })
 
           assert_equal(-32602, json_body.dig("error", "code"), cursor)
