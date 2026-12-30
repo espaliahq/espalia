@@ -369,7 +369,7 @@ class OrgGraph::ActivityFeed
 
   # The ends in the group of members a retirement's change back left out, which that settles.
   def stayed_out(group)
-    ended = group.parts.select { it.event_type == "MembershipEnded" && it.changed_back? }
+    ended = group.parts.select(&:changed_back?)
     return Set.new if ended.empty?
 
     left_out = OrgUnitActivity.where(event_id: ended.map(&:changed_back_by_id).uniq, event_type: "UnitReinstated")

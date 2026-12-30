@@ -756,6 +756,52 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
       assert_not reinstatement.data[:returned_none]
     end
 
+    context "when the same request also changed a left-out member on the unit" do
+      setup do
+        @lab = create_unit("Lab", @tribe)
+        @lin = as_tenant { create(:person, tenant: @tenant) }
+        as_tenant do
+          @people.record_person(@lin.id, provider: "espalia", effective_on: @start.iso8601, employment_status: "employed")
+          @people.set_membership(@lin.id, @lab, provider: "espalia", effective_on: @start.iso8601, allocation: 0.5)
+        end
+      end
+
+      should "leave their new terms alone" do
+        in_plan { it.set_membership(@ada.id, @checkout, provider: "espalia", effective_on: @retired_on.iso8601, allocation: 0.25) }
+
+        assert_left_out_of_every_part
+      end
+
+      should "leave a membership the request gave them alone" do
+        in_plan { it.set_membership(@lin.id, @checkout, provider: "espalia", effective_on: @retired_on.iso8601, allocation: 0.5) }
+
+        assert_left_out_of_every_part(@lin)
+      end
+
+      should "leave a move into the unit alone" do
+        in_plan { it.move_membership(@lin.id, @lab, @checkout, effective_on: @retired_on.iso8601) }
+
+        assert_left_out_of_every_part(@lin)
+      end
+
+      should "leave an owner the request removed off the unit" do
+        as_tenant { @system.add_unit_owner(@checkout, @ada.id, effective_on: @start) }
+        as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply").remove_unit_owner(@checkout, @ada.id, effective_on: @retired_on) }
+
+        assert_left_out_of_every_part
+        assert_not as_tenant { OrgGraph::Repository.new.load_structure.unit(@checkout).owner_ids.include?(@ada.id) }
+      end
+
+      should "still refuse a membership the request ended itself before the retirement" do
+        in_plan { it.end_membership(@ada.id, @checkout, provider: "espalia", effective_on: @retired_on.iso8601) }
+        as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply").retire_unit(@checkout, effective_on: @retired_on) }
+        mark_left(@ada, on: @retired_on + 1)
+
+        assert_change_back_refused("plan-apply", "Someone this change took out of Checkout isn't known to have been employed on every day since, " \
+                                                 "so the retirement can't be changed back")
+      end
+    end
+
     should "tell an MCP caller who the change back left out, by name" do
       cause_id = retirement_cause(@checkout)
       mark_left(@ada, on: @retired_on + 1)
@@ -2875,6 +2921,26 @@ class OrgGraph::ChangeRetirementBackTest < ActiveSupport::TestCase
   end
 
   private
+
+  def in_plan
+    as_tenant { yield OrgGraph::CommandHandler.new(actor: @admin_context, cause_id: "plan-apply") }
+  end
+
+  def assert_left_out_of_every_part(person = @ada)
+    as_tenant { OrgGraph::StructureCommandHandler.new(actor: @admin_context, cause_id: "plan-apply").retire_unit(@checkout, effective_on: @retired_on) }
+    mark_left(person, on: @retired_on + 1)
+    page = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context).items.find { it.group.cause_id == "plan-apply" } }
+    assert_nil page.refusal, "the page offers the change back"
+
+    change_back = OrgGraph::ChangeBackHandler.new(actor: @admin_context)
+    as_tenant { change_back.change_back_group("plan-apply") }
+    assert_equal [ person.id ], change_back.left_out_ids
+    assert_not as_tenant { OrgMembership.exists?(unit_id: @checkout, person_id: person.id) }, "they stay out of the unit"
+    parts = as_tenant { OrgGraph::ActivityFeed.new(unit: OrgUnit.find(@checkout), actor: @admin_context).items.find { it.group.cause_id == "plan-apply" }.parts }
+    theirs = parts.select { it.entry.person_id == person.id }
+    assert theirs.all?(&:left_in_place), "every part of theirs reads as left in place"
+  end
+
 
   def reversed_pair_then_leaving
     as_tenant do

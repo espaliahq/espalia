@@ -26,6 +26,7 @@ class OrgGraph::ChangeBackHandler
   STATUS = "Mark them as left or returned again instead"
   NOT_NOW = "This can't be changed back right now"
   REPLACED = " replaced this since, so it can't be changed back"
+  LEFT_OUT_WITH_END = %w[MembershipSet MembershipMoved UnitOwnerRemoved].freeze
   ALREADY = "This change has already been changed back"
   WITHDREW_RESTORED = "This change withdrew a change to a unit that was restored on a later day, so it can't be " \
                       "changed back; make the change again instead"
@@ -240,7 +241,7 @@ class OrgGraph::ChangeBackHandler
         ensure_on_or_after_restorations!(entries, effective_on) if apart_from && effective_on
         build_handlers(cause_id: inverse_cause)
         earlier = OrgUnitActivity.where(changes_back_id: entries.map(&:event_id)).distinct.pluck(:event_id)
-        left_out = left_out_ends(entries, entries.select { it.event_type == "UnitRetired" })
+        left_out = left_out_parts(entries, entries.select { it.event_type == "UnitRetired" })
         @left_out_ids = left_out.map(&:person_id).uniq
         ends_kept = @repository.one_moment { as_refusal { write_inverses(entries, effective_on:, apart_from:) } }
         entries.uniq(&:event_id).reject { cap?(it, entries) || left_out.include?(it) }.each { ensure_inverted!(it, earlier:) }
@@ -251,12 +252,12 @@ class OrgGraph::ChangeBackHandler
 
   # Sends each inverse through the handlers {#build_handlers} made, or a trial's.
   def write_inverses(entries, effective_on:, apart_from:)
-    left_out = left_out_ends(entries, entries.select { it.event_type == "UnitRetired" })
+    left_out = left_out_parts(entries, entries.select { it.event_type == "UnitRetired" })
     inverted(entries).sum do |entry|
       next 0 if created_kind?(entry) || left_out.include?(entry)
 
       options = { effective_on: (effective_on || inverse_on(entry, apart_from:)).to_s, changed_back_id: entry.event_id }
-      next undo_retirement(entry, options, entries, left_out.select { retired_with?(it, entry) }) if entry.event_type == "UnitRetired"
+      next undo_retirement(entry, options, entries, left_out.select { it.unit_id == entry.unit_id || it.other_unit_id == entry.unit_id }) if entry.event_type == "UnitRetired"
 
       if entry.event_type == "UnitCreated" && held_creation?(entry)
         undo_held_creation(entry)
@@ -1186,7 +1187,18 @@ class OrgGraph::ChangeBackHandler
   # @return [Array<OrgUnitActivity>]
   def left_out_ends(entries, retirements)
     entries.select do |entry|
-      entry.event_type == "MembershipEnded" && retirements.any? { retired_with?(entry, it) } && absence_since?(entry)
+      entry.event_type == "MembershipEnded" && retirements.any? { entry.causation_id == it.event_id } && absence_since?(entry)
+    end
+  end
+
+  # The left-out ends, with every other part of the change that would put their
+  # holder back on that unit: new terms, a move in, an owner removed.
+  # Each stays as it is and settles with the retirement.
+  def left_out_parts(entries, retirements)
+    ends = left_out_ends(entries, retirements)
+    ends + entries.select do |entry|
+      ends.exclude?(entry) && LEFT_OUT_WITH_END.include?(entry.event_type) &&
+        ends.any? { it.person_id == entry.person_id && [ entry.unit_id, entry.other_unit_id ].include?(it.unit_id) }
     end
   end
 
@@ -1441,7 +1453,7 @@ class OrgGraph::ChangeBackHandler
   def returns_none?(retirement, entries, left_out_ids)
     left_out_ids.any? && caps_of([ retirement ]).empty? &&
       entries.none? { it.event_type == "MembershipEnded" && retired_with?(it, retirement) && left_out_ids.exclude?(it.person_id) } &&
-      entries.none? { moves_back_into?(it, retirement.unit_id) }
+      entries.none? { moves_back_into?(it, retirement.unit_id) && left_out_ids.exclude?(it.person_id) }
   end
 
   def moves_back_into?(entry, unit_id)
