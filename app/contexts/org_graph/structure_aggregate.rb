@@ -889,9 +889,13 @@ class OrgGraph::StructureAggregate
   # @param ends_kept [Integer] how many ends the retirement held back stayed where they were
   # @param kept_cap_ids [Array<String>] the caps in the retirement's own cause whose ends stayed
   # @param superseded_cap_ids [Array<String>] the caps in the retirement's own cause a later cap replaced
+  # @param left_out_ids [Array<String>] people the retirement took out who weren't employed on every day
+  #   since, whose memberships stay ended
+  # @param left_out_end_ids [Array<String>] the ends of those memberships, which settle with the retirement
+  # @param returned_none [Boolean] whether that left the unit with none of the members it lost
   # @raise [RuntimeError] naming what stands in the way
   def change_retirement_back(unit_id, changed_back_id:, effective_on:, levels: nil, withdrawal_id: nil, reinstated_by_id: nil,
-                             returning: [], ends_kept: 0, kept_cap_ids: [], superseded_cap_ids: [])
+                             returning: [], ends_kept: 0, kept_cap_ids: [], superseded_cap_ids: [], left_out_ids: [], left_out_end_ids: [], returned_none: false)
     unit = reinstatable_unit!(unit_id, changed_back_id)
     on = iso_date(effective_on)
     raise "A retirement changes back on its own date, #{unit.retired_on}" unless on == unit.retired_on
@@ -910,7 +914,8 @@ class OrgGraph::StructureAggregate
     apply(OrgGraph::Events::UnitReinstated.new(data: {
       unit_id: unit.unit_id, provider: unit.provider, effective_on: on, reinstated_by_id:, changed_back_id:
     }.merge(ends_kept.positive? ? { ends_kept: } : {}, kept_cap_ids.any? ? { kept_cap_ids: } : {},
-            superseded_cap_ids.any? ? { superseded_cap_ids: } : {})))
+            superseded_cap_ids.any? ? { superseded_cap_ids: } : {}, left_out_ids.any? ? { left_out_ids:, left_out_end_ids: } : {},
+            returned_none ? { returned_none: } : {})))
     return unless withdrawal_id
 
     declare_withdrawn_again(unit.unit_id, levels:, kinds: {}, changed_back_id: withdrawal_id, effective_on: on,

@@ -39,15 +39,23 @@ class Tenant::OrgGraphsController < ApplicationController
     authorize :org_graph, :edit_structure?
     if params[:entry_id].present?
       Operations::OrgGraph::ChangeBack.call(context: pundit_user, params: { entry_id: params[:entry_id] })
+      redirect_to activity_path, notice: "Changed back."
     else
-      Operations::OrgGraph::ChangeBackGroup.call(context: pundit_user, params: { cause_id: params[:cause_id] })
+      result = Operations::OrgGraph::ChangeBackGroup.call(context: pundit_user, params: { cause_id: params[:cause_id] })
+      redirect_to activity_path, notice: changed_back_notice(result[:left_out].pluck(:person_id))
     end
-    redirect_to activity_path, notice: "Changed back."
   rescue Operations::Base::ParameterError, OrgGraph::Authorization::Refused => e
     redirect_to activity_path, alert: e.message
   end
 
   private
+
+  def changed_back_notice(left_out_ids)
+    return "Changed back." if left_out_ids.empty?
+
+    who = OrgGraph::ActivityFeed.left_out(left_out_ids)
+    "Changed back. #{who} stayed out, as they weren't here on every day since."
+  end
 
   # A unit still retired after a change back reopens its own activity.
   def activity_path

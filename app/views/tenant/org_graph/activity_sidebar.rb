@@ -200,6 +200,9 @@ class Views::Tenant::OrgGraph::ActivitySidebar < Views::Base
       if item.ends_kept.positive?
         p(class: "mt-1 text-xs text-muted") { "#{OrgGraph::ActivityFeed.last_days(item.ends_kept)} will stay where #{item.ends_kept == 1 ? 'it is' : 'they are'}." }
       end
+      if (note = OrgGraph::ActivityFeed.left_out_note(item))
+        p(class: "mt-1 text-xs text-muted") { note }
+      end
     else
       refusal(item.refusal)
     end

@@ -15,8 +15,12 @@ class Operations::OrgGraph::Activity < Operations::Base
               "whether the caller can change it back, with the reason when not. Each part has its own " \
               "id, description and change-back answer. Changing a group back reverses it in every unit " \
               "it touched, and units_touched counts them. For a retirement, ends_kept_on_change_back counts the " \
-              "last days, held back by it, that would stay where they are; one person can have several. Once it is changed back, a part with " \
+              "last days, held back by it, that would stay where they are; one person can have several. left_out_on_change_back names " \
+              "anyone it took out who wasn't here on every day since: they stay out, and their memberships stay ended. " \
+              "It is null when no one would. Once it is changed back, a part with " \
               "end_kept true is such a last day: it reads as changed back, but the day it moved to stayed. " \
+              "A part with stayed_out true is a removal it left in place: that person stayed out. " \
+              "Only an admin or an Org Graph editor sees the flag; for everyone, such a removal's changed_back is false. " \
               "Only an admin or an Org Graph editor can change " \
               "anything back. A unit's activity is for anyone org_graph_units admits, whichever unit it is; " \
               "the organisation's is for admins and Org Graph editors. A unit's feed also shows when a " \
@@ -80,6 +84,7 @@ class Operations::OrgGraph::Activity < Operations::Base
       can_change_back: item.changeable?,
       cannot_change_back_because: item.refusal,
       ends_kept_on_change_back: item.ends_kept,
+      left_out_on_change_back: OrgGraph::ActivityFeed.left_out_note(item),
       parts: item.parts.map { part_payload(it) }
     }
   end
@@ -95,8 +100,9 @@ class Operations::OrgGraph::Activity < Operations::Base
       person_name: entry.person_id && (entry.person&.name || Person::FORMER_MEMBER),
       effective_on: entry.effective_on&.iso8601,
       learned_at: entry.learned_at.iso8601,
-      changed_back: entry.changed_back? && !entry.redone?,
+      changed_back: entry.changed_back? && !entry.redone? && !part.left_in_place,
       end_kept: part.end_kept,
+      stayed_out: part.stayed_out,
       can_change_back: part.changeable?,
       cannot_change_back_because: part.refusal
     }

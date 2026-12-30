@@ -128,6 +128,37 @@ class Operations::OrgGraph::ActivityTest < ActiveSupport::TestCase
     end
   end
 
+  should "name who a retirement's change back would leave out, and nobody for a change that leaves no one out" do
+    ActsAsTenant.with_tenant(@tenant) do
+      people = OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+      people.set_membership(@org[:ada].id, @org[:payments], provider: "espalia", effective_on: "2026-02-01", allocation: 0.5)
+      OrgGraph::StructureCommandHandler.new(actor: context_for(@admin), cause_id: "retire-payments")
+                                       .retire_unit(@org[:payments], effective_on: "2026-03-01")
+      people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-03-10")
+    end
+
+    groups = call({ unit_id: @org[:payments] })[:groups]
+
+    retirement = groups.find { it[:cause_id] == "retire-payments" }
+    assert_equal "Ada Quill will stay out, as they weren't here on every day since.", retirement[:left_out_on_change_back]
+    assert_nil groups.find { it[:cause_id] != "retire-payments" }[:left_out_on_change_back]
+
+    ActsAsTenant.with_tenant(@tenant) { OrgGraph::ChangeBackHandler.new(actor: context_for(@admin)).change_back_group("retire-payments") }
+    parts = call({ unit_id: @org[:payments] })[:groups].find { it[:cause_id] == "retire-payments" }[:parts]
+    ada_end = parts.find { it[:event_type] == "MembershipEnded" && it[:person_id] == @org[:ada].id }
+    assert_equal [ true, false ], ada_end.values_at(:stayed_out, :changed_back)
+    assert parts.reject { it.equal?(ada_end) }.none? { it[:stayed_out] }
+
+    manager = ActsAsTenant.with_tenant(@tenant) do
+      @org[:dot].update!(manager: create(:person, tenant: @tenant))
+      create(:tenant_user, tenant: @tenant, role: :member, person: @org[:dot].manager)
+    end
+    read = call({ unit_id: @org[:payments] }, tenant_user: manager)[:groups].flat_map { it[:parts] }
+    reader_end = read.find { it[:event_type] == "MembershipEnded" && it[:person_id] == @org[:ada].id }
+    assert_equal [ false, false ], reader_end.values_at(:stayed_out, :changed_back), "a reader learns the removal stands, not why"
+    assert read.none? { it[:description].include?("every day since") || it[:description].include?("stayed out") }
+  end
+
   should "give the reason a change can't be changed back" do
     created = call({ unit_id: @org[:platform] })[:groups].last
 

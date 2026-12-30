@@ -74,7 +74,7 @@ class OrgGraph::Projections::UnitActivity
     when OrgGraph::Events::UnitRetired
       [ [ data[:unit_id], { after: data.slice(:succession_id, :successor_ids) } ] ]
     when OrgGraph::Events::UnitReinstated
-      [ [ data[:unit_id], { after: { reinstated: true, **data.slice(:ends_kept, :kept_cap_ids) } } ] ]
+      [ [ data[:unit_id], { after: { reinstated: true, **data.slice(:ends_kept, :kept_cap_ids, :left_out_ids, :left_out_end_ids, :returned_none) } } ] ]
     when OrgGraph::Events::TaxonomyDefined then structure_entries(data)
     when OrgGraph::Events::UnitSucceeded then succession_entries(data)
     when OrgGraph::Events::UnitHandedOver
@@ -187,10 +187,11 @@ class OrgGraph::Projections::UnitActivity
     )
   end
 
-  # A retirement's change back also settles each end it held back that stayed, and each cap a correction
-  # replaced, so nothing offers to change them back and the retirement reads as changed back.
+  # A retirement's change back also settles each end it held back that stayed, each cap a correction
+  # replaced, and each end of a member it left out, so nothing offers to change them back and the
+  # retirement reads as changed back.
   def mark_changed_back(event)
-    ids = [ event.data[:changed_back_id], *event.data[:kept_cap_ids], *event.data[:superseded_cap_ids] ].compact_blank
+    ids = [ event.data[:changed_back_id], *event.data[:kept_cap_ids], *event.data[:superseded_cap_ids], *event.data[:left_out_end_ids] ].compact_blank
     return if ids.empty?
 
     OrgUnitActivity.where(event_id: ids).update_all(changed_back_by_id: event.event_id)

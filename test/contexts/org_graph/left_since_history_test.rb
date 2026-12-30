@@ -11,7 +11,6 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
   SEQUENCES = 300
   PUBLIC_SEQUENCES = 50
   ENDS = (-3..13)
-  AWAY = /isn't known to have been employed on every day since/
 
   setup do
     @tenant = create(:tenant)
@@ -31,7 +30,7 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
       away = away_days(person)
       ENDS.each do |offset|
         ended_on = @base + offset
-        refused = as_tenant { @handler.send(:absence_since?, Ending.new(ended_on, person.id)) }
+        refused = as_tenant { @handler.send(:read_absence_since?, Ending.new(ended_on, person.id)) }
         history = away.call(ended_on + 1)
         unsafe << report(steps, ended_on) if history && !refused
         inexact << report(steps, ended_on) if refused && !history
@@ -62,7 +61,7 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
     end
   end
 
-  should "refuse a retirement's change back through the page when the history holds a member away after it" do
+  should "leave out of a retirement's change back, through the page, a member the history holds away after it" do
     admin = as_tenant do
       tenant_user = create(:tenant_user, tenant: @tenant, role: :admin)
       AuthorizationContext.new(user: tenant_user.user, tenant_user:, person: nil)
@@ -87,16 +86,16 @@ class OrgGraph::LeftSinceHistoryTest < ActiveSupport::TestCase
       next unless as_tenant { OrgUnitActivity.exists?(cause_id:, event_type: "MembershipEnded", person_id: person.id) }
 
       judged += 1
-      refusal = as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin).group_refusal(cause_id) }
+      left_out = as_tenant { OrgGraph::ChangeBackHandler.new(actor: admin).left_out(cause_id) }.include?(person.id)
       history = away_days(person).call(retired_on + 1)
       outcomes << history
-      unsafe << report(steps, retired_on) if history && !refusal&.match?(AWAY)
-      inexact << "#{report(steps, retired_on)}: #{refusal}" if !history && refusal&.match?(AWAY)
+      unsafe << report(steps, retired_on) if history && !left_out
+      inexact << report(steps, retired_on) if !history && left_out
     end
 
     assert_equal [ PUBLIC_SEQUENCES, Set[true, false] ], [ judged, outcomes ]
-    assert_empty unsafe, "Offered a change back across a day the history holds as away:\n#{unsafe.first(5).join("\n")}"
-    assert_empty inexact, "Refused as away with no day away in the history:\n#{inexact.first(5).join("\n")}"
+    assert_empty unsafe, "Brought back across a day the history holds as away:\n#{unsafe.first(5).join("\n")}"
+    assert_empty inexact, "Left out with no day away in the history:\n#{inexact.first(5).join("\n")}"
   end
 
   private

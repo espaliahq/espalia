@@ -25,6 +25,8 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
   def change_back_button(field, value) = "#{SIDEBAR} form:has(input[name='#{field}'][value='#{value}']) button"
 
+  LEFT_OUT_NOTE = "The unit will come back empty: Ada Quill will stay out, as they weren't here on every day since."
+
   LINE = "Brook Tamsin's reporting line changed, so who may change this structure changed"
 
   def change_brooks_line
@@ -216,6 +218,20 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
 
       click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"), expect_text: "Changed back.")
       within(SIDEBAR) { assert_text "Brought the unit back, leaving 1 last day where it was" }
+    end
+
+    should "name who a retirement's change back will leave out, then bring the unit back without them (#784)" do
+      ada_left_since_retirement
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+
+      within(SIDEBAR) { assert_text LEFT_OUT_NOTE }
+      screenshot("left_out_preview")
+
+      click_selector_with_js_fallback(change_back_button("cause_id", "retire-payments"),
+                                      expect_text: "Changed back. Ada Quill stayed out, as they weren't here on every day since.")
+      within(SIDEBAR) { assert_text "Brought the unit back empty without Ada Quill, who wasn't here on every day since" }
+      within("#org-graph-unit") { assert_no_text "Ada Quill" }
     end
 
     should "open a retired top-level unit's activity from under the tree (#874)" do
@@ -449,6 +465,17 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
       assert_no_sideways_overflow
     end
 
+    should "name who a retirement's change back will leave out, with no sideways scroll" do
+      ada_left_since_retirement
+      sign_in_as(@admin_user)
+      visit tenant_org_retired_unit_path(@org[:payments])
+      toggle_activity_panel
+
+      assert_selector SIDEBAR, visible: true, text: LEFT_OUT_NOTE
+      screenshot("left_out_preview_phone")
+      assert_no_sideways_overflow
+    end
+
     should "show a unit brought back, and say so in the panel, with no sideways scroll" do
       retire_payments
       change_payments_back
@@ -564,6 +591,14 @@ class Tenant::OrgGraphActivitySystemTest < ApplicationSystemTestCase
                                        .retire_unit(@org[:payments], effective_on: "2026-03-01")
       people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-03-20")
       people.leave(@org[:ada].id, provider: "espalia", effective_on: "2026-02-20")
+    end
+  end
+
+  # Ada leaves after Payments retires, so its change back leaves her out.
+  def ada_left_since_retirement
+    retire_payments
+    ActsAsTenant.with_tenant(@tenant) do
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM).leave(@org[:ada].id, provider: "espalia", effective_on: "2026-03-10")
     end
   end
 
