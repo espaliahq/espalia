@@ -5,6 +5,7 @@ require "application_system_test_case"
 # Correcting a return date and a start date from the person drawer ([#1035](https://github.com/espaliahq/espalia/issues/1035)).
 class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
   include OrgGraphFixture
+  include OlderOrgGraphStreams
 
   setup do
     @tenant = FactoryBot.create(:tenant, org_graph_people_projected_at: Time.current)
@@ -20,9 +21,9 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
 
   def held = ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(@org[:brook].id) }
 
-  def open_person(name)
-    visit tenant_org_graph_path(unit: @org[:checkout])
-    assert_selector "#org-graph-unit", text: "Checkout"
+  def open_person(name, unit: :checkout)
+    visit tenant_org_graph_path(unit: @org[unit])
+    assert_selector "#org-graph-unit", text: unit.to_s.capitalize
     click_link_with_js_fallback name, expect_selector: "#org-graph-drawer-title"
     wait_for_stimulus "effective-date"
   end
@@ -64,8 +65,41 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
     assert_equal Date.new(2025, 12, 1), ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(@org[:cyril].id) }.recorded_start
   end
 
+  # A sync's return today cancels a leaving recorded for later (#1169): until
+  # that leaving's day has passed, the return has no date to correct.
+  def offer_a_cancelling_returns_correction_once_its_leaving_has_passed
+    ActsAsTenant.with_tenant(@tenant) do
+      append_leaving_only_older_streams_hold(@org[:dot].id, effective_on: (@tenant.today + 20).iso8601)
+      OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                              .sync_person(@org[:dot].id, provider: "espalia", effective_on: @tenant.today.iso8601, employment_status: "employed")
+    end
+    sign_in_as(@admin_user)
+    leaving_day = @tenant.today + 20
+    travel_to(leaving_day) do
+      open_person("Dot Fennick", unit: :payments)
+      assert_no_selector "#org-person-return"
+      screenshot("cancelling_return_on_its_leaving_day")
+    end
+    travel_to(leaving_day + 1) do
+      open_person("Dot Fennick", unit: :payments)
+      find("#org-person-return summary", text: "Correct the return date…").click
+      within("#org-person-return") do
+        assert_text "It can't go before the leaving it followed on #{day(leaving_day)}"
+        assert_text "even when the return held now came first and cancelled it"
+        assert_equal (leaving_day + 1).iso8601, find_field("Return date").value
+      end
+      screenshot("cancelling_return_after_its_leaving_day")
+      click_button_with_js_fallback "Correct Dot Fennick's return", expect_text: "Moved Dot Fennick's return to"
+      assert_equal leaving_day + 1, ActsAsTenant.with_tenant(@tenant) { OrgGraph::Repository.new.load_person(@org[:dot].id) }.returned_on
+    end
+  end
+
   context "at desktop width" do
     setup { resize_page_to(*DESKTOP_SIZE) }
+
+    should "offer a cancelling return's correction only once its leaving's day has passed" do
+      offer_a_cancelling_returns_correction_once_its_leaving_has_passed
+    end
 
     should "correct a return, offer no start correction after it, and correct a start for someone never away" do
       correct_both
@@ -74,6 +108,10 @@ class Tenant::OrgPersonCorrectionSystemTest < ApplicationSystemTestCase
 
   context "at phone width" do
     setup { resize_page_to(*MOBILE_SIZE) }
+
+    should "offer a cancelling return's correction only once its leaving's day has passed" do
+      offer_a_cancelling_returns_correction_once_its_leaving_has_passed
+    end
 
     should "correct a return, offer no start correction after it, and correct a start for someone never away" do
       correct_both

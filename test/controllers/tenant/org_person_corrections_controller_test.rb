@@ -6,6 +6,7 @@ require "test_helper"
 class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTest
   include Devise::Test::IntegrationHelpers
   include OrgGraphFixture
+  include OlderOrgGraphStreams
 
   setup do
     @tenant = create(:tenant, org_graph_people_projected_at: Time.current)
@@ -35,6 +36,22 @@ class Tenant::OrgPersonCorrectionsControllerTest < ActionDispatch::IntegrationTe
 
   context "an admin" do
     setup { sign_in @admin_user }
+
+    should "offer no return correction for a sync's return that cancelled a leaving still ahead, and refuse one" do
+      post tenant_org_person_leaving_path(@org[:brook]), params: { left_on: (@tenant.today - 10).iso8601 }
+      delete tenant_org_person_leaving_path(@org[:brook]), params: { returned_on: (@tenant.today - 5).iso8601 }
+      ActsAsTenant.with_tenant(@tenant) do
+        append_leaving_only_older_streams_hold(@org[:brook].id, effective_on: @tenant.today + 20)
+        OrgGraph::CommandHandler.new(actor: OrgGraph::Authorization::SYSTEM)
+                                .sync_person(@org[:brook].id, provider: "espalia", effective_on: @tenant.today.iso8601, employment_status: "employed")
+      end
+
+      get tenant_org_person_path(@org[:brook])
+      assert_nil return_control
+
+      patch tenant_org_person_return_path(@org[:brook]), params: { **read_of(@org[:brook]), returned_on: (@tenant.today - 3).iso8601 }
+      assert_equal @tenant.today, held.returned_on
+    end
 
     should "offer no return correction until someone has come back, then move it" do
       get tenant_org_person_path(@org[:brook])

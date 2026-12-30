@@ -373,8 +373,13 @@ class OrgGraph::CommandHandler
       ensure_not_yourself!(row, yourself)
       raise "They haven't returned, so there's no return to correct" unless person.recorded? && person.since_return?
       raise "Their return is now on #{person.returned_on.iso8601}; read it again before correcting it" if person.returned_on != current
+      next ReturnCorrected.new(on: person.returned_on, changed: false, started_on: nil) if effective_on == person.returned_on
 
-      followed = person.return_followed
+      followed = person.leaving_followed
+      unless person.return_correctable?
+        raise "Their return on #{person.returned_on.iso8601} came before the leaving it followed, on #{followed.iso8601}, " \
+              "and cancelled it, so it has no date to correct"
+      end
       raise "They left on #{followed.iso8601}, the earliest return date" if followed && effective_on < followed
 
       effective_on = followed + 1 if effective_on == followed
